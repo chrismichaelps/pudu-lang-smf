@@ -82,7 +82,7 @@ fn main() -> Int {
       }).html())
   let checks = Test.suite("Web", &[
       Test.that("Hydration encodes reactive signals and epoch to JSON", json.contains("\"epoch\":") && json.contains("\"name\":\"query\"")),
-      Test.that("stateScript neutralizes </script> breakout", !scriptHtml.contains("</script>\"") && scriptHtml.contains("\\u003c/script>")),
+      Test.that("stateScript neutralizes </script> breakout", !scriptHtml.contains("</script>\"") && scriptHtml.contains("\\u003c/script\\u003e")),
       Test.that("BridgeScript renders valid IIFE runtime via Std.Web.Script", Bridge.RUNTIME_SCRIPT.startsWith("(()=>\{") && Bridge.RUNTIME_SCRIPT.contains("__smf")),
       Test.that("InspectorStyles renders typed CSS via Std.Web.Style", Styles.STYLES.contains("@layer smf.base, smf.layout, smf.components;") && Styles.STYLES.contains("[data-smf-inspector]")),
       Test.that("InspectorLayout renders Layout document with masthead, metrics, signal table, and footer", pageHtml.contains("Skip to content") && pageHtml.contains("data-smf-inspector") && pageHtml.contains("data-smf-signal-row") && pageHtml.contains("data-smf-state")),

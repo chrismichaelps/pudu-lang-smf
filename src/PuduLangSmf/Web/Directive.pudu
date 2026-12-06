@@ -3,6 +3,7 @@
 module PuduLangSmf.Web.Directive
 
 import Std.Html.Build as H
+import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Web.Component as Component
 
 /** @Smf.Web.Directive.Directive — reusable host enhancer transforming a node within a Component.Context */
@@ -32,10 +33,12 @@ export fn compose(node: H.Node, ctx: &Component.Context, directives: &Array[Dire
   current
 }
 
-/// Built-in directive that attaches a `data-smf-role` ARIA/semantic attribute.
+/// Built-in directive that attaches a sanitized ARIA or semantic attribute to the host node.
 @since("0.1.0")
 export fn hostAttr(name: Str, value: Str) -> Directive {
-  define("hostAttr:" + name, fn(node: H.Node, _ctx: &Component.Context) -> H.Node { node.at(name, value) })
+  define("hostAttr:" + name, fn(node: H.Node, _ctx: &Component.Context) -> H.Node {
+      if Security.isSafeHostAttr(name, value) { node.at(name, value) } else { node }
+    })
 }
 
 /// Built-in directive that conditionally appends a CSS class when `active` is true.

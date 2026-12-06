@@ -14,8 +14,8 @@ description: Schema-driven reactive forms backed by signals and PuduLangValidato
 `PuduLangSmf.Forms.SignalForm` (`@unstable("signal-forms")`) pairs a `WritableSignal[T]` model with a `PuduLangValidator.Validator[T]` rule set.
 
 ```pudu
-let emailRule = Rule.notEmpty(Rule.ruleFor("email", fn(u: &Signup) -> Str { u.email }))
-let rules = Validator.create([emailRule])
+let emailRule = Rule.build(TextRules.emailAddress(TextRules.notEmpty(Rule.ruleFor("email", |u: Signup| u.email))))
+let rules = Validator.add(Validator.create(), emailRule)
 let signupForm = Smf.form(modelSig, rules)
 ```
 

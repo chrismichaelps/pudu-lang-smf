@@ -6,6 +6,7 @@ module PuduLangSmf.Resource.HttpResource
 import PuduLangHttpClient.Client as HttpClientImpl
 import PuduLangHttpClient as HttpClient
 import PuduLangSmf.Core.Epoch as Epoch
+import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Resource.Resource as Resource
 import PuduLangSmf.Signals.Signal as Signal
 
@@ -32,6 +33,12 @@ export fn reload(httpRes: &HttpResource) -> () {
   let target = Signal.read(&httpRes.url)
 
   if target.isEmpty() { return () }
+
+  if !Security.isSafeHttpUrl(target) {
+    Resource.load(&httpRes.resource, fn() -> Result[Str, Str] { Err("Unsafe HTTP URL rejected: " + target) })
+
+    return ()
+  }
 
   let client = httpRes.client
 

@@ -1,0 +1,150 @@
+/** @Smf.Core.Security — pure URL, route, HTTP target, selector, and host-attribute sanitizers defending against XSS, open redirects, and token leakage */
+@since("0.1.0")
+module PuduLangSmf.Core.Security
+
+/// Maximum URL length accepted by route and HTTP validators.
+const MAX_URL_LEN: Int = 2048
+
+/// Dangerous HTML/SVG tag names disallowed as dynamic component host selectors.
+const BLOCKED_SELECTORS: Array[Str] = [
+  "script",
+  "style",
+  "iframe",
+  "object",
+  "embed",
+  "applet",
+  "base",
+  "link",
+  "meta",
+  "head",
+  "html",
+  "body",
+  "title",
+  "noscript",
+  "svg",
+  "math"
+]
+
+/// Returns whether `raw` contains ASCII control characters (tab, CR, LF) or backslashes used in URL/header bypasses.
+fn hasControlOrBackslash(raw: Str) -> Bool {
+  raw.contains("\t") || raw.contains("\n") || raw.contains("\r") || raw.contains("\\")
+}
+
+/// Normalizes a raw string by trimming whitespace, stripping CR/LF/tab, and lowercasing.
+fn normalizedLower(raw: Str) -> Str {
+  raw.replace("\t", "").replace("\n", "").replace("\r", "").trim().toLower()
+}
+
+/// Returns whether `raw` is a safe navigation URL (blocks `javascript:`, `vbscript:`, `data:`, control/backslash bypasses, and protocol-relative `//`).
+@since("0.1.0")
+export fn isSafeUrl(raw: Str) -> Bool {
+  if raw.length() > MAX_URL_LEN || hasControlOrBackslash(raw) { return false }
+
+  let clean = normalizedLower(raw)
+
+  if clean.isEmpty() { return false }
+  if clean.startsWith("//") { return false }
+  if clean.startsWith("javascript:") || clean.startsWith("vbscript:") || clean.startsWith("data:") { return false }
+
+  clean.startsWith("/")
+    || clean.startsWith("#")
+    || clean.startsWith("?")
+    || clean.startsWith("http://")
+    || clean.startsWith("https://")
+    || clean.startsWith("mailto:")
+    || clean.startsWith("tel:")
+}
+
+/// Returns `raw` trimmed when safe, or `"about:blank"` when blocked.
+@since("0.1.0")
+export fn sanitizeUrl(raw: Str) -> Str {
+  if isSafeUrl(raw) { raw.trim() } else { "about:blank" }
+}
+
+/// Returns whether `path` is a safe in-app route (blocks open redirects, backslashes, control chars, external schemes, and traversal).
+@since("0.1.0")
+export fn isSafeRoutePath(path: Str) -> Bool {
+  if path.length() > MAX_URL_LEN || hasControlOrBackslash(path) { return false }
+
+  let clean = normalizedLower(path)
+
+  if clean.isEmpty() { return false }
+  if clean.startsWith("//") { return false }
+  if clean.contains("%2e%2e") || clean.contains("%2f%2f") || clean.contains("%5c") { return false }
+  if clean.startsWith("javascript:") || clean.startsWith("vbscript:") || clean.startsWith("data:") { return false }
+  if clean.startsWith("http://") || clean.startsWith("https://") { return false }
+  if !clean.startsWith("/") { return false }
+
+  let pathOnly = clean.split("?")[0]
+
+  for seg in pathOnly.split("/") {
+    if seg == ".." { return false }
+  }
+
+  true
+}
+
+/// Returns whether `url` is a safe HTTP fetch target (blocks protocol-relative `//`, CRLF/backslashes, and non-HTTP schemes).
+@since("0.1.0")
+export fn isSafeHttpUrl(url: Str) -> Bool {
+  if url.length() > MAX_URL_LEN || hasControlOrBackslash(url) { return false }
+
+  let clean = normalizedLower(url)
+
+  if clean.isEmpty() { return false }
+  if clean.startsWith("//") { return false }
+  if clean.startsWith("javascript:") || clean.startsWith("vbscript:") || clean.startsWith("data:") || clean.startsWith("file:") {
+    return false
+  }
+
+  clean.startsWith("https://") || clean.startsWith("http://") || clean.startsWith("/")
+}
+
+/// Returns whether `selector` is a safe host tag name (blocks `<script>`, namespaced tags, and framing/metadata elements).
+@since("0.1.0")
+export fn isSafeComponentSelector(selector: Str) -> Bool {
+  if hasControlOrBackslash(selector) { return false }
+
+  let clean = selector.trim().toLower()
+
+  if clean.isEmpty() || clean.length() > 64 { return false }
+  if clean.contains(":") || clean.contains(" ") || clean.contains("<") || clean.contains(">") || clean.contains("\"") || clean.contains("'") {
+    return false
+  }
+
+  for blocked in BLOCKED_SELECTORS {
+    if clean == blocked { return false }
+  }
+
+  true
+}
+
+/// Returns `selector` trimmed when safe, or `"div"` when blocked.
+@since("0.1.0")
+export fn sanitizeSelector(selector: Str) -> Str {
+  if isSafeComponentSelector(selector) { selector.trim() } else { "div" }
+}
+
+/// Returns whether a component or directive host attribute `(name, value)` is safe against XSS and SMIL/URL sinks.
+@since("0.1.0")
+export fn isSafeHostAttr(name: Str, value: Str) -> Bool {
+  if hasControlOrBackslash(name) { return false }
+
+  let attr = normalizedLower(name)
+
+  if attr.isEmpty() { return false }
+  if attr.startsWith("on") { return false }
+  if attr == "srcdoc" || attr == "formaction" || attr == "attributename" || attr == "xmlns" { return false }
+
+  if attr == "style" {
+    let valLower = normalizedLower(value)
+
+    if valLower.contains("javascript:") || valLower.contains("expression(") || valLower.contains("vbscript:") { return false }
+  }
+
+  if attr == "href" || attr == "src" || attr == "xlink:href" || attr == "action" || attr == "poster" || attr == "srcset" || attr == "ping" || attr == "data" {
+    return isSafeUrl(value)
+  }
+
+  true
+}

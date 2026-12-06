@@ -7,6 +7,7 @@ import Std.Html as Html
 import Std.Map as Map
 import Std.Web.Style as S
 import PuduLangSmf.Core.DestroyRef as DestroyRef
+import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
 
 /** @Smf.Web.Component.Context — active injection context and projected content slots passed to a component template */
@@ -86,9 +87,14 @@ export fn mount(parent: &Injector.Injector, spec: &Spec, slots: Map[Str, H.Node]
     case Some(sh) => H.style().raw(S.render(&sh))
     case None => H.nothing()
   }
-  var host = H.tag(spec.selector).at("data-smf-component", spec.selector)
+  let safeSelector = Security.sanitizeSelector(spec.selector)
+  var host = H.tag(safeSelector).at("data-smf-component", safeSelector)
 
-  for attr in spec.hostAttrs { host = host.at(attr[0], attr[1]) }
+  for attr in spec.hostAttrs {
+    if Security.isSafeHostAttr(attr[0], attr[1]) {
+      host = host.at(attr[0], attr[1])
+    }
+  }
 
   let rendered = host.holding([styleTag, body])
   let afterFn = spec.afterRender

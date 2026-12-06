@@ -5,6 +5,13 @@ tags: [changelog]
 
 # Changelog
 
+## 2026-12-06 — Security Hardening, Edge-Case Fixes & Expanded Docs
+
+- Added `Core.Security` pure sanitizers (`isSafeUrl`, `sanitizeUrl`, `isSafeRoutePath`, `isSafeHttpUrl`, `isSafeComponentSelector`, `sanitizeSelector`, `isSafeHostAttr`) blocking XSS URLs, control-char/backslash bypasses, CRLF, open redirects, path traversal, dangerous component selectors (`script`, `svg:script`, `iframe`), inline `on*` handlers, and SVG/SMIL/style sinks.
+- Hardened `Web.Component`, `Web.Directive.hostAttr`, `Web.Template.attrIf`, `Web.AppLayout`, `Web.Router` (including query-parameter cap and redirect loop guard), `Resource.HttpResource`, `Web.Hydration` (full `<`/`>` JSON escaping), `Web.BridgeScript` (`Object.create(null)` + prototype key guard), and `Core.Attributes` (`@redact` excluded from `persistedFields`).
+- Fixed nested DI factory singleton cache clobbering in `Di.Injector`, enforced `Layer.provide` encapsulation in `Di.Layer`, and fixed `SignalForm` disabled/readonly mutation guards and equal-length validation error diffing.
+- Added `SecurityTest.pudu`, `EdgeCasesTest.pudu`, full `website/docs/reference/` section, and multi-page `Components`, `Signals`, and `DI` guides.
+
 ## 2026-12-06 — Performance Audit, TestBed, Governance & Documentation Site
 
 - Switched `Epoch.recordRead` to set-backed deduplication via `CaptureFrame`.

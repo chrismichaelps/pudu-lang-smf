@@ -4,6 +4,7 @@ module PuduLangSmf.Web.Router
 
 import Std.Html.Build as H
 import Std.Map as Map
+import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Signals.Computed as Computed
 import PuduLangSmf.Signals.Signal as Signal
@@ -76,10 +77,17 @@ fn splitQuery(raw: Str) -> (Str, Map[Str, Str]) {
   var query: Map[Str, Str] = Map.empty()
 
   if parts.length() > 1 {
+    var count = 0
+
     for pair in parts[1].split("&") {
+      if count >= 64 { break }
+
       let kv = pair.split("=")
 
-      if kv.length() == 2 && !kv[0].isEmpty() { query = Map.insert(&query, kv[0], kv[1]) }
+      if kv.length() == 2 && !kv[0].isEmpty() {
+        query = Map.insert(&query, kv[0], kv[1])
+        count = count + 1
+      }
     }
   }
 
@@ -139,6 +147,7 @@ export fn create(env: &Injector.Injector, routes: Array[Route], initialPath: Str
 
 /// Internal navigation helper supporting initial entry without `canDeactivate` and bounded redirect depth.
 fn navigateInternal(router: &Router, targetUrl: Str, skipDeactivate: Bool, depth: Int) -> NavOutcome {
+  if !Security.isSafeRoutePath(targetUrl) { return GuardRejected("unsafe-url:" + targetUrl) }
   if depth > 10 { return GuardRejected("redirect-loop:" + targetUrl) }
 
   if !skipDeactivate {

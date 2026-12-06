@@ -56,7 +56,7 @@ export fn encodeSnapshot(rt: &Epoch.Runtime, entries: &Array[SignalEntry]) -> St
 /// Renders an XSS-safe `<script type="application/json" data-smf-state="true">` element holding the snapshot.
 @since("0.1.0")
 export fn stateScript(rt: &Epoch.Runtime, entries: &Array[SignalEntry]) -> H.Node {
-  let safeJson = encodeSnapshot(rt, entries).replace("</", "\\u003c/").replace("<!--", "\\u003c!--")
+  let safeJson = encodeSnapshot(rt, entries).replace("<", "\\u003c").replace(">", "\\u003e")
 
   H.script().at("type", "application/json").at(Limits.ATTR_STATE_SCRIPT, "true").raw(safeJson)
 }

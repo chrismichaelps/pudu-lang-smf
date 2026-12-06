@@ -1,0 +1,173 @@
+/** @Test.Security — verifies XSS, open-redirect, selector, directive, template, prototype-pollution, hydration breakout, form, and secret redaction defenses */
+module PuduLangSmf.SecurityTest
+
+import Std.Html.Build as H
+import Std.Html as Html
+import Std.Io as Io
+import Std.Map as Map
+import Std.Show {Show}
+import Std.Test as Test
+import PuduLangSmf.Core.Attributes {StateSnapshot}
+import PuduLangSmf.Core.Security as Security
+import PuduLangSmf.Forms.SignalForm as SignalForm
+import PuduLangSmf as Smf
+import PuduLangSmf.Web.AppLayout as AppLayout
+import PuduLangSmf.Web.BridgeScript as Bridge
+import PuduLangSmf.Web.Component as Component
+import PuduLangSmf.Web.Directive as Directive
+import PuduLangSmf.Web.Hydration as Hydration
+import PuduLangSmf.Web.Router as Router
+import PuduLangSmf.Web.Template as Template
+import PuduLangValidator.Rule as Rule
+import PuduLangValidator.Rules.Text as TextRules
+import PuduLangValidator.Validator as Validator
+
+type SecretRecord = {
+  @persist("user.name") name: Str,
+  @persist("user.secret") @redact apiKey: Str
+} derives StateSnapshot
+
+type LoginModel = { email: Str, pass: Str }
+
+/// Verifies URL, route, HTTP target, selector, and host attribute sanitizers block bypasses including control chars and backslashes.
+fn checkSanitizers() -> Bool {
+  !Security.isSafeUrl("javascript:alert(1)")
+    && !Security.isSafeUrl("  JaVaScRiPt:alert(1)")
+    && !Security.isSafeUrl("java\tscript:alert(1)")
+    && !Security.isSafeUrl("java\nscript:alert(1)")
+    && !Security.isSafeUrl("vbscript:msgbox(1)")
+    && !Security.isSafeUrl("data:text/html,<script>alert(1)</script>")
+    && !Security.isSafeUrl("//evil.example/steal")
+    && !Security.isSafeUrl("/\\evil.example/steal")
+    && Security.sanitizeUrl("javascript:alert(1)") == "about:blank"
+    && Security.sanitizeUrl("/dashboard") == "/dashboard"
+    && Security.sanitizeUrl("https://example.com/docs") == "https://example.com/docs"
+    && !Security.isSafeRoutePath("//evil.example/phish")
+    && !Security.isSafeRoutePath("/\\evil.example/phish")
+    && !Security.isSafeRoutePath("/users/../../etc/passwd")
+    && !Security.isSafeRoutePath("/users/%2e%2e/secret")
+    && !Security.isSafeRoutePath("https://evil.example")
+    && Security.isSafeRoutePath("/users/42?tab=profile")
+    && !Security.isSafeHttpUrl("//attacker.example/api")
+    && !Security.isSafeHttpUrl("https://api.example\r\nX-Inject: 1")
+    && !Security.isSafeHttpUrl("file:///etc/passwd")
+    && Security.isSafeHttpUrl("https://api.example.com/v1")
+    && Security.isSafeHttpUrl("/api/v1/items")
+    && !Security.isSafeComponentSelector("script")
+    && !Security.isSafeComponentSelector("svg:script")
+    && !Security.isSafeComponentSelector("iframe")
+    && Security.sanitizeSelector("script") == "div"
+    && Security.sanitizeSelector("app-card") == "app-card"
+    && !Security.isSafeHostAttr("onclick", "alert(1)")
+    && !Security.isSafeHostAttr("ONERROR", "alert(1)")
+    && !Security.isSafeHostAttr("srcdoc", "<script>alert(1)</script>")
+    && !Security.isSafeHostAttr("attributeName", "href")
+    && !Security.isSafeHostAttr("style", "background:url(javascript:alert(1))")
+    && !Security.isSafeHostAttr("href", "javascript:alert(1)")
+    && !Security.isSafeHostAttr("xlink:href", "javascript:alert(1)")
+    && Security.isSafeHostAttr("role", "region")
+    && Security.isSafeHostAttr("href", "/safe")
+}
+
+/// Verifies Component, Directive.hostAttr, Template.attrIf, and AppLayout strip unsafe sinks and selectors.
+fn checkComponentDirectiveTemplateAndLayout() -> Bool {
+  let env = Smf.createEnvironment("sec-web", [])
+  let badHostSpec = Component.Spec {
+    ..Component.define("script", fn(ctx: &Component.Context) -> H.Node {
+        let base = Template.attrIf(H.p().says("Safe"), true, "onclick", "alert(1)")
+        let dirs = [Directive.hostAttr("onclick", "evil()"), Directive.hostAttr("data-ok", "yes")]
+
+        Directive.compose(base, ctx, &dirs)
+      }),
+    hostAttrs: [
+      ("role", "region"),
+      ("onclick", "alert(1)"),
+      ("srcdoc", "<script>x</script>"),
+      ("href", "javascript:alert(1)")
+    ]
+  }
+  let mounted = Smf.mountComponent(&env, &badHostSpec, Map.empty())
+  let compHtml = Component.html(&mounted)
+  let shell = AppLayout.shell("App", "javascript:alert(1)", [
+      AppLayout.NavItem{href: "javascript:evil()", label: "Bad"},
+      AppLayout.NavItem{href: "/ok", label: "Good"}
+    ], "Footer")
+  let docHtml = Smf.appPage(&shell, "Title", "Desc", "/ok", &env, &[], mounted.node)
+
+  compHtml.contains("<div")
+    && compHtml.contains("data-smf-component=\"div\"")
+    && compHtml.contains("role=\"region\"")
+    && compHtml.contains("data-ok=\"yes\"")
+    && !compHtml.contains("<script")
+    && !compHtml.contains("onclick")
+    && !compHtml.contains("srcdoc")
+    && !compHtml.contains("javascript:")
+    && docHtml.contains("about:blank")
+    && docHtml.contains("href=\"/ok\"")
+    && !docHtml.contains("javascript:")
+}
+
+/// Verifies Router, Hydration, BridgeScript, SignalForm disabled/error sync, and @redact defenses.
+fn checkRouterHydrationBridgeFormAndRedact() -> Bool {
+  let env = Smf.createEnvironment("sec-rt", [])
+  let router = Router.create(&env, [
+      Router.route("/", "Home", fn(_ctx: &Router.RouteContext) -> H.Node { H.p().says("Home") })
+    ], "/")
+  let protoRelBlocked = match Router.navigate(&router, "//evil.example/login") {
+    case Router.GuardRejected(_) => true
+    case _ => false
+  }
+  let traversalBlocked = match Router.navigate(&router, "/a/../../secret") {
+    case Router.GuardRejected(_) => true
+    case _ => false
+  }
+  let entries = Hydration.fromPairs(&env.rt, "state", &[("payload", "</script><script>alert(1)</script><!--")])
+  let scriptHtml = Html.render(&Hydration.stateScript(&env.rt, &entries).html())
+  let secretRec = SecretRecord{name: "Ada", apiKey: "sk-live-999"}
+  let persisted = secretRec.persistedFields()
+  let snap = secretRec.snapshot()
+  let model = Smf.signal(&env, LoginModel{email: "", pass: "secret123"})
+  let emailRule = Rule.build(TextRules.notEmpty(Rule.ruleFor("email", |m: LoginModel| m.email)))
+  let passRule = Rule.build(TextRules.notEmpty(Rule.ruleFor("pass", |m: LoginModel| m.pass)))
+  let val = Validator.add(Validator.add(Validator.create(), emailRule), passRule)
+  let form = Smf.form(model, val)
+  let err1 = SignalForm.errors(&form)
+
+  SignalForm.updateField(&form, "email", fn(m: LoginModel) -> LoginModel { LoginModel{..m, email: "a@b.co", pass: ""} })
+
+  let err2 = SignalForm.errors(&form)
+
+  SignalForm.setDisabled(&form, "email", true)
+  SignalForm.updateField(&form, "email", fn(m: LoginModel) -> LoginModel { LoginModel{..m, email: "hijacked"} })
+
+  let disabledBlocked = SignalForm.field(&form, "email").disabled && Smf.untracked(&env, fn() -> Str { SignalForm.field(&form, "email").property }) == "email"
+
+  protoRelBlocked
+    && traversalBlocked
+    && !scriptHtml.contains("</script><script>")
+    && scriptHtml.contains("\\u003c/script\\u003e")
+    && Bridge.RUNTIME_SCRIPT.contains("Object.create(null)")
+    && Bridge.RUNTIME_SCRIPT.contains("__proto__")
+    && persisted == [("user.name", "\"Ada\"")]
+    && snap == [("name", "\"Ada\""), ("apiKey", "[redacted]")]
+    && err1.length() == 1
+    && err2.length() == 1
+    && err1[0] != err2[0]
+    && disabledBlocked
+}
+
+/// Runs the security regression suite.
+fn main() -> Int {
+  let checks = Test.suite("Security", &[
+      Test.that("Core.Security sanitizers block XSS URLs, control/backslash bypasses, dangerous selectors, and unsafe host attrs", checkSanitizers()),
+      Test.that("Component, Directive, Template, and AppLayout strip unsafe selectors/attributes and sanitize hrefs", checkComponentDirectiveTemplateAndLayout()),
+      Test.that("Router, Hydration, BridgeScript, SignalForm, and @redact defend against redirects, breakout, pollution, and stale errors", checkRouterHydrationBridgeFormAndRedact())
+    ])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}

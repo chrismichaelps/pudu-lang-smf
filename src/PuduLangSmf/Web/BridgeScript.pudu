@@ -29,7 +29,11 @@ fn bridgeProgram() -> Js.Program {
             ])
         ])
     ])
+  let isSafeKey = Rt.fnDecl("isSafeKey", ["k"], [
+      Js.returnStmt(Some(Js.binOp("&&", Js.binOp("&&", Js.binOp("!==", Js.ident("k"), Js.litStr("__proto__")), Js.binOp("!==", Js.ident("k"), Js.litStr("constructor"))), Js.binOp("!==", Js.ident("k"), Js.litStr("prototype")))))
+    ])
   let setFn = Rt.fnDecl("setSignal", ["name", "val"], [
+      Js.ifStmt(Js.notExpr(Js.call(Js.ident("isSafeKey"), [Js.ident("name")])), [Js.returnStmt(None)]),
       Js.assign(Js.index(store, Js.ident("name")), Js.ident("val")),
       Js.exprStmt(Js.call(Js.ident("syncDom"), [Js.ident("name"), Js.ident("val")])),
       Js.dispatchCustomEvent(doc, "smf:signal", Js.objLit([("name", Js.ident("name")), ("value", Js.ident("val"))]), true, true)
@@ -43,8 +47,10 @@ fn bridgeProgram() -> Js.Program {
             Js.constDecl("data", Rt.jsonParse(Js.prop(Js.ident("tag"), "textContent"))),
             Js.constDecl("list", Js.binOp("||", Js.prop(Js.ident("data"), "signals"), Js.arrayExpr([]))),
             Rt.forOf("item", Js.ident("list"), [
-                Js.assign(Js.index(store, Js.prop(Js.ident("item"), "name")), Js.prop(Js.ident("item"), "value")),
-                Js.exprStmt(Js.call(Js.ident("syncDom"), [Js.prop(Js.ident("item"), "name"), Js.prop(Js.ident("item"), "value")]))
+                Js.ifStmt(Js.call(Js.ident("isSafeKey"), [Js.prop(Js.ident("item"), "name")]), [
+                    Js.assign(Js.index(store, Js.prop(Js.ident("item"), "name")), Js.prop(Js.ident("item"), "value")),
+                    Js.exprStmt(Js.call(Js.ident("syncDom"), [Js.prop(Js.ident("item"), "name"), Js.prop(Js.ident("item"), "value")]))
+                  ])
               ])
           ],
           "err",
@@ -75,7 +81,9 @@ fn bridgeProgram() -> Js.Program {
         ("set", Js.ident("setSignal"))
       ]))
 
-  Js.iife([Js.constDecl("signals", Js.objLit([])), syncFn, setFn, getFn].concat(hydrate).concat([wireInputs, wireFilter, exposeApi]))
+  let nullProtoStore = Js.call(Js.prop(Js.ident("Object"), "create"), [Js.nullExpr()])
+
+  Js.iife([Js.constDecl("signals", nullProtoStore), isSafeKey, syncFn, setFn, getFn].concat(hydrate).concat([wireInputs, wireFilter, exposeApi]))
 }
 
 /// Rendered browser-side reactive signal bridge script.

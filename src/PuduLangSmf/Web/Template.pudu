@@ -4,6 +4,7 @@ module PuduLangSmf.Web.Template
 
 import Std.Html.Build as H
 import Std.Map as Map
+import PuduLangSmf.Core.Security as Security
 
 /// Declarative conditional rendering (`when` / `else`), returning `thenNode` or `elseNode`.
 @since("0.1.0")
@@ -67,8 +68,8 @@ export fn classMap(entries: &Array[(Str, Bool)]) -> Str {
   active.join(" ")
 }
 
-/// Conditionally sets an attribute on `node` when `condition` is true.
+/// Conditionally sets a sanitized attribute on `node` when `condition` is true.
 @since("0.1.0")
 export fn attrIf(node: H.Node, condition: Bool, name: Str, value: Str) -> H.Node {
-  if condition { node.at(name, value) } else { node }
+  if condition && Security.isSafeHostAttr(name, value) { node.at(name, value) } else { node }
 }

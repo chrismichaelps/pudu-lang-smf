@@ -57,9 +57,9 @@ export derive StateSnapshot for T: Record {
     var out: Array[(Str, Str)] = []
 
     comptime for field: Meta.Field[T, F] in Meta.fields[T]() where F: Show {
-      if field.has("persist") && !field.has("transient") {
+      if field.has("persist") && !field.has("transient") && !field.has("redact") {
         let key = field.attributeOr("persist", field.name)
-        let val = if field.has("redact") { "[redacted]" } else { field.get(self).show() }
+        let val = field.get(self).show()
 
         out = out.push((key, val))
       }

@@ -6,6 +6,7 @@ import Std.Html.Build as H
 import Std.Html as Html
 import Std.Web.Style as S
 import PuduLangSmf.Constants.Limits as Limits
+import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Web.BridgeScript as Bridge
 import PuduLangSmf.Web.Hydration as Hydration
@@ -48,7 +49,8 @@ fn masthead(cfg: &AppShell, activePath: Str) -> H.Node {
   var links: Array[H.Node] = []
 
   for item in cfg.nav {
-    let base = H.a().href(item.href).says(item.label)
+    let safeHref = Security.sanitizeUrl(item.href)
+    let base = H.a().href(safeHref).says(item.label)
     let linked = if item.href == activePath { base.at("aria-current", "page") } else { base }
 
     links = links.push(linked)
@@ -56,7 +58,7 @@ fn masthead(cfg: &AppShell, activePath: Str) -> H.Node {
 
   H.header().class("masthead").holding([
       H.div().class("masthead-inner").holding([
-          H.a().class("brand").href(cfg.brandHref).says(cfg.appName),
+          H.a().class("brand").href(Security.sanitizeUrl(cfg.brandHref)).says(cfg.appName),
           H.nav().class("top-nav").at("aria-label", "Main navigation").holding(links)
         ])
     ])
