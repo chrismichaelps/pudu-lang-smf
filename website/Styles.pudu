@@ -1,4 +1,4 @@
-/** @Website.Styles — generates website/template/public/main.css using Std.Web.Style for a clean editorial documentation layout */
+/** @Website.Styles — generates website/template/public/main.css using Std.Web.Style with Inter Tight / Inter / DM Mono typography and clean editorial layout */
 module Styles
 
 import Std.Io as Io
@@ -11,26 +11,29 @@ import Std.Web.Style.Select as Sel
 fn darkTokens() -> Array[S.Decl] {
   [
     S.decl("--bg", "#0f0f11"),
-    S.decl("--bg-subtle", "#17151c"),
-    S.decl("--bg-muted", "#1e1b24"),
-    S.decl("--bg-hover", "#26222e"),
+    S.decl("--bg-subtle", "#16151a"),
+    S.decl("--bg-muted", "#1c1b22"),
+    S.decl("--bg-hover", "#23212a"),
     S.decl("--text", "#f5f4f8"),
-    S.decl("--text-muted", "#b8b2c5"),
-    S.decl("--text-subtle", "#8f889e"),
-    S.decl("--border", "#2a2633"),
-    S.decl("--border-strong", "#3d364a"),
+    S.decl("--text-muted", "#b5b0c0"),
+    S.decl("--text-subtle", "#858092"),
+    S.decl("--border", "#26242d"),
+    S.decl("--border-strong", "#383444"),
     S.decl("--accent", "#f637e3"),
     S.decl("--accent-hover", "#ff74f0"),
-    S.decl("--accent-soft", "rgba(246, 55, 227, 0.12)"),
+    S.decl("--accent-soft", "transparent"),
+    S.decl("--link", "#7aa2ff"),
+    S.decl("--link-hover", "#a5c0ff"),
     S.decl("--focus", "#f637e3"),
-    S.decl("--code-bg", "#17151c"),
-    S.decl("--header-bg", "rgba(15, 15, 17, 0.88)"),
-    S.decl("--banner-bg", "#18161e"),
-    S.decl("--banner-border", "#2b2635"),
+    S.decl("--code-bg", "#16151a"),
+    S.decl("--header-bg", "rgba(15, 15, 17, 0.92)"),
+    S.decl("--banner-bg", "#18171d"),
     S.decl("--banner-title", "#f5f4f8"),
-    S.decl("--banner-muted", "#b5aec4"),
-    S.decl("--note", "#c77dff"),
-    S.decl("--note-bg", "rgba(133, 20, 245, 0.14)"),
+    S.decl("--banner-muted", "#b5b0c0"),
+    S.decl("--tip", "#34d399"),
+    S.decl("--tip-bg", "rgba(16, 185, 129, 0.1)"),
+    S.decl("--note", "#c084fc"),
+    S.decl("--note-bg", "rgba(133, 20, 245, 0.12)"),
     S.decl("--hl-k", "#f637e3"),
     S.decl("--hl-s", "#ff9e64"),
     S.decl("--hl-c", "#7c758c"),
@@ -44,41 +47,45 @@ fn darkTokens() -> Array[S.Decl] {
 fn siteSheet() -> S.Sheet {
   S.sheet([
       S.rule(Sel.root(), [
-          S.decl("--font", "\"Inter\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif"),
+          S.decl("--font", "\"Inter\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif"),
+          S.decl("--font-display", "\"Inter Tight\", \"Inter\", -apple-system, sans-serif"),
           S.decl("--font-mono", "\"DM Mono\", \"SFMono-Regular\", Menlo, Consolas, monospace"),
-          S.decl("--header-height", "60px"),
-          S.decl("--sidebar-width", "268px"),
-          S.decl("--affix-width", "228px"),
-          S.decl("--content-width", "780px"),
-          S.decl("--radius", "10px"),
+          S.decl("--header-height", "58px"),
+          S.decl("--sidebar-width", "260px"),
+          S.decl("--affix-width", "236px"),
+          S.decl("--content-width", "760px"),
+          S.decl("--radius", "8px"),
           S.decl("--bg", "#ffffff"),
-          S.decl("--bg-subtle", "#f7f5f8"),
-          S.decl("--bg-muted", "#f1edf4"),
-          S.decl("--bg-hover", "#ece6f0"),
+          S.decl("--bg-subtle", "#f6f6f8"),
+          S.decl("--bg-muted", "#f1f0f4"),
+          S.decl("--bg-hover", "#f4f3f7"),
           S.decl("--text", "#151417"),
-          S.decl("--text-muted", "#4d4857"),
-          S.decl("--text-subtle", "#6f697a"),
-          S.decl("--border", "#e8e3ec"),
-          S.decl("--border-strong", "#d7cfe0"),
-          S.decl("--accent", "#e90464"),
-          S.decl("--accent-hover", "#c20054"),
-          S.decl("--accent-soft", "rgba(233, 4, 100, 0.08)"),
-          S.decl("--focus", "#e90464"),
-          S.decl("--code-bg", "#f7f5f8"),
-          S.decl("--header-bg", "rgba(255, 255, 255, 0.9)"),
+          S.decl("--text-muted", "#45424e"),
+          S.decl("--text-subtle", "#6c6878"),
+          S.decl("--border", "#ecebef"),
+          S.decl("--border-strong", "#dcd9e2"),
+          S.decl("--accent", "#c810c8"),
+          S.decl("--accent-hover", "#a308a3"),
+          S.decl("--accent-soft", "transparent"),
+          S.decl("--link", "#1d55d8"),
+          S.decl("--link-hover", "#123ea8"),
+          S.decl("--focus", "#c810c8"),
+          S.decl("--code-bg", "#f6f6f8"),
+          S.decl("--header-bg", "rgba(255, 255, 255, 0.94)"),
           S.decl("--shadow", "none"),
-          S.decl("--banner-bg", "#f6f4f8"),
-          S.decl("--banner-border", "#ebe6f0"),
+          S.decl("--banner-bg", "#f5f5f7"),
           S.decl("--banner-title", "#151417"),
-          S.decl("--banner-muted", "#524c5d"),
+          S.decl("--banner-muted", "#45424e"),
+          S.decl("--tip", "#0f9d58"),
+          S.decl("--tip-bg", "#f3fbf7"),
           S.decl("--note", "#8514f5"),
-          S.decl("--note-bg", "rgba(133, 20, 245, 0.07)"),
-          S.decl("--hl-k", "#c90f6f"),
-          S.decl("--hl-s", "#9e3b00"),
-          S.decl("--hl-c", "#746e80"),
-          S.decl("--hl-n", "#0969da"),
-          S.decl("--hl-l", "#8514f5"),
-          S.decl("--hl-t", "#6b21a8")
+          S.decl("--note-bg", "#f7f2fe"),
+          S.decl("--hl-k", "#b80d8f"),
+          S.decl("--hl-s", "#0b7a4b"),
+          S.decl("--hl-c", "#767183"),
+          S.decl("--hl-n", "#1d55d8"),
+          S.decl("--hl-l", "#7c2ae8"),
+          S.decl("--hl-t", "#5b21b6")
         ]),
       S.rule(Sel.sel(":root[data-theme=\"dark\"]"), darkTokens()),
       S.media("(prefers-color-scheme: dark)", [
@@ -87,19 +94,32 @@ fn siteSheet() -> S.Sheet {
       S.rule(Sel.el("html"), [
           S.decl("scroll-behavior", "smooth"),
           S.decl("scroll-padding-top", "84px"),
-          S.decl("-webkit-font-smoothing", "antialiased")
+          S.decl("-webkit-font-smoothing", "antialiased"),
+          S.decl("-moz-osx-font-smoothing", "grayscale")
         ]),
       S.rule(Sel.sel("body"), [
-          S.fontSize(S.px(15)),
-          S.lineHeight(1.65)
+          S.fontSize(S.px(14)),
+          S.lineHeight(1.7),
+          S.decl("color", "var(--text)")
+        ]),
+      S.rule(Sel.sel(".content a"), [
+          S.decl("color", "var(--link)"),
+          S.decl("text-decoration", "underline"),
+          S.decl("text-underline-offset", "3px"),
+          S.decl("text-decoration-thickness", "1px")
+        ]),
+      S.rule(Sel.sel(".content a:hover"), [
+          S.decl("color", "var(--link-hover)")
         ]),
       S.rule(Sel.sel(".site-header"), [
           S.decl("box-shadow", "none"),
           S.decl("border-bottom", "1px solid var(--border)"),
-          S.decl("backdrop-filter", "blur(14px)")
+          S.decl("backdrop-filter", "blur(12px)")
         ]),
       S.rule(Sel.sel(".brand"), [
-          S.fontWeight(700),
+          S.decl("font-family", "var(--font-display)"),
+          S.fontWeight(600),
+          S.fontSize(S.px(16)),
           Ex.letterSpacing(S.em(-0.02))
         ]),
       S.rule(Sel.sel(".brand-logo"), [
@@ -109,7 +129,12 @@ fn siteSheet() -> S.Sheet {
       S.rule(Sel.sel(".navbar a"), [
           S.fontWeight(500),
           S.fontSize(S.px(14)),
-          S.decl("padding", "18px 12px 16px")
+          S.decl("color", "var(--text-subtle)"),
+          S.decl("padding", "17px 12px 15px")
+        ]),
+      S.rule(Sel.sel(".navbar a:hover"), [
+          S.decl("color", "var(--text)"),
+          S.decl("border-bottom-color", "transparent")
         ]),
       S.rule(Sel.sel(".navbar a.active"), [
           S.decl("color", "var(--accent)"),
@@ -117,7 +142,7 @@ fn siteSheet() -> S.Sheet {
           S.fontWeight(600)
         ]),
       S.rule(Sel.sel(".search input"), [
-          S.borderRadius(S.px(999)),
+          S.borderRadius(S.px(8)),
           S.decl("background", "var(--bg-subtle)"),
           S.decl("border-color", "var(--border)"),
           S.fontSize(S.px(13))
@@ -126,123 +151,126 @@ fn siteSheet() -> S.Sheet {
           S.decl("background", "var(--bg)"),
           S.decl("border-right", "1px solid var(--border)")
         ]),
+      S.rule(Sel.sel(".sidebar-inner"), [
+          S.decl("padding", "22px 16px 32px 20px")
+        ]),
       S.rule(Sel.sel(".toc-filter input"), [
           S.borderRadius(S.px(8)),
           S.decl("background", "var(--bg-subtle)"),
           S.decl("border-color", "var(--border)"),
           S.fontSize(S.px(13))
         ]),
+      S.rule(Sel.sel(".toc ul ul"), [
+          S.decl("padding-left", "12px"),
+          S.decl("margin-left", "8px"),
+          S.decl("border-left", "1px solid var(--border)")
+        ]),
       S.rule(Sel.sel(".toc a, .toc .toc-group"), [
-          S.borderRadius(S.px(8)),
-          S.decl("border-left", "0"),
+          S.borderRadius(S.px(0)),
+          S.decl("margin-left", "-1px"),
+          S.decl("border-left", "2px solid transparent"),
           S.paddingBlock(S.px(6)),
-          S.paddingInline(S.px(10)),
+          S.paddingInline(S.px(12)),
           S.fontSize(S.px(13)),
-          S.decl("color", "var(--text-muted)")
+          S.lineHeight(1.45),
+          S.decl("color", "var(--text-subtle)")
+        ]),
+      S.rule(Sel.sel(".toc li:not(.has-children) > a"), [
+          S.decl("padding-left", "12px")
         ]),
       S.rule(Sel.sel(".toc .toc-group"), [
           S.fontWeight(600),
           S.decl("color", "var(--text)")
         ]),
+      S.rule(Sel.sel(".toc a:hover, .toc .toc-group:hover"), [
+          S.decl("background", "transparent"),
+          S.decl("color", "var(--text)")
+        ]),
       S.rule(Sel.sel(".toc a.active"), [
-          S.decl("background", "var(--accent-soft)"),
+          S.decl("background", "transparent"),
+          S.decl("border-left-color", "var(--accent)"),
           S.decl("color", "var(--accent)"),
-          S.fontWeight(600)
+          S.fontWeight(500)
         ]),
       S.rule(Sel.sel(".main"), [
-          S.paddingBlock(S.px(28)),
-          S.paddingInline(S.px(48))
+          S.paddingBlock(S.px(32)),
+          S.paddingInline(S.px(52))
         ]),
       S.rule(Sel.sel(".main:has(.smf-banner) .breadcrumb, .main:has(.smf-banner) .page-actions, .content:has(.smf-banner) > h1:first-child"), [
           S.decl("display", "none")
         ]),
       S.rule(Sel.cls("smf-banner"), [
-          Ex.position(Ex.PosRelative),
-          S.decl("isolation", "isolate"),
-          S.overflow(S.OverflowHidden),
           S.displayMode(S.Flex),
           S.flexDirection(S.Column),
           S.gap(S.px(10)),
           S.paddingBlock(S.px(34)),
           S.paddingInline(S.px(38)),
-          S.decl("margin", "0 0 36px 0"),
-          S.borderRadius(S.px(14)),
-          S.decl("background", "var(--banner-bg)"),
-          S.decl("border", "1px solid var(--banner-border)")
-        ]),
-      S.rule(Sel.sel(".smf-banner::before"), [
-          S.decl("content", "\"\""),
-          Ex.position(Ex.PosAbsolute),
-          S.decl("inset", "0 auto 0 0"),
-          S.decl("width", "4px"),
-          S.decl("background", "linear-gradient(180deg, #fa2c04 0%, #e90464 50%, #8514f5 100%)"),
-          S.decl("pointer-events", "none")
-        ]),
-      S.rule(Sel.sel(".smf-banner::after"), [
-          S.decl("content", "\"\""),
-          Ex.position(Ex.PosAbsolute),
-          S.decl("right", "-40px"),
-          S.decl("top", "-48px"),
-          S.decl("width", "260px"),
-          S.decl("height", "260px"),
-          S.borderRadius(S.px(999)),
-          S.decl("background", "radial-gradient(circle, rgba(246, 55, 227, 0.22) 0%, rgba(133, 20, 245, 0.14) 42%, transparent 72%)"),
-          S.decl("pointer-events", "none")
-        ]),
-      S.rule(Sel.sel(".smf-banner > *"), [
-          Ex.position(Ex.PosRelative),
-          S.decl("z-index", "1")
+          S.decl("margin", "0 0 32px 0"),
+          S.borderRadius(S.px(12)),
+          S.decl("background", "var(--banner-bg)")
         ]),
       S.rule(Sel.cls("smf-banner-kicker"), [
           S.fontSize(S.px(13)),
           S.fontWeight(500),
-          S.decl("color", "var(--accent)")
+          S.decl("color", "var(--text-subtle)")
         ]),
       S.rule(Sel.sel(".smf-banner h1"), [
           Prop.length(Prop.Margin, S.zero()),
-          S.fontSize(S.px(38)),
-          S.fontWeight(700),
-          S.lineHeight(1.12),
-          Ex.letterSpacing(S.em(-0.03)),
+          S.decl("font-family", "var(--font-display)"),
+          S.fontSize(S.px(36)),
+          S.fontWeight(500),
+          S.lineHeight(1.15),
+          Ex.letterSpacing(S.em(-0.025)),
           S.decl("color", "var(--banner-title)"),
           S.decl("border", "0"),
           S.decl("padding", "0")
         ]),
       S.rule(Sel.cls("smf-banner-lead"), [
           Prop.length(Prop.Margin, S.zero()),
-          Ex.maxInlineSize(S.px(600)),
-          S.fontSize(S.px(15)),
-          S.lineHeight(1.6),
+          Ex.maxInlineSize(S.px(560)),
+          S.fontSize(S.px(14)),
+          S.lineHeight(1.65),
           S.decl("color", "var(--banner-muted)")
         ]),
       S.rule(Sel.sel(".content h2"), [
+          S.decl("font-family", "var(--font-display)"),
           S.fontSize(S.px(24)),
-          S.fontWeight(600),
+          S.fontWeight(500),
           Ex.letterSpacing(S.em(-0.02)),
-          S.decl("margin", "44px 0 14px"),
-          S.decl("padding-top", "20px"),
-          S.decl("border-top", "1px solid var(--border)")
-        ]),
-      S.rule(Sel.sel(".content .smf-banner + h2"), [
-          S.decl("margin-top", "8px"),
-          S.decl("padding-top", "0"),
-          S.decl("border-top", "0")
+          S.decl("margin", "40px 0 12px")
         ]),
       S.rule(Sel.sel(".content h3"), [
+          S.decl("font-family", "var(--font-display)"),
           S.fontSize(S.px(18)),
           S.fontWeight(600),
-          Ex.letterSpacing(S.em(-0.015))
+          Ex.letterSpacing(S.em(-0.015)),
+          S.decl("margin", "28px 0 8px")
+        ]),
+      S.rule(Sel.sel(".content p, .content li"), [
+          S.decl("color", "var(--text-muted)"),
+          S.fontSize(S.px(14)),
+          S.lineHeight(1.7)
+        ]),
+      S.rule(Sel.sel(".content strong"), [
+          S.decl("color", "var(--text)"),
+          S.fontWeight(600)
         ]),
       S.rule(Sel.sel(".content code"), [
           S.decl("padding", "2px 6px"),
-          S.borderRadius(S.px(6)),
-          S.decl("border", "1px solid var(--border)"),
+          S.borderRadius(S.px(5)),
+          S.decl("background", "var(--code-bg)"),
+          S.decl("color", "var(--text)"),
           S.fontSize(S.px(13))
         ]),
       S.rule(Sel.sel(".code-block"), [
-          S.borderRadius(S.px(12)),
+          S.borderRadius(S.px(10)),
           S.decl("border", "1px solid var(--border)"),
           S.decl("margin", "20px 0")
+        ]),
+      S.rule(Sel.sel(".code-header"), [
+          S.decl("background", "var(--bg-subtle)"),
+          S.decl("border-bottom", "1px solid var(--border)"),
+          S.fontSize(S.px(12))
         ]),
       S.rule(Sel.sel(".code-block pre"), [
           S.paddingBlock(S.px(16)),
@@ -250,25 +278,22 @@ fn siteSheet() -> S.Sheet {
           S.fontSize(S.px(13)),
           S.lineHeight(1.6)
         ]),
-      S.rule(Sel.sel(".code-block pre code"), [
-          S.decl("border", "0"),
-          S.decl("padding", "0")
-        ]),
       S.rule(Sel.sel(".content table"), [
           S.fontSize(S.px(14)),
-          S.decl("border", "1px solid var(--border)"),
-          S.borderRadius(S.px(10)),
-          S.overflow(S.OverflowHidden)
+          S.decl("margin", "16px 0")
         ]),
       S.rule(Sel.sel(".content th"), [
           S.decl("background", "var(--bg-subtle)"),
           S.decl("border-bottom", "1px solid var(--border)"),
           S.paddingBlock(S.px(10)),
-          S.paddingInline(S.px(14))
+          S.paddingInline(S.px(14)),
+          S.fontWeight(600),
+          S.decl("color", "var(--text)")
         ]),
       S.rule(Sel.sel(".content td"), [
           S.paddingBlock(S.px(10)),
-          S.paddingInline(S.px(14))
+          S.paddingInline(S.px(14)),
+          S.decl("color", "var(--text-muted)")
         ]),
       S.rule(Sel.cls("smf-grid"), [
           S.displayMode(S.Grid),
@@ -281,19 +306,21 @@ fn siteSheet() -> S.Sheet {
           S.flexDirection(S.Column),
           S.gap(S.px(6)),
           S.padding(S.px(18)),
-          S.borderRadius(S.px(12)),
+          S.borderRadius(S.px(10)),
           S.decl("border", "1px solid var(--border)"),
           S.decl("background", "var(--bg-subtle)"),
           S.decl("text-decoration", "none"),
-          S.transition("transform 160ms ease, border-color 160ms ease, background 160ms ease")
+          S.transition("border-color 150ms ease, background 150ms ease")
         ]),
-      S.rule(Sel.sel(".smf-card:hover"), [
-          S.decl("transform", "translateY(-2px)"),
-          S.decl("border-color", "var(--accent)"),
-          S.decl("background", "var(--bg)"),
+      S.rule(Sel.sel(".content a.smf-card"), [
           S.decl("text-decoration", "none")
         ]),
+      S.rule(Sel.sel(".smf-card:hover"), [
+          S.decl("border-color", "var(--accent)"),
+          S.decl("background", "var(--bg)")
+        ]),
       S.rule(Sel.cls("smf-card-title"), [
+          S.decl("font-family", "var(--font-display)"),
           S.fontSize(S.px(15)),
           S.fontWeight(600),
           S.decl("color", "var(--text)")
@@ -303,19 +330,48 @@ fn siteSheet() -> S.Sheet {
         ]),
       S.rule(Sel.cls("smf-card-desc"), [
           S.fontSize(S.px(13)),
-          S.lineHeight(1.5),
-          S.decl("color", "var(--text-muted)")
+          S.lineHeight(1.55),
+          S.decl("color", "var(--text-subtle)")
         ]),
-      S.rule(Sel.sel(".pager-link"), [
-          S.borderRadius(S.px(12)),
-          S.decl("background", "var(--bg-subtle)"),
-          S.decl("border-color", "var(--border)")
+      S.rule(Sel.sel(".affix-inner"), [
+          S.decl("padding", "32px 20px 32px 12px")
         ]),
       S.rule(Sel.sel(".affix-title"), [
-          S.fontSize(S.px(12)),
-          Prop.set(Prop.TextTransform, "uppercase"),
-          Ex.letterSpacing(S.em(0.06)),
-          S.decl("color", "var(--text-subtle)")
+          S.decl("font-family", "var(--font-display)"),
+          S.fontSize(S.px(14)),
+          S.fontWeight(600),
+          S.decl("color", "var(--text)"),
+          S.decl("margin", "0 0 12px")
+        ]),
+      S.rule(Sel.sel(".affix a"), [
+          S.fontSize(S.px(13)),
+          S.decl("color", "var(--text-subtle)"),
+          S.decl("padding", "5px 12px")
+        ]),
+      S.rule(Sel.sel(".affix a.active"), [
+          S.decl("border-left-color", "var(--accent)"),
+          S.decl("color", "var(--accent)"),
+          S.fontWeight(500)
+        ]),
+      S.rule(Sel.cls("smf-back-top"), [
+          S.displayMode(S.InlineFlex),
+          S.alignItems(S.AlignCenter),
+          S.gap(S.px(6)),
+          S.decl("margin-top", "16px"),
+          S.decl("padding", "4px 0"),
+          S.fontSize(S.px(13)),
+          S.fontWeight(500),
+          S.decl("color", "var(--text-subtle)"),
+          S.decl("text-decoration", "none")
+        ]),
+      S.rule(Sel.sel(".smf-back-top:hover"), [
+          S.decl("color", "var(--text)"),
+          S.decl("text-decoration", "none")
+        ]),
+      S.rule(Sel.sel(".pager-link"), [
+          S.borderRadius(S.px(10)),
+          S.decl("background", "var(--bg-subtle)"),
+          S.decl("border-color", "var(--border)")
         ]),
       Ex.reducedMotion([
           S.rule(Sel.el("html"), [S.decl("scroll-behavior", "auto")]),
@@ -326,8 +382,9 @@ fn siteSheet() -> S.Sheet {
 
 /// Emits website/template/public/main.css.
 fn main() -> Int {
+  let fonts = "@import url(\"https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&family=DM+Mono:wght@400;500&display=swap\");\n"
   let header = "/* Generated by website/Styles.pudu using Std.Web.Style. */\n"
-  let css = header + S.render(&siteSheet()) + "\n"
+  let css = fonts + header + S.render(&siteSheet()) + "\n"
 
   match writeFile("website/template/public/main.css", css) {
     case Ok(_) => 0

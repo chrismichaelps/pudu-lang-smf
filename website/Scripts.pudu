@@ -1,11 +1,11 @@
-/** @Website.Scripts — generates website/template/public/main.js using Std.Web.Script for smooth anchor navigation */
+/** @Website.Scripts — generates website/template/public/main.js using Std.Web.Script for smooth anchor scrolling and Back-to-top link */
 module Scripts
 
 import Std.Io as Io
 import Std.Web.Script as Js
 import Std.Web.Script.Runtime as Rt
 
-/// Builds the client enhancement program for smooth in-page anchor scrolling.
+/// Builds the client enhancement program for smooth anchor scrolling and right-rail Back-to-top link.
 fn siteProgram() -> Js.Program {
   let ev = Js.ident("ev")
   let link = Js.ident("link")
@@ -15,14 +15,18 @@ fn siteProgram() -> Js.Program {
   let win = Js.ident("window")
   let reduced = Js.call(Js.prop(win, "matchMedia"), [Js.str("(prefers-reduced-motion: reduce)")])
   let isReduced = Js.prop(reduced, "matches")
-  let scrollOpts = Js.objLit([
-      ("behavior", Js.ternary(isReduced, Js.str("auto"), Js.str("smooth"))),
-      ("block", Js.str("start"))
-    ])
-  let handler = Rt.fnDecl("onAnchorClick", ["ev"], [
+  let behavior = Js.ternary(isReduced, Js.str("auto"), Js.str("smooth"))
+  let scrollOpts = Js.objLit([("behavior", behavior), ("block", Js.str("start"))])
+  let topOpts = Js.objLit([("top", Js.num(0)), ("behavior", behavior)])
+  let onClick = Rt.fnDecl("onAnchorClick", ["ev"], [
       Js.constDecl("link", Js.call(Js.prop(Js.prop(ev, "target"), "closest"), [Js.str("a[href^='#']")])),
       Js.ifStmt(link, [
           Js.constDecl("href", Js.call(Js.prop(link, "getAttribute"), [Js.str("href")])),
+          Js.ifStmt(Js.binOp("===", href, Js.str("#top")), [
+              Js.exprStmt(Js.call(Js.prop(ev, "preventDefault"), [])),
+              Js.exprStmt(Js.call(Js.prop(win, "scrollTo"), [topOpts])),
+              Js.returnStmt(None)
+            ]),
           Js.ifStmt(Js.binOp("&&", href, Js.binOp("!==", href, Js.str("#"))), [
               Js.constDecl("target", Js.call(Js.prop(doc, "querySelector"), [href])),
               Js.ifStmt(target, [
@@ -33,10 +37,22 @@ fn siteProgram() -> Js.Program {
             ])
         ])
     ])
+  let mountTopLink = Rt.fnDecl("mountBackToTop", [], [
+      Js.constDecl("rail", Js.call(Js.prop(doc, "querySelector"), [Js.str(".affix-inner")])),
+      Js.ifStmt(Js.ident("rail"), [
+          Js.constDecl("btn", Js.call(Js.prop(doc, "createElement"), [Js.str("a")])),
+          Js.exprStmt(Js.call(Js.prop(Js.ident("btn"), "setAttribute"), [Js.str("href"), Js.str("#top")])),
+          Js.exprStmt(Js.call(Js.prop(Js.ident("btn"), "setAttribute"), [Js.str("class"), Js.str("smf-back-top")])),
+          Js.setText(Js.ident("btn"), Js.str("↑ Back to the top")),
+          Js.exprStmt(Js.call(Js.prop(Js.ident("rail"), "appendChild"), [Js.ident("btn")]))
+        ])
+    ])
 
   Js.program([
-      handler,
-      Js.exprStmt(Js.call(Js.prop(doc, "addEventListener"), [Js.str("click"), Js.ident("onAnchorClick")]))
+      onClick,
+      mountTopLink,
+      Js.exprStmt(Js.call(Js.prop(doc, "addEventListener"), [Js.str("click"), Js.ident("onAnchorClick")])),
+      Js.exprStmt(Js.call(Js.prop(doc, "addEventListener"), [Js.str("DOMContentLoaded"), Js.ident("mountBackToTop")]))
     ])
 }
 
