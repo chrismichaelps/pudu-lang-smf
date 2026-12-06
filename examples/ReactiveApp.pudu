@@ -2,6 +2,7 @@
 module ReactiveApp
 
 import Std.Io as Io
+import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Di.Token as Token
 import PuduLangSmf.Forms.SignalForm as SignalForm
@@ -14,7 +15,6 @@ import PuduLangSmf.Store.SignalStore as SignalStore
 import PuduLangSmf.Web.Hydration as Hydration
 import PuduLangValidator.Rule as Rule
 import PuduLangValidator.Rules.Text as TextRules
-import PuduLangValidator.Validator as Validator
 
 /** @Examples.ReactiveApp.Account — form model validated through PuduLangValidator */
 type Account = { handle: Str }
@@ -36,8 +36,9 @@ fn main() -> Int {
   SignalStore.patchState(&store, "add-item", |n: Int| n + 2)
   let res: Resource.ResourceRef[Str] = Smf.resource(&env, "catalog")
   Resource.load(&res, fn() -> Result[Str, Str] { Ok("loaded") })
-  let handleRule = Rule.build(TextRules.notEmpty(Rule.ruleFor("handle", |a: Account| a.handle)))
-  let schema = Validator.add(Validator.create(), handleRule)
+  let schema = Security.schema([
+      Rule.build(TextRules.notEmpty(Rule.ruleFor("handle", |a: Account| a.handle)))
+    ])
   let form = Smf.form(Smf.signal(&env, Account{handle: "pudu"}), schema)
   let entries = [Hydration.entry("plan", "linked", Linked.asReadonly(&chosen))]
   let html = Smf.inspectorPage("SMF Demo", "Endpoint: " + endpoint, &env, &entries)

@@ -10,6 +10,7 @@ import PuduLangResilience.Context as ResilienceContext
 import PuduLangResilience.Pipeline as ResiliencePipeline
 import PuduLangResilience.Retry as Retry
 import PuduLangSmf.Core.Kind as Kind
+import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Forms.SignalForm as SignalForm
 import PuduLangSmf.Resource.Resource as Resource
 import PuduLangSmf.Signals.Computed as Computed
@@ -18,7 +19,6 @@ import PuduLangSmf.Store.Entities as Entities
 import PuduLangSmf.Store.SignalStore as SignalStore
 import PuduLangValidator.Rule as Rule
 import PuduLangValidator.Rules.Text as TextRules
-import PuduLangValidator.Validator as Validator
 
 /** @Test.Ecosystem.Profile — sample model validated by PuduLangValidator inside SignalForm */
 type Profile = { email: Str, name: Str }
@@ -87,9 +87,10 @@ fn checkStoreAndEntities() -> Bool {
 /// Verifies schema-driven SignalForm powered by PuduLangValidator.
 fn checkSignalForm() -> Bool {
   let env = Smf.createEnvironment("form-test", [])
-  let emailRule = Rule.build(TextRules.emailAddress(TextRules.notEmpty(Rule.ruleFor("email", |p: Profile| p.email))))
-  let nameRule = Rule.build(TextRules.minimumLength(TextRules.notEmpty(Rule.ruleFor("name", |p: Profile| p.name)), 2))
-  let schema = Validator.add(Validator.add(Validator.create(), emailRule), nameRule)
+  let schema = Security.schema([
+      Rule.build(TextRules.emailAddress(TextRules.notEmpty(Rule.ruleFor("email", |p: Profile| p.email)))),
+      Rule.build(TextRules.minimumLength(TextRules.notEmpty(Rule.ruleFor("name", |p: Profile| p.name)), 2))
+    ])
   let model = Smf.signal(&env, Profile{email: "", name: "A"})
   let form = Smf.form(model, schema)
   let badInitial = !SignalForm.isValid(&form) && SignalForm.field(&form, "email").invalid
