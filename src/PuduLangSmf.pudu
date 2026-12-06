@@ -6,6 +6,7 @@ import Std.Html.Build as H
 import Std.Html as Html
 import PuduLangSmf.Core.Epoch as Epoch
 import PuduLangSmf.Di.Injector as Injector
+import PuduLangSmf.Di.Layer as Layer
 import PuduLangSmf.Di.Token as Token
 import PuduLangSmf.Forms.SignalForm as SignalForm
 import PuduLangSmf.Resource.Resource as Resource
@@ -29,6 +30,57 @@ import PuduLangValidator.Validator as Validator
 @since("0.1.0")
 export fn createEnvironment(name: Str, providers: Array[Injector.Provider]) -> Injector.Injector {
   Injector.createEnvironment(name, providers)
+}
+
+/// Lifts a static value into a self-contained service layer.
+@since("0.1.0")
+export fn layerSucceed(tok: &Token.InjectionToken, value: Str) -> Layer.ServiceLayer {
+  Layer.succeed(tok, value)
+}
+
+/// Creates a service layer whose factory depends on upstream tokens.
+@since("0.1.0")
+export fn layerFrom(
+  tok: &Token.InjectionToken,
+  requires: Array[Token.InjectionToken],
+  factory: fn(&Injector.Injector) -> Str
+) -> Layer.ServiceLayer {
+  Layer.fromFactory(tok, requires, factory)
+}
+
+/// Creates a scoped service layer with an automatic release hook on injector teardown.
+@since("0.1.0")
+export fn layerScoped(
+  tok: &Token.InjectionToken,
+  requires: Array[Token.InjectionToken],
+  acquire: fn(&Injector.Injector) -> Str,
+  release: fn() -> ()
+) -> Layer.ServiceLayer {
+  Layer.scoped(tok, requires, acquire, release)
+}
+
+/// Combines two independent service layers horizontally.
+@since("0.1.0")
+export fn layerMerge(left: &Layer.ServiceLayer, right: &Layer.ServiceLayer) -> Layer.ServiceLayer {
+  Layer.merge(left, right)
+}
+
+/// Feeds `dependency` into `target` while keeping only `target`'s outputs exposed.
+@since("0.1.0")
+export fn layerProvide(target: &Layer.ServiceLayer, dependency: &Layer.ServiceLayer) -> Layer.ServiceLayer {
+  Layer.provide(target, dependency)
+}
+
+/// Feeds `dependency` into `target` and exposes outputs from both layers.
+@since("0.1.0")
+export fn layerProvideMerge(target: &Layer.ServiceLayer, dependency: &Layer.ServiceLayer) -> Layer.ServiceLayer {
+  Layer.provideMerge(target, dependency)
+}
+
+/// Validates and builds a root `Injector` from a composed `ServiceLayer` graph.
+@since("0.1.0")
+export fn buildLayer(name: Str, layer: &Layer.ServiceLayer) -> Result[Injector.Injector, Layer.LayerError] {
+  Layer.build(name, layer)
 }
 
 /// Defines a typed `InjectionToken`.
@@ -89,7 +141,7 @@ export fn store[S](env: &Injector.Injector, name: Str, initial: S) -> SignalStor
   SignalStore.create(&env.rt, name, initial)
 }
 
-/// Creates an empty normalized O(1) `EntityCollection[T]`.
+/// Creates an empty normalized `EntityCollection[T]`.
 @since("0.1.0")
 export fn entities[T]() -> Entities.EntityCollection[T] { Entities.empty() }
 

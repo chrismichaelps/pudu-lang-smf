@@ -41,3 +41,20 @@ Mounting with `Smf.mountComponent(&env, &spec, slots)` creates an isolated host 
 
 - `Smf.appPage` — standard document page with navigation bar, `aria-current="page"`, hydration payload, and footer.
 - `Smf.appWorkspace` — full-viewport application shell for interactive dashboards and inspectors.
+
+## Related Guides
+
+<div class="smf-grid">
+  <a class="smf-card" href="templates.html">
+    <span class="smf-card-title">Templates &amp; Defer</span>
+    <span class="smf-card-desc">Control flow helpers and progressive Defer hydration blocks.</span>
+  </a>
+  <a class="smf-card" href="routing.html">
+    <span class="smf-card-title">Signal Routing</span>
+    <span class="smf-card-desc">Mount components dynamically on nested routes.</span>
+  </a>
+  <a class="smf-card" href="../api/PuduLangSmf/Web/Component.html">
+    <span class="smf-card-title">API: Web.Component</span>
+    <span class="smf-card-desc">Full reference for Component specs, slots, and lifecycle hooks.</span>
+  </a>
+</div>

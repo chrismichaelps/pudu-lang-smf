@@ -1,4 +1,4 @@
-/** @Smf.Signals.Track — O(N) keyed list reconciliation for minimal DOM and state updates */
+/** @Smf.Signals.Track — keyed list reconciliation for minimal DOM and state updates */
 @since("0.1.0")
 module PuduLangSmf.Signals.Track
 
@@ -14,7 +14,7 @@ export type TrackDiff[T] = {
   moved: Array[Str]
 }
 
-/// Computes an O(N) keyed diff between `prev` and `next` using `keyOf`, enabling minimal keyed updates.
+/// Computes a keyed diff between `prev` and `next` using `keyOf`, enabling minimal keyed updates.
 @since("0.1.0")
 export fn diff[T](prev: &Array[T], next: &Array[T], keyOf: fn(&T) -> Str) -> TrackDiff[T] {
   var prevIndex: Map[Str, Int] = Map.empty()

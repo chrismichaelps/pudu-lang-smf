@@ -28,3 +28,20 @@ let block = Defer.block("analytics-panel", Defer.OnViewport, H.div().says("Loade
 ```
 
 Server rendering emits semantic `data-smf-defer` attributes so the client bridge script can hydrate each boundary lazily without blocking initial paint.
+
+## Related Guides
+
+<div class="smf-grid">
+  <a class="smf-card" href="components.html">
+    <span class="smf-card-title">Components &amp; Directives</span>
+    <span class="smf-card-desc">Combine templates with host-scoped components and slots.</span>
+  </a>
+  <a class="smf-card" href="performance.html">
+    <span class="smf-card-title">Performance &amp; SSR</span>
+    <span class="smf-card-desc">Hydrate deferred boundaries cleanly on the client.</span>
+  </a>
+  <a class="smf-card" href="../api/PuduLangSmf/Web/Template.html">
+    <span class="smf-card-title">API: Web.Template</span>
+    <span class="smf-card-desc">Full reference for Template control flow and Defer blocks.</span>
+  </a>
+</div>

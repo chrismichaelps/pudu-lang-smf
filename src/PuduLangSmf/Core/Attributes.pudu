@@ -1,0 +1,70 @@
+/** @Smf.Core.Attributes — compile-time state attributes and StateSnapshot derive */
+@since("0.1.0")
+module PuduLangSmf.Core.Attributes
+
+import Std.Meta
+import Std.Show {Show}
+
+/// Marks a service type with its intended injector scope ("root", "environment", or "component").
+export attribute injectable(Str)
+
+/// Renames a state record field in snapshots and hydration payloads.
+export attribute state_key(Str)
+
+/// Marks a state field for persisted storage under the given key.
+export attribute persist(Str)
+
+/// Masks a sensitive state field value in snapshots and logs.
+export attribute redact
+
+/// Excludes an ephemeral or cached field from snapshots and hydration payloads.
+export attribute transient
+
+/// Marks a record field as a component input property.
+export attribute input_field(Str)
+
+/// Marks a record field as a two-way component model property.
+export attribute model_field(Str)
+
+/// Produces named field snapshots and persisted entries from a state record at compile time.
+@since("0.1.0")
+export trait StateSnapshot {
+  /// Returns visible (key, value) pairs, masking `@redact` fields and omitting `@transient` fields.
+  fn snapshot(self: &Self) -> Array[(Str, Str)]
+
+  /// Returns (storageKey, value) pairs for fields annotated with `@persist("...")`.
+  fn persistedFields(self: &Self) -> Array[(Str, Str)]
+}
+
+/// Compile-time derivation of `StateSnapshot` for any record whose fields implement `Show`.
+export derive StateSnapshot for T: Record {
+  fn snapshot(self: &T) -> Array[(Str, Str)] {
+    var out: Array[(Str, Str)] = []
+
+    comptime for field: Meta.Field[T, F] in Meta.fields[T]() where F: Show {
+      if !field.has("transient") {
+        let key = field.attributeOr("state_key", field.name)
+        let val = if field.has("redact") { "[redacted]" } else { field.get(self).show() }
+
+        out = out.push((key, val))
+      }
+    }
+
+    out
+  }
+
+  fn persistedFields(self: &T) -> Array[(Str, Str)] {
+    var out: Array[(Str, Str)] = []
+
+    comptime for field: Meta.Field[T, F] in Meta.fields[T]() where F: Show {
+      if field.has("persist") && !field.has("transient") {
+        let key = field.attributeOr("persist", field.name)
+        let val = if field.has("redact") { "[redacted]" } else { field.get(self).show() }
+
+        out = out.push((key, val))
+      }
+    }
+
+    out
+  }
+}

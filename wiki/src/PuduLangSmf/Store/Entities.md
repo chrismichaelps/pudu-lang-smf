@@ -11,7 +11,7 @@ aliases: [PuduLangSmf.Store.Entities]
 
 ## Purpose
 
-normalized O(1) entity collection preserving insertion order
+normalized entity collection preserving insertion order
 
 ## Interface
 

@@ -8,6 +8,10 @@
       href: signals.md
     - name: Dependency Injection
       href: di.md
+    - name: Service Layers
+      href: layers.md
+    - name: State Attributes & Derives
+      href: attributes.md
     - name: Components & Directives
       href: components.md
     - name: Templates & Defer

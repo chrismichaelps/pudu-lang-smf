@@ -1,4 +1,4 @@
-/** @Smf.Core.Epoch — isolated lock-free reactive runtime with O(1) dependency deduplication */
+/** @Smf.Core.Epoch — isolated reactive runtime with set-backed dependency deduplication */
 @since("0.1.0")
 module PuduLangSmf.Core.Epoch
 
@@ -10,7 +10,7 @@ import Std.Sync as Sync
 @since("0.1.0")
 export type ProducerRef = { id: Int, readVersion: fn() -> Int }
 
-/** @Smf.Core.Epoch.CaptureFrame — O(1)-deduplicated producer capture bucket */
+/** @Smf.Core.Epoch.CaptureFrame — deduplicated producer capture bucket */
 type CaptureFrame = { seen: Set[Int], list: Array[ProducerRef] }
 
 /** @Smf.Core.Epoch.Runtime — isolated per-environment reactive clock and consumer capture stack */
@@ -54,7 +54,7 @@ export fn allocId(rt: &Runtime) -> Int {
   prev
 }
 
-/// Records that the active consumer in `rt` read `producer` in O(1); no-op outside a capture frame or inside `untracked`.
+/// Records that the active consumer in `rt` read `producer`; no-op outside a capture frame or inside `untracked`.
 @since("0.1.0")
 export fn recordRead(rt: &Runtime, producer: ProducerRef) -> () {
   let stack = Result.unwrapOr(Sync.get(&rt.captureStack), [])

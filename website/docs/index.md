@@ -26,6 +26,14 @@ description: Fine-grained signals, hierarchical dependency injection, declarativ
     <span class="smf-card-title">Dependency Injection</span>
     <span class="smf-card-desc">Hierarchical Environment and Node injectors with typed InjectionTokens and modifiers.</span>
   </a>
+  <a class="smf-card" href="guide/layers.html">
+    <span class="smf-card-title">Service Layers</span>
+    <span class="smf-card-desc">Composable dependency graphs with topological validation and scoped resource cleanup.</span>
+  </a>
+  <a class="smf-card" href="guide/attributes.html">
+    <span class="smf-card-title">State Attributes &amp; Derives</span>
+    <span class="smf-card-desc">Compiler-checked state annotations and StateSnapshot derivation with zero reflection.</span>
+  </a>
   <a class="smf-card" href="guide/components.html">
     <span class="smf-card-title">Components &amp; Layout</span>
     <span class="smf-card-desc">Scoped host injectors, content projection slots, directives, pipes, and AppLayout shells.</span>
@@ -44,7 +52,7 @@ description: Fine-grained signals, hierarchical dependency injection, declarativ
   </a>
   <a class="smf-card" href="guide/store.html">
     <span class="smf-card-title">SignalStore &amp; Entities</span>
-    <span class="smf-card-desc">Composable stores with time-travel history, structured logging, and O(1) entity collections.</span>
+    <span class="smf-card-desc">Composable stores with time-travel history, structured logging, and normalized entity collections.</span>
   </a>
   <a class="smf-card" href="guide/forms.html">
     <span class="smf-card-title">Signal Forms</span>
@@ -52,7 +60,7 @@ description: Fine-grained signals, hierarchical dependency injection, declarativ
   </a>
   <a class="smf-card" href="guide/performance.html">
     <span class="smf-card-title">Performance &amp; SSR</span>
-    <span class="smf-card-desc">O(1) read tracking, zero-allocation provider dispatch, hydration payloads, and inspector tools.</span>
+    <span class="smf-card-desc">Set-backed read tracking, direct provider dispatch, hydration payloads, and inspector tools.</span>
   </a>
   <a class="smf-card" href="guide/testing.html">
     <span class="smf-card-title">Testing with TestBed</span>

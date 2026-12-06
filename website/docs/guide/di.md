@@ -43,3 +43,20 @@ Create scoped child environments or component host boundaries using `Injector.cr
 ## Cascading DestroyRef
 
 Every `Injector` owns a `DestroyRef` linked to its parent. Calling `Injector.destroy(&env)` tears down all registered callbacks, effects, and child injectors in reverse registration order.
+
+## Related Guides
+
+<div class="smf-grid">
+  <a class="smf-card" href="layers.html">
+    <span class="smf-card-title">Service Layers</span>
+    <span class="smf-card-desc">Compose multi-service dependency graphs with topological validation.</span>
+  </a>
+  <a class="smf-card" href="components.html">
+    <span class="smf-card-title">Components &amp; Directives</span>
+    <span class="smf-card-desc">Scope providers to component host injectors.</span>
+  </a>
+  <a class="smf-card" href="../api/PuduLangSmf/Di/Injector.html">
+    <span class="smf-card-title">API: Di.Injector</span>
+    <span class="smf-card-desc">Full reference for Injector, providers, and resolution modifiers.</span>
+  </a>
+</div>

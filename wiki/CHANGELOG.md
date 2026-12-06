@@ -7,7 +7,9 @@ tags: [changelog]
 
 ## 2026-12-06 — Performance Audit, TestBed, Governance & Documentation Site
 
-- Upgraded `Epoch.recordRead` from O(N) linear scan to O(1) `Set[Int]` deduplication via `CaptureFrame`.
+- Switched `Epoch.recordRead` to set-backed deduplication via `CaptureFrame`.
+- Added compile-time state attributes (`@injectable`, `@state_key`, `@persist`, `@redact`, `@transient`, `@input_field`, `@model_field`) and `derive StateSnapshot` in `Core.Attributes`.
+- Added composable service dependency graph layers (`succeed`, `fromFactory`, `scoped`, `merge`, `provide`, `provideMerge`, `validate`, `build`, `buildChild`) in `Di.Layer`.
 - Eliminated unused `EqualityKind` dead code in `Core.Kind` and replaced per-lookup provider dispatch allocation in `Di.Injector` with a zero-allocation `const DIRECT_EVAL` table.
 - Added `PuduLangSmf.Testing.TestBed` (layer rank 7, pure) with isolated DI provider overrides, component mounting, and deterministic effect flushing, plus `TestBedTest.pudu` and mirrored wiki documentation.
 - Updated `Web.InspectorStyles` with Pudu's signature blue `.hero-banner` styling and `scroll-behavior: smooth`.
@@ -18,7 +20,7 @@ tags: [changelog]
 
 - Initialized `pudu-lang-smf` with strict acyclic dependency layers (`Constants` -> `Core` -> `Signals` -> `Di` -> `Resource` -> `Store` / `Forms` -> `Web` -> `Root`), enforced by `tools/Layers.pudu`.
 - Implemented isolated lock-free reactive `Epoch.Runtime`, `DestroyRef`, and factory-dispatched `Core.Kind` tables.
-- Implemented generic `Signal[T]`, `WritableSignal[T]`, lazy `Computed[T]` with automatic dependency tracking, `LinkedSignal[S, T]`, `EffectRef`, component `Binding` (`InputSignal`, `OutputEmitter`, `ModelSignal`), and O(N) keyed `Track.diff`.
+- Implemented generic `Signal[T]`, `WritableSignal[T]`, lazy `Computed[T]` with automatic dependency tracking, `LinkedSignal[S, T]`, `EffectRef`, component `Binding` (`InputSignal`, `OutputEmitter`, `ModelSignal`), and keyed `Track.diff`.
 - Implemented hierarchical DI (`InjectionToken`, `InjectOptions`, `EnvironmentInjector`, child/host injectors, `multi` providers, cascading `DestroyRef`).
 - Integrated Pudu ecosystem packages: `PuduLangResilience` and `PuduLangHttpClient` (`Resource`, `HttpResource`), `PuduLangMediator` and `PuduLangLog` (`SignalStore`), and `PuduLangValidator` (`SignalForm`).
 - Implemented SSR `Hydration`, `Defer` incremental hydration blocks, `Std.Web.Script` `BridgeScript`, `Std.Web.Style` `InspectorStyles`, and `Layout`-pattern `InspectorLayout`.

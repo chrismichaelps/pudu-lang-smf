@@ -11,7 +11,7 @@ tags: [moc]
 - [[src/PuduLangSmf/Signals/Linked]] — writable derived LinkedSignal[S, T] that auto-resets when its source changes
 - [[src/PuduLangSmf/Signals/Pipe]] — pure memoized value transform pipes for template formatting
 - [[src/PuduLangSmf/Signals/Signal]] — generic typed WritableSignal[T] and read-only Signal[T] primitives
-- [[src/PuduLangSmf/Signals/Track]] — O(N) keyed list reconciliation for minimal DOM and state updates
+- [[src/PuduLangSmf/Signals/Track]] — keyed list reconciliation for minimal DOM and state updates
 
 ## Referenced by
 

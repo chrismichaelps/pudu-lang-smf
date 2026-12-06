@@ -11,7 +11,7 @@ aliases: [PuduLangSmf.Signals.Track]
 
 ## Purpose
 
-O(N) keyed list reconciliation for minimal DOM and state updates
+keyed list reconciliation for minimal DOM and state updates
 
 ## Interface
 

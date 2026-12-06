@@ -32,3 +32,20 @@ let router = Smf.createRouter(&env, [
 ## Reactive Navigation State
 
 The active `Router.Snapshot` is stored in a `WritableSignal`, so computed derivations, active link indicators (`Router.isActive`), and layouts automatically update whenever `Router.navigate` succeeds.
+
+## Related Guides
+
+<div class="smf-grid">
+  <a class="smf-card" href="components.html">
+    <span class="smf-card-title">Components &amp; Directives</span>
+    <span class="smf-card-desc">Render route views inside AppLayout shells.</span>
+  </a>
+  <a class="smf-card" href="resources.html">
+    <span class="smf-card-title">Resources &amp; HTTP</span>
+    <span class="smf-card-desc">Load route data with ResourceRef and HttpResource.</span>
+  </a>
+  <a class="smf-card" href="../api/PuduLangSmf/Web/Router.html">
+    <span class="smf-card-title">API: Web.Router</span>
+    <span class="smf-card-desc">Full reference for Route, Snapshot, guards, and navigation.</span>
+  </a>
+</div>

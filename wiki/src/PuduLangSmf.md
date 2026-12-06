@@ -19,6 +19,13 @@ ergonomic top-level facade for Pudu State Management Foundation
 
 ```pudu
 export fn createEnvironment(name: Str, providers: Array[Injector.Provider]) -> Injector.Injector
+export fn layerSucceed(tok: &Token.InjectionToken, value: Str) -> Layer.ServiceLayer
+export fn layerFrom(
+export fn layerScoped(
+export fn layerMerge(left: &Layer.ServiceLayer, right: &Layer.ServiceLayer) -> Layer.ServiceLayer
+export fn layerProvide(target: &Layer.ServiceLayer, dependency: &Layer.ServiceLayer) -> Layer.ServiceLayer
+export fn layerProvideMerge(target: &Layer.ServiceLayer, dependency: &Layer.ServiceLayer) -> Layer.ServiceLayer
+export fn buildLayer(name: Str, layer: &Layer.ServiceLayer) -> Result[Injector.Injector, Layer.LayerError]
 export fn token(id: Str, label: Str) -> Token.InjectionToken
 export fn signal[T](env: &Injector.Injector, initial: T) -> Signal.WritableSignal[T]
 export fn computed[T](env: &Injector.Injector, derive: fn() -> T) -> Computed.Computed[T]

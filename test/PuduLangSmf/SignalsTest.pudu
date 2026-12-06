@@ -100,7 +100,7 @@ fn checkBindings() -> Bool {
     && Result.unwrapOr(Sync.get(&modelLog), false)
 }
 
-/// Verifies O(N) keyed Track.diff reconciliation.
+/// Verifies keyed Track.diff reconciliation.
 fn checkTrack() -> Bool {
   let d = Track.diff(&["a", "b", "c"], &["b", "d", "a"], |s: &Str| *s)
 

@@ -61,3 +61,20 @@ Four features are marked `@unstable` while their ergonomics stabilize (`inspecto
 [unstable]
 features = ["inspector", "time-travel", "http-resource", "signal-forms"]
 ```
+
+## Next Steps
+
+<div class="smf-grid">
+  <a class="smf-card" href="signals.html">
+    <span class="smf-card-title">Signals &amp; Reactivity</span>
+    <span class="smf-card-desc">Learn WritableSignal, Computed, LinkedSignal, and Effects.</span>
+  </a>
+  <a class="smf-card" href="di.html">
+    <span class="smf-card-title">Dependency Injection</span>
+    <span class="smf-card-desc">Wire services through hierarchical injectors and tokens.</span>
+  </a>
+  <a class="smf-card" href="layers.html">
+    <span class="smf-card-title">Service Layers</span>
+    <span class="smf-card-desc">Structure multi-service dependency graphs with validation.</span>
+  </a>
+</div>

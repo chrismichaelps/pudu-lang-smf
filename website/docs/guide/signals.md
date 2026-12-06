@@ -1,6 +1,6 @@
 ---
 title: Signals & Reactivity
-description: Fine-grained reactive primitives with O(1) dependency capture, lazy diamond memoization, linked state, effects, and keyed list diffing.
+description: Reactive primitives with automatic dependency tracking, lazy memoization, linked state, effects, and keyed list diffing.
 ---
 
 <div class="smf-banner">
@@ -24,7 +24,7 @@ Expose a read-only view with `Signal.asReadonly(&count)` whenever consumers shou
 
 ## Lazy Computed Signals
 
-`Computed[T]` automatically records every signal read during derivation in O(1) per read using an epoch-tracked `CaptureFrame`. Re-evaluation happens lazily on read and skips recomputation when no dependency epoch has advanced.
+`Computed[T]` records every signal read during derivation using an epoch-tracked `CaptureFrame`. Re-evaluation happens lazily on read and skips recomputation when no dependency epoch has advanced.
 
 ```pudu
 let price = Smf.signal(&env, 100)
@@ -58,3 +58,20 @@ let selected = Smf.linkedSignal(
 - `Binding.input` / `Binding.output` / `Binding.model` provide typed one-way and two-way component bindings.
 - `Track.diff` computes minimal added, removed, retained, and moved slices for keyed list reconciliation.
 - `Pipe.pure` memoizes pure value transformations across repeated renders.
+
+## Related Guides
+
+<div class="smf-grid">
+  <a class="smf-card" href="store.html">
+    <span class="smf-card-title">SignalStore &amp; Entities</span>
+    <span class="smf-card-desc">Compose signal state into domain stores with history and logging.</span>
+  </a>
+  <a class="smf-card" href="components.html">
+    <span class="smf-card-title">Components &amp; Directives</span>
+    <span class="smf-card-desc">Bind inputs, outputs, and models across component trees.</span>
+  </a>
+  <a class="smf-card" href="../api/PuduLangSmf/Signals/Signal.html">
+    <span class="smf-card-title">API: Signals.Signal</span>
+    <span class="smf-card-desc">Full reference for WritableSignal and Signal.</span>
+  </a>
+</div>

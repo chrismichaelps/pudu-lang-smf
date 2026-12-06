@@ -1,10 +1,10 @@
-/** @Smf.Store.Entities — normalized O(1) entity collection preserving insertion order */
+/** @Smf.Store.Entities — normalized entity collection preserving insertion order */
 @since("0.1.0")
 module PuduLangSmf.Store.Entities
 
 import Std.Map as Map
 
-/** @Smf.Store.Entities.EntityCollection — ordered IDs paired with an O(1) lookup map */
+/** @Smf.Store.Entities.EntityCollection — ordered IDs paired with an indexed lookup map */
 @since("0.1.0")
 export type EntityCollection[T] = { ids: Array[Str], byId: Map[Str, T] }
 
@@ -25,7 +25,7 @@ export fn has[T](col: &EntityCollection[T], id: Str) -> Bool {
   }
 }
 
-/// O(1) entity lookup by `id`.
+/// Looks up an entity by `id`.
 @since("0.1.0")
 export fn get[T](col: &EntityCollection[T], id: Str) -> Option[T] { col.byId.get(id) }
 

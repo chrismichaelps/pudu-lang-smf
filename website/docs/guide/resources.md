@@ -29,3 +29,20 @@ Resource.resolve(&users, ["Ada", "Grace"])
 ## Resilient HttpResource
 
 `PuduLangSmf.Resource.HttpResource` (`@unstable("http-resource")`) connects `ResourceRef` directly to `@chrismichaelps/pudu-lang-httpclient` and `@chrismichaelps/pudu-lang-resilience`, combining typed HTTP requests with retry, timeout, circuit breaker, and fallback policies.
+
+## Related Guides
+
+<div class="smf-grid">
+  <a class="smf-card" href="store.html">
+    <span class="smf-card-title">SignalStore &amp; Entities</span>
+    <span class="smf-card-desc">Normalize fetched records into EntityCollection stores.</span>
+  </a>
+  <a class="smf-card" href="layers.html">
+    <span class="smf-card-title">Service Layers</span>
+    <span class="smf-card-desc">Provide HTTP clients and base URLs through ServiceLayer graphs.</span>
+  </a>
+  <a class="smf-card" href="../api/PuduLangSmf/Resource/Resource.html">
+    <span class="smf-card-title">API: Resource.Resource</span>
+    <span class="smf-card-desc">Full reference for ResourceRef and HttpResource.</span>
+  </a>
+</div>
