@@ -18,7 +18,6 @@ closed Kind sum types and const factory tables across SMF
 ### Signatures
 
 ```pudu
-export type EqualityKind
 export type ProvidedIn
 export type ProviderKind
 export type ResourceStatus

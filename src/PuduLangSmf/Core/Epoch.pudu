@@ -1,20 +1,24 @@
-/** @Smf.Core.Epoch — isolated lock-free reactive runtime holding epoch, node IDs, and dependency capture stack */
+/** @Smf.Core.Epoch — isolated lock-free reactive runtime with O(1) dependency deduplication */
 @since("0.1.0")
 module PuduLangSmf.Core.Epoch
 
 import Std.Result as Result
+import Std.Set as Set
 import Std.Sync as Sync
 
 /** @Smf.Core.Epoch.ProducerRef — lightweight version probe captured by active consumers */
 @since("0.1.0")
 export type ProducerRef = { id: Int, readVersion: fn() -> Int }
 
+/** @Smf.Core.Epoch.CaptureFrame — O(1)-deduplicated producer capture bucket */
+type CaptureFrame = { seen: Set[Int], list: Array[ProducerRef] }
+
 /** @Smf.Core.Epoch.Runtime — isolated per-environment reactive clock and consumer capture stack */
 @since("0.1.0")
 export type Runtime = {
   epoch: Sync.AtomicInt,
   nextId: Sync.AtomicInt,
-  captureStack: Sync.Cell[Array[Option[Array[ProducerRef]]]]
+  captureStack: Sync.Cell[Array[Option[CaptureFrame]]]
 }
 
 /// Creates a fresh isolated reactive `Runtime` (one per `EnvironmentInjector`, SSR request, or test).
@@ -50,7 +54,7 @@ export fn allocId(rt: &Runtime) -> Int {
   prev
 }
 
-/// Records that the active consumer in `rt` read `producer`; no-op outside a capture frame or inside `untracked`.
+/// Records that the active consumer in `rt` read `producer` in O(1); no-op outside a capture frame or inside `untracked`.
 @since("0.1.0")
 export fn recordRead(rt: &Runtime, producer: ProducerRef) -> () {
   let stack = Result.unwrapOr(Sync.get(&rt.captureStack), [])
@@ -61,17 +65,10 @@ export fn recordRead(rt: &Runtime, producer: ProducerRef) -> () {
 
   match stack[lastIdx] {
     case None => ()
-    case Some(bucket) => {
-      var seen = false
-
-      for item in bucket {
-        if item.id == producer.id { seen = true }
-      }
-
-      if !seen {
-        var nextStack = stack.pop()
-
-        nextStack = nextStack.push(Some(bucket.push(producer)))
+    case Some(frame) => {
+      if !(producer.id in frame.seen) {
+        let updated = CaptureFrame{seen: frame.seen.insert(producer.id), list: frame.list.push(producer)}
+        let nextStack = stack.pop().push(Some(updated))
         let _ = Sync.set(&rt.captureStack, nextStack)
       }
     }
@@ -82,14 +79,15 @@ export fn recordRead(rt: &Runtime, producer: ProducerRef) -> () {
 @since("0.1.0")
 export fn capture[T](rt: &Runtime, action: fn() -> T) -> (T, Array[ProducerRef]) {
   let before = Result.unwrapOr(Sync.get(&rt.captureStack), [])
-  let _ = Sync.set(&rt.captureStack, before.push(Some([])))
+  let emptyFrame = CaptureFrame{seen: setOf([]), list: []}
+  let _ = Sync.set(&rt.captureStack, before.push(Some(emptyFrame)))
   let outcome = action()
   let after = Result.unwrapOr(Sync.get(&rt.captureStack), [])
   let captured = if after.isEmpty() {
     []
   } else {
     match after[after.length() - 1] {
-      case Some(list) => list
+      case Some(frame) => frame.list
       case None => []
     }
   }

@@ -1,0 +1,70 @@
+{
+  "metadata": [
+    {
+      "src": [
+        {
+          "files": [
+            "**/*.pudu"
+          ],
+          "src": "../src"
+        }
+      ],
+      "dest": "api",
+      "namespaceLayout": "nested",
+      "categoryLayout": "nested",
+      "sourceUrl": "https://github.com/chrismichaelps/pudu-lang-smf/blob/dev/src/{path}#L{line}"
+    }
+  ],
+  "build": {
+    "content": [
+      {
+        "files": [
+          "**/*.md",
+          "**/*.yml"
+        ],
+        "src": "docs"
+      }
+    ],
+    "resource": [
+      {
+        "files": [
+          "favicon.png",
+          "logo.png"
+        ],
+        "src": "template/public"
+      }
+    ],
+    "output": "_site",
+    "template": [
+      "default",
+      "template"
+    ],
+    "globalMetadata": {
+      "_appTitle": "Pudu SMF",
+      "_appName": "Pudu SMF",
+      "_appScript": "public/main.js",
+      "_enableSearch": true,
+      "_disableContribution": true,
+      "_lang": "en",
+      "_themeColor": "#263f86",
+      "_copyright": "Chris M. Perez Santiago",
+      "description": "Pudu State Management Foundation: hierarchical dependency injection, fine-grained signals, declarative components, templates, routing, resources, signal stores, and typed forms.",
+      "_footerLinks": [
+        {
+          "name": "Source",
+          "href": "https://github.com/chrismichaelps/pudu-lang-smf"
+        },
+        {
+          "name": "Issues",
+          "href": "https://github.com/chrismichaelps/pudu-lang-smf/issues"
+        },
+        {
+          "name": "Pudu",
+          "href": "https://www.pudu-lang.org/"
+        }
+      ],
+      "_appFaviconPath": "favicon.png",
+      "_appLogoPath": "logo.png"
+    }
+  }
+}

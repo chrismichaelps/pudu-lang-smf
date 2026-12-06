@@ -27,6 +27,7 @@ fn inspectorSheet() -> S.Sheet {
               S.decl("--smf-font", "ui-sans-serif, system-ui, -apple-system, sans-serif"),
               S.decl("--smf-mono", "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace")
             ]),
+          S.rule(Sel.el("html"), [S.decl("scroll-behavior", "smooth")]),
           S.rule(Sel.sel("*, *::before, *::after"), [Ex.boxSizingBorderBox()]),
           S.rule(Sel.el("body"), [
               Prop.length(Prop.Margin, S.zero()),
@@ -63,10 +64,33 @@ fn inspectorSheet() -> S.Sheet {
               S.flexDirection(S.Column),
               S.gap(S.px(20))
             ]),
-          S.rule(Sel.cls("hero-banner"), [S.displayMode(S.Flex), S.flexDirection(S.Column), S.gap(S.px(6))]),
+          S.rule(Sel.cls("hero-banner"), [
+              Ex.position(Ex.PosRelative),
+              S.decl("isolation", "isolate"),
+              S.overflow(S.OverflowHidden),
+              S.displayMode(S.Flex),
+              S.flexDirection(S.Column),
+              S.gap(S.px(6)),
+              S.paddingBlock(S.px(30)),
+              S.paddingInline(S.px(36)),
+              S.borderRadius(S.px(18)),
+              S.decl("background", "linear-gradient(115deg, #17264d 0%, #263f86 58%, #496cd0 100%)"),
+              S.decl("color", "#ffffff"),
+              S.decl("box-shadow", "0 18px 40px -24px rgba(15, 23, 42, 0.45)")
+            ]),
+          S.rule(Sel.sel(".hero-banner::after"), [
+              S.decl("content", "\"\""),
+              Ex.position(Ex.PosAbsolute),
+              S.decl("inset", "-20% -8% -20% 62%"),
+              S.decl("background", "linear-gradient(155deg, rgba(251, 201, 117, 0.78), rgba(246, 122, 149, 0.45) 54%, rgba(132, 177, 255, 0.12) 55%)"),
+              S.decl("transform", "rotate(12deg)"),
+              S.decl("opacity", "0.65"),
+              S.decl("pointer-events", "none")
+            ]),
+          S.rule(Sel.sel(".hero-banner > *"), [Ex.position(Ex.PosRelative), S.decl("z-index", "1")]),
           S.rule(Sel.cls("hero-banner-label"), [
               S.fontSize(S.px(12)), S.fontWeight(600), Prop.set(Prop.TextTransform, "uppercase"),
-              Ex.letterSpacing(S.em(0.08)), S.color(S.tokenRef("smf-muted"))
+              Ex.letterSpacing(S.em(0.08)), S.decl("color", "rgba(255, 255, 255, 0.78)")
             ]),
           S.rule(Sel.cls("footer"), [
               Prop.set(Prop.BorderBlockStart, "1px solid var(--smf-border)"),

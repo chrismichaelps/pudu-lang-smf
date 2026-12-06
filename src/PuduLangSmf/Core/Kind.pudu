@@ -4,10 +4,6 @@ module PuduLangSmf.Core.Kind
 
 import Std.Option as Option
 
-/** @Smf.Core.Kind.EqualityKind — change-detection strategy when setting or recomputing a signal */
-@since("0.1.0")
-export type EqualityKind = ByValue | Always | Never
-
 /** @Smf.Core.Kind.ProvidedIn — injector scope where a tree-shakable token resolves by default */
 @since("0.1.0")
 export type ProvidedIn = Root | Environment | Feature | Transient

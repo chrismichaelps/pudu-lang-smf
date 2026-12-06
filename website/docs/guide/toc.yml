@@ -1,0 +1,30 @@
+- name: Introduction
+  items:
+    - name: Installation
+      href: installation.md
+- name: Essentials
+  items:
+    - name: Signals & Reactivity
+      href: signals.md
+    - name: Dependency Injection
+      href: di.md
+    - name: Components & Directives
+      href: components.md
+    - name: Templates & Defer
+      href: templates.md
+- name: Application Architecture
+  items:
+    - name: Signal Routing
+      href: routing.md
+    - name: Resources & HTTP
+      href: resources.md
+    - name: SignalStore & Entities
+      href: store.md
+    - name: Signal Forms
+      href: forms.md
+- name: Quality & Runtime
+  items:
+    - name: Performance & SSR
+      href: performance.md
+    - name: Testing with TestBed
+      href: testing.md

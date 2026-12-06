@@ -17,6 +17,7 @@ import PuduLangSmf.Signals.Pipe as Pipe
 import PuduLangSmf.Signals.Signal as Signal
 import PuduLangSmf.Store.Entities as Entities
 import PuduLangSmf.Store.SignalStore as SignalStore
+import PuduLangSmf.Testing.TestBed as TestBed
 import PuduLangSmf.Web.AppLayout as AppLayout
 import PuduLangSmf.Web.Component as Component
 import PuduLangSmf.Web.Hydration as Hydration
@@ -148,4 +149,10 @@ export fn appWorkspace(
 @unstable("inspector")
 export fn inspectorPage(title: Str, lead: Str, inj: &Injector.Injector, entries: &Array[Hydration.SignalEntry]) -> Str {
   Html.render(&Inspector.page(title, lead, inj, entries))
+}
+
+/// Configures an isolated `TestBed` for deterministic DI overrides, component mounting, and effect flushing.
+@since("0.1.0")
+export fn testBed(name: Str, providers: Array[Injector.Provider]) -> TestBed.TestBed {
+  TestBed.configure(name, providers)
 }

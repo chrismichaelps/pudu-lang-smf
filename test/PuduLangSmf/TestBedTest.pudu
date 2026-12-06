@@ -1,0 +1,82 @@
+/** @Test.Testing.TestBed — verifies isolated DI overrides, component mounting, and deterministic effect flushing */
+module PuduLangSmf.TestBedTest
+
+import Std.Html.Build as H
+import Std.Io as Io
+import Std.Map as Map
+import Std.Result as Result
+import Std.Sync as Sync
+import Std.Test as Test
+import PuduLangSmf.Core.DestroyRef as DestroyRef
+import PuduLangSmf.Di.Injector as Injector
+import PuduLangSmf.Di.Token as Token
+import PuduLangSmf.Signals.Signal as Signal
+import PuduLangSmf as Smf
+import PuduLangSmf.Testing.TestBed as TestBed
+import PuduLangSmf.Web.Component as Component
+
+/// Verifies child TestBed overrides never mutate parent providers.
+fn checkOverrideIsolation() -> Bool {
+  let apiTok = Token.create("api.url", "API URL")
+  let base = Smf.testBed("base", [Injector.useValue(&apiTok, "https://prod.example")])
+  let mocked = TestBed.overrideValue(&base, &apiTok, "https://mock.local")
+  let baseVal = Result.unwrapOr(TestBed.inject(&base, &apiTok), "")
+  let mockVal = Result.unwrapOr(TestBed.inject(&mocked, &apiTok), "")
+
+  TestBed.destroy(&mocked)
+  TestBed.destroy(&base)
+  baseVal == "https://prod.example" && mockVal == "https://mock.local"
+}
+
+/// Verifies TestBed mounts components, flushes tracked effects, and cascades teardown.
+fn checkMountAndFlush() -> Bool {
+  let labelTok = Token.create("widget.label", "Widget Label")
+  var bed = TestBed.configure("widget", [Injector.useValue(&labelTok, "Ready")])
+  let count = Smf.signal(&bed.env, 1)
+  let runs = Sync.counter(0)
+  let eff = Smf.effect(&bed.env, fn(_onCleanup: fn(fn() -> ()) -> ()) -> () {
+      let _v = Signal.get(&count)
+      let _n = Sync.increment(&runs, 1)
+    })
+
+  bed = TestBed.trackEffect(&bed, eff)
+
+  let initialRuns = Result.unwrapOr(Sync.count(&runs), 0)
+  let cleanFlush = TestBed.flush(&bed)
+
+  Signal.set(&count, 2)
+
+  let dirtyFlush = TestBed.flush(&bed)
+  let afterRuns = Result.unwrapOr(Sync.count(&runs), 0)
+  let spec = Component.define("smf-badge", fn(ctx: &Component.Context) -> H.Node {
+      let lbl = Result.unwrapOr(Injector.inject(&ctx.injector, &labelTok), "missing")
+
+      H.span().says(lbl)
+    })
+  let mounted = TestBed.mount(&bed, &spec, Map.empty())
+  let html = Component.html(&mounted)
+
+  TestBed.destroy(&bed)
+
+  initialRuns == 1
+    && cleanFlush == 0
+    && dirtyFlush == 1
+    && afterRuns == 2
+    && html.contains("Ready")
+    && DestroyRef.isDestroyed(&bed.env.destroyHandle)
+}
+
+/// Runs the TestBed test suite.
+fn main() -> Int {
+  let checks = Test.suite("Testing.TestBed", &[
+      Test.that("TestBed isolates DI overrides without mutating parent", checkOverrideIsolation()),
+      Test.that("TestBed mounts components, flushes tracked effects, and cascades destroy", checkMountAndFlush())
+    ])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}

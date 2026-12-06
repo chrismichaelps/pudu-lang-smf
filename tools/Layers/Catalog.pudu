@@ -29,7 +29,8 @@ export const RANKS: Map[Str, Int] = mapOf([
     ("Store", 5),
     ("Forms", 5),
     ("Web", 6),
-    ("Root", 7)
+    ("Testing", 7),
+    ("Root", 8)
   ])
 
 /// The folders each layer may import, its own included.
@@ -42,11 +43,12 @@ export const ALLOWED: Map[Str, Set[Str]] = mapOf([
     ("Store", #{"Constants", "Core", "Signals", "Di", "Resource", "Store"}),
     ("Forms", #{"Constants", "Core", "Signals", "Di", "Forms"}),
     ("Web", #{"Constants", "Core", "Signals", "Di", "Resource", "Store", "Forms", "Web"}),
-    ("Root", #{"Constants", "Core", "Signals", "Di", "Resource", "Store", "Forms", "Web"})
+    ("Testing", #{"Constants", "Core", "Signals", "Di", "Resource", "Store", "Forms", "Web", "Testing"}),
+    ("Root", #{"Constants", "Core", "Signals", "Di", "Resource", "Store", "Forms", "Web", "Testing"})
   ])
 
 /// Layers that may not import effectful standard modules.
-export const PURE: Set[Str] = #{"Constants", "Core", "Signals", "Di", "Resource", "Store", "Forms", "Web", "Root"}
+export const PURE: Set[Str] = #{"Constants", "Core", "Signals", "Di", "Resource", "Store", "Forms", "Web", "Testing", "Root"}
 
 /// Standard module prefixes that reach outside the program.
 export const EFFECTFUL: Array[Str] = ["Std.Fs", "Std.Io", "Std.Net", "Std.Http", "Std.Process", "Std.Env", "Std.Db", "Std.Random"]

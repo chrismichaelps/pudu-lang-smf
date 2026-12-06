@@ -1,0 +1,47 @@
+---
+type: module
+path: "@root/src/PuduLangSmf/Testing/TestBed.pudu"
+fidelity: Active
+grammar: "[[grammar/pudu]]"
+tags: [module]
+aliases: [PuduLangSmf.Testing.TestBed]
+---
+
+# PuduLangSmf.Testing.TestBed
+
+## Purpose
+
+Isolated testing harness for DI provider overrides, component mounting, and deterministic effect flushing without shared global state.
+
+## Interface
+
+### Signatures
+
+```pudu
+export type TestBed = { env: Injector.Injector, effects: Array[Effect.EffectRef] }
+export fn configure(name: Str, providers: Array[Injector.Provider]) -> TestBed
+export fn overrideValue(bed: &TestBed, tok: &Token.InjectionToken, value: Str) -> TestBed
+export fn inject(bed: &TestBed, tok: &Token.InjectionToken) -> Result[Str, Injector.DiError]
+export fn mount(bed: &TestBed, spec: &Component.Spec, slots: Map[Str, H.Node]) -> Component.ComponentRef
+export fn trackEffect(bed: &TestBed, eff: Effect.EffectRef) -> TestBed
+export fn flush(bed: &TestBed) -> Int
+export fn destroy(bed: &TestBed) -> ()
+```
+
+## Algorithm
+
+Each `TestBed` owns an isolated `Injector` with its own reactive `Epoch.Runtime` and `DestroyRef`. `overrideValue` forks a child injector with a shadowed provider so parent test environments remain immutable. `flush` deterministically synchronizes tracked effects and returns the re-execution count.
+
+## Negative Logic (Prohibited Paths)
+
+- Never import effectful `Std.*` modules; every shipped layer is pure.
+- Never share global mutable reactive state between test cases.
+
+## Grill Log
+
+- **Q:** Why use child injectors for `overrideValue` instead of mutating the provider map in place?
+  **A:** Child injectors guarantee test isolation when sharing a base test configuration across sub-tests, while preserving full hierarchical token lookup semantics. _Rejected:_ mutating a global provider registry.
+
+## Referenced by
+
+[[src/PuduLangSmf/Testing/_MOC]]

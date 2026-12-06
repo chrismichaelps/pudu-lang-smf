@@ -1,0 +1,45 @@
+---
+title: Dependency Injection
+description: Hierarchical Environment and Node injectors with typed InjectionTokens, multi-providers, resolution modifiers, and cascading teardown.
+---
+
+<div class="smf-banner">
+  <span class="smf-banner-kicker">Essentials</span>
+  <h1>Dependency Injection</h1>
+  <p class="smf-banner-lead">Enforce clean architecture with hierarchical injectors, typed InjectionTokens, four provider strategies, and deterministic lifecycle cleanup.</p>
+</div>
+
+## Typed InjectionTokens
+
+Tokens identify injectable values without string collisions and can declare default root factories via `Token.withDefault`.
+
+```pudu
+let apiTok = Token.create("api.baseUrl", "API Base URL")
+let env = Smf.createEnvironment("app", [
+  Injector.useValue(&apiTok, "https://api.example.com")
+])
+```
+
+## Provider Strategies
+
+SMF supports four provider kinds dispatched through a zero-allocation `const` factory table:
+
+| Constructor | Behavior |
+| --- | --- |
+| `Injector.useValue(&tok, val)` | Binds a static value |
+| `Injector.useFactory(&tok, fn)` | Evaluates a factory with access to the active injector |
+| `Injector.useExisting(&tok, &target)` | Aliases one token to another |
+| `Injector.useMultiValue(&tok, val)` | Appends into a multi-provider collection (`injectAll`) |
+
+## Hierarchical Resolution & Modifiers
+
+Create scoped child environments or component host boundaries using `Injector.createChild` and `Injector.createHost`. Control lookup traversal with `ResolveOptions`:
+
+- **Optional:** returns `Ok(None)` instead of `Err(NullInjectorError)` when missing.
+- **SelfOnly:** restricts lookup strictly to the current injector.
+- **SkipSelf:** begins lookup at the immediate parent injector.
+- **HostOnly:** stops resolution at the nearest component host boundary.
+
+## Cascading DestroyRef
+
+Every `Injector` owns a `DestroyRef` linked to its parent. Calling `Injector.destroy(&env)` tears down all registered callbacks, effects, and child injectors in reverse registration order.

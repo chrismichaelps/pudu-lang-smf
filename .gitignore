@@ -8,3 +8,9 @@ deps/
 # Local governance input; never committed.
 fmcf.md
 .probe/
+
+# Generated documentation site and docgen build cache.
+website/_site/
+website/.cache/
+website/.docgen/
+website/docs/api/

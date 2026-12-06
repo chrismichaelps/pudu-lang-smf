@@ -132,34 +132,42 @@ export fn createHost(parent: &Injector, name: Str, providers: Array[Provider]) -
 }
 
 /// Evaluates one provider using the `ProviderKind` factory dispatch table.
-fn providerEval() -> Map[Kind.ProviderKind, fn(&Injector, &Layer, &Provider, Int) -> Result[Str, DiError]] {
-  mapOf([
-      (Kind.UseValue, fn(_inj: &Injector, _layer: &Layer, prov: &Provider, _d: Int) -> Result[Str, DiError] { Ok(prov.value) }),
-      (Kind.UseFactory, fn(inj: &Injector, layer: &Layer, prov: &Provider, _d: Int) -> Result[Str, DiError] {
-          let cached = Result.unwrapOr(Sync.get(&layer.cache), Map.empty())
+/// Zero-allocation const factory table for direct (non-alias) provider evaluation.
+const DIRECT_EVAL: Map[Kind.ProviderKind, fn(&Injector, &Layer, &Provider) -> Result[Str, DiError]] = mapOf([
+    (Kind.UseValue, fn(_inj: &Injector, _layer: &Layer, prov: &Provider) -> Result[Str, DiError] { Ok(prov.value) }),
+    (Kind.UseFactory, fn(inj: &Injector, layer: &Layer, prov: &Provider) -> Result[Str, DiError] {
+        let cached = Result.unwrapOr(Sync.get(&layer.cache), Map.empty())
 
-          match cached.get(prov.tokenId) {
-            case Some(v) => Ok(v)
-            case None => {
-              let make = prov.factory
-              let built = make(inj)
-              let _ = Sync.set(&layer.cache, Map.insert(&cached, prov.tokenId, built))
-
-              Ok(built)
-            }
-          }
-        }),
-      (Kind.UseExisting, fn(inj: &Injector, _layer: &Layer, prov: &Provider, depth: Int) -> Result[Str, DiError] {
-          resolveById(inj, prov.aliasTarget, Token.defaultOptions(), depth + 1)
-        }),
-      (Kind.Multi, fn(inj: &Injector, _layer: &Layer, prov: &Provider, _d: Int) -> Result[Str, DiError] {
-          if !prov.value.isEmpty() { Ok(prov.value) } else {
+        match cached.get(prov.tokenId) {
+          case Some(v) => Ok(v)
+          case None => {
             let make = prov.factory
+            let built = make(inj)
+            let _ = Sync.set(&layer.cache, Map.insert(&cached, prov.tokenId, built))
 
-            Ok(make(inj))
+            Ok(built)
           }
-        })
-    ])
+        }
+      }),
+    (Kind.Multi, fn(inj: &Injector, _layer: &Layer, prov: &Provider) -> Result[Str, DiError] {
+        if !prov.value.isEmpty() { Ok(prov.value) } else {
+          let make = prov.factory
+
+          Ok(make(inj))
+        }
+      })
+  ])
+
+/// Evaluates one provider without per-lookup table allocation.
+fn evalProvider(inj: &Injector, layer: &Layer, prov: &Provider, depth: Int) -> Result[Str, DiError] {
+  if prov.kind == Kind.UseExisting {
+    return resolveById(inj, prov.aliasTarget, Token.defaultOptions(), depth + 1)
+  }
+
+  match DIRECT_EVAL.get(prov.kind) {
+    case Some(run) => run(inj, layer, prov)
+    case None => Err(NotFound(prov.tokenId))
+  }
 }
 
 /// Resolves a single-provider token ID across the injector's layers honoring `InjectOptions`.
@@ -173,12 +181,7 @@ fn resolveById(inj: &Injector, id: Str, opts: Token.InjectOptions, depth: Int) -
     let layer = inj.layers[idx]
 
     if let Some(prov) = layer.singles.get(id) {
-      let table = providerEval()
-
-      return match table.get(prov.kind) {
-        case Some(eval) => eval(inj, &layer, &prov, depth)
-        case None => Err(NotFound(id))
-      }
+      return evalProvider(inj, &layer, &prov, depth)
     }
 
     if opts.self { return Err(NotFound(id)) }
@@ -238,13 +241,8 @@ export fn injectMulti(inj: &Injector, tok: &Token.InjectionToken) -> Array[Str] 
   while idx >= 0 {
     let layer = inj.layers[idx]
 
-    let table = providerEval()
-
     for prov in Map.getOr(&layer.multis, tok.id, []) {
-      match table.get(prov.kind) {
-        case Some(eval) => if let Ok(v) = eval(inj, &layer, &prov, 0) { collected = collected.push(v) }
-        case None => {}
-      }
+      if let Ok(v) = evalProvider(inj, &layer, &prov, 0) { collected = collected.push(v) }
     }
 
     idx = idx - 1

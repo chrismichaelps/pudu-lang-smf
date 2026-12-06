@@ -38,6 +38,7 @@ export fn mountComponent(parent: &Injector.Injector, spec: &Component.Spec, slot
 export fn appPage(
 export fn appWorkspace(
 export fn inspectorPage(title: Str, lead: Str, inj: &Injector.Injector, entries: &Array[Hydration.SignalEntry]) -> Str
+export fn testBed(name: Str, providers: Array[Injector.Provider]) -> TestBed.TestBed
 ```
 
 ## Algorithm

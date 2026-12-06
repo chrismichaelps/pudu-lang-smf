@@ -13,6 +13,7 @@ tags: [moc]
 - [[src/PuduLangSmf/Resource/_MOC]] — Resource layer modules.
 - [[src/PuduLangSmf/Signals/_MOC]] — Signals layer modules.
 - [[src/PuduLangSmf/Store/_MOC]] — Store layer modules.
+- [[src/PuduLangSmf/Testing/_MOC]] — Testing layer modules.
 - [[src/PuduLangSmf/Web/_MOC]] — Web layer modules.
 
 ## Referenced by

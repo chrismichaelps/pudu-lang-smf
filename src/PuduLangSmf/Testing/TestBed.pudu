@@ -1,0 +1,62 @@
+/** @Smf.Testing.TestBed — isolated testing harness for DI overrides, components, and effect flushing */
+@since("0.1.0")
+module PuduLangSmf.Testing.TestBed
+
+import Std.Html.Build as H
+import PuduLangSmf.Di.Injector as Injector
+import PuduLangSmf.Di.Token as Token
+import PuduLangSmf.Signals.Effect as Effect
+import PuduLangSmf.Web.Component as Component
+
+/** @Smf.Testing.TestBed.TestBed — isolated test environment with provider overrides and tracked effects */
+@since("0.1.0")
+export type TestBed = {
+  env: Injector.Injector,
+  effects: Array[Effect.EffectRef]
+}
+
+/// Configures a fresh isolated `TestBed` with the given DI providers.
+@since("0.1.0")
+export fn configure(name: Str, providers: Array[Injector.Provider]) -> TestBed {
+  TestBed{env: Injector.createEnvironment("test:" + name, providers), effects: []}
+}
+
+/// Creates a child test bed overriding `tok` with `value` without mutating the parent environment.
+@since("0.1.0")
+export fn overrideValue(bed: &TestBed, tok: &Token.InjectionToken, value: Str) -> TestBed {
+  TestBed{..*bed, env: Injector.createChild(&bed.env, bed.env.name + ":override", [Injector.useValue(tok, value)])}
+}
+
+/// Resolves a token inside the test bed's injector.
+@since("0.1.0")
+export fn inject(bed: &TestBed, tok: &Token.InjectionToken) -> Result[Str, Injector.DiError] {
+  Injector.inject(&bed.env, tok)
+}
+
+/// Mounts a component inside the test bed's isolated injector.
+@since("0.1.0")
+export fn mount(bed: &TestBed, spec: &Component.Spec, slots: Map[Str, H.Node]) -> Component.ComponentRef {
+  Component.mount(&bed.env, spec, slots)
+}
+
+/// Registers an effect with the test bed so `flush` can synchronize all tracked effects deterministically.
+@since("0.1.0")
+export fn trackEffect(bed: &TestBed, eff: Effect.EffectRef) -> TestBed {
+  TestBed{..*bed, effects: bed.effects.push(eff)}
+}
+
+/// Synchronizes all tracked effects and returns the number of effects that re-executed.
+@since("0.1.0")
+export fn flush(bed: &TestBed) -> Int {
+  var ran = 0
+
+  for eff in bed.effects {
+    if Effect.sync(&eff) { ran = ran + 1 }
+  }
+
+  ran
+}
+
+/// Tears down the test bed's injector, cascading destruction to all mounted components and effects.
+@since("0.1.0")
+export fn destroy(bed: &TestBed) -> () { Injector.destroy(&bed.env) }

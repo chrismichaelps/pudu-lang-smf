@@ -1,0 +1,26 @@
+name: Bug report
+description: Report a defect in Pudu State Management Foundation.
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the unexpected behavior and expected behavior clearly.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: Provide a small Pudu snippet or test case reproducing the issue.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Pudu and SMF versions
+      placeholder: "pudu 0.1.4 / pudu-lang-smf 0.1.0"
+    validations:
+      required: true
