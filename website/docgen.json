@@ -28,8 +28,8 @@
     "resource": [
       {
         "files": [
-          "favicon.svg",
-          "logo.svg"
+          "favicon.png",
+          "logo.png"
         ],
         "src": "template/public"
       }
@@ -63,8 +63,8 @@
           "href": "https://www.pudu-lang.org/"
         }
       ],
-      "_appFaviconPath": "favicon.svg",
-      "_appLogoPath": "logo.svg"
+      "_appFaviconPath": "favicon.png",
+      "_appLogoPath": "logo.png"
     }
   }
 }
