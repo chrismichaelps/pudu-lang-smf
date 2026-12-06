@@ -1,0 +1,28 @@
+- name: Reference
+  items:
+    - name: Overview
+      href: index.md
+    - name: API Reference
+      href: ../api/
+    - name: CLI & Tooling Reference
+      href: cli.md
+    - name: Error Encyclopedia
+      href: errors.md
+    - name: Extended Diagnostics
+      href: diagnostics.md
+- name: Releases & Upgrades
+  items:
+    - name: Versioning and Releases
+      href: releases.md
+    - name: Version Compatibility
+      href: versions.md
+    - name: Update Guide
+      href: update-guide.md
+- name: Project & Evolution
+  items:
+    - name: Configurations
+      href: configurations.md
+    - name: Migrations
+      href: migrations.md
+    - name: Get Involved
+      href: https://github.com/chrismichaelps/pudu-lang-smf/blob/dev/CONTRIBUTING.md

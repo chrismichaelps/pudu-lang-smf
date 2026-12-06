@@ -2,6 +2,8 @@
   href: index.md
 - name: Guide
   href: guide/
+- name: Reference
+  href: reference/
 - name: API
   href: api/
 - name: GitHub
