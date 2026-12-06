@@ -11,9 +11,9 @@
 
 # Pudu Lang - State Management Foundation
 
-A typed reactive architecture for Pudu. Isolated hierarchical dependency injection, composable service layers, signals, declarative components, routing, stores, schema-driven forms, and compile-time state attributes.
+State management, dependency injection, and server-rendered web primitives for Pudu. Includes signals, hierarchical injectors, composable service layers, components, routing, stores, forms, and SSR hydration.
 
-**Every runtime is isolated to its injector. No global mutable state, no reflection, and no raw CSS or JavaScript strings.**
+**Each injector owns its own runtime and cleanup lifecycle. No global mutable state, no reflection, and no hand-written HTML, CSS, or JavaScript strings.**
 
 ```pudu
 import PuduLangSmf as Smf
@@ -63,14 +63,14 @@ It needs [Pudu 0.1.4 or later](https://www.pudu-lang.org/download).
 | Data, Store & Forms | Six-state `ResourceRef`, `HttpResource`, `SignalStore` with `Entities` and time-travel, and `SignalForm`. |
 | Security & Testing | Fluent `PuduLangValidator` + `Std.Regex` security policies (`Core.Security`) and isolated `TestBed`. |
 
-## How it differs
+## How it works
 
-- **Isolated by construction.** Every `Injector` owns its own `Epoch.Runtime` and `DestroyRef`, preventing cross-request state bleeding during SSR and keeping tests deterministic.
-- **Explicit dependency graphs.** `Di.Layer` validates missing requirements and cycles before constructing any service, and `Layer.provide` hides internal dependencies while still running scoped release hooks.
-- **Compile-time attributes.** `@state_key`, `@redact`, `@persist`, and `@transient` are checked by the Pudu compiler and expanded via `derives StateSnapshot` with zero runtime reflection.
-- **Typed web generation.** Markup is built with `Std.Html.Build`, styles with `Std.Web.Style`, and client bridge scripts with `Std.Web.Script`.
-- **Fluent validation everywhere.** Security contexts, component specs, route tables, app shells, defer blocks, service layers, and forms all share `PuduLangValidator` schemas.
-- **Pure acyclic layers.** All 33 shipped modules are pure and verified against `tools/Layers/Catalog.pudu`.
+- **Per-injector isolation.** Each `Injector` owns its own `Epoch.Runtime` and `DestroyRef`, so SSR requests do not share mutable state and tests stay repeatable.
+- **Validated service graphs.** `Di.Layer` checks for missing dependencies and cycles before building services, and `Layer.provide` keeps internal dependencies private while running release hooks on teardown.
+- **Compile-time state attributes.** `@state_key`, `@redact`, `@persist`, and `@transient` are checked at compile time and wired through `derives StateSnapshot`.
+- **Typed web output.** Markup uses `Std.Html.Build`, styles use `Std.Web.Style`, and client scripts use `Std.Web.Script`.
+- **Shared validation schemas.** Security checks, component specs, routes, shells, defer blocks, service layers, and forms all validate through `PuduLangValidator`.
+- **Checked module boundaries.** All 33 modules are pure and verified against `tools/Layers/Catalog.pudu` with zero cycles.
 
 ## Validating your app
 
