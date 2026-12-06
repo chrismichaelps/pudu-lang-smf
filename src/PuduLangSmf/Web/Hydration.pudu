@@ -18,6 +18,20 @@ export fn entry(name: Str, kind: Str, sig: Signal.Signal[Str]) -> SignalEntry {
   SignalEntry{name: name, kind: kind, signal: sig}
 }
 
+/// Converts `(key, value)` pairs (such as `StateSnapshot.snapshot()`) into hydration entries.
+@since("0.1.0")
+export fn fromPairs(rt: &Epoch.Runtime, kind: Str, pairs: &Array[(Str, Str)]) -> Array[SignalEntry] {
+  var out: Array[SignalEntry] = []
+
+  for pair in *pairs {
+    let sig = Signal.create(rt, pair[1])
+
+    out = out.push(entry(pair[0], kind, Signal.asReadonly(&sig)))
+  }
+
+  out
+}
+
 /// Encodes one signal entry as a JSON object.
 fn encodeEntry(item: &SignalEntry) -> Json.Json {
   Json.Object([

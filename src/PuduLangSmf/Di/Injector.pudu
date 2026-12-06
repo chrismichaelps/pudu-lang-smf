@@ -143,7 +143,8 @@ const DIRECT_EVAL: Map[Kind.ProviderKind, fn(&Injector, &Layer, &Provider) -> Re
           case None => {
             let make = prov.factory
             let built = make(inj)
-            let _ = Sync.set(&layer.cache, Map.insert(&cached, prov.tokenId, built))
+            let latest = Result.unwrapOr(Sync.get(&layer.cache), Map.empty())
+            let _ = Sync.set(&layer.cache, Map.insert(&latest, prov.tokenId, built))
 
             Ok(built)
           }

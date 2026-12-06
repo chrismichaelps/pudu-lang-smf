@@ -28,8 +28,8 @@
     "resource": [
       {
         "files": [
-          "favicon.png",
-          "logo.png"
+          "favicon.svg",
+          "logo.svg"
         ],
         "src": "template/public"
       }
@@ -46,7 +46,7 @@
       "_enableSearch": true,
       "_disableContribution": true,
       "_lang": "en",
-      "_themeColor": "#263f86",
+      "_themeColor": "#e90464",
       "_copyright": "Chris M. Perez Santiago",
       "description": "Pudu State Management Foundation: hierarchical dependency injection, fine-grained signals, declarative components, templates, routing, resources, signal stores, and typed forms.",
       "_footerLinks": [
@@ -63,8 +63,8 @@
           "href": "https://www.pudu-lang.org/"
         }
       ],
-      "_appFaviconPath": "favicon.png",
-      "_appLogoPath": "logo.png"
+      "_appFaviconPath": "favicon.svg",
+      "_appLogoPath": "logo.svg"
     }
   }
 }

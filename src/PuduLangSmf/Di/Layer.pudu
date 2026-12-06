@@ -226,18 +226,38 @@ export fn validate(layer: &ServiceLayer) -> Result[Array[Str], LayerError] {
   Ok(ids)
 }
 
-/// Builds a standalone root `Injector` from a validated `ServiceLayer` and wires scoped release hooks.
+/// Returns whether `tok` is exposed by `layer`.
+@since("0.1.0")
+export fn isExposed(layer: &ServiceLayer, tok: &Token.InjectionToken) -> Bool {
+  tok.id in layer.exposed
+}
+
+/// Builds a standalone root `Injector` from a validated `ServiceLayer`, enforcing `provide` visibility and wiring scoped release hooks.
 @since("0.1.0")
 export fn build(name: Str, layer: &ServiceLayer) -> Result[Injector.Injector, LayerError] {
   let empty: Set[Str] = Set.empty()
   let ordered = topoOrder(layer, &empty) ?
-  var providers: Array[Injector.Provider] = []
+  var allProviders: Array[Injector.Provider] = []
 
   for node in ordered {
-    providers = providers.push(node.provider)
+    allProviders = allProviders.push(node.provider)
   }
 
-  let env = Injector.createEnvironment(name, providers)
+  let internalEnv = Injector.createEnvironment(name + ":internal", allProviders)
+  var exposedProviders: Array[Injector.Provider] = []
+
+  for node in ordered {
+    if node.tokenId in layer.exposed {
+      let tok = Token.create(node.tokenId, node.tokenId)
+
+      match Injector.inject(&internalEnv, &tok) {
+        case Ok(val) => exposedProviders = exposedProviders.push(Injector.useValue(&tok, val))
+        case Err(_) => exposedProviders = exposedProviders.push(node.provider)
+      }
+    }
+  }
+
+  let env = Injector.createEnvironment(name, exposedProviders)
 
   for node in ordered {
     match node.onRelease {
@@ -246,6 +266,9 @@ export fn build(name: Str, layer: &ServiceLayer) -> Result[Injector.Injector, La
     }
   }
 
+  let internalRef = internalEnv.destroyHandle
+
+  DestroyRef.onDestroy(&env.destroyHandle, fn() -> () { DestroyRef.destroy(&internalRef) })
   Ok(env)
 }
 

@@ -15,7 +15,7 @@ description: Composable SignalStore with structured logging, mediator commands, 
 
 ```pudu
 let cart = Smf.store(&env, "cart", 0)
-SignalStore.patch(&cart, "add-item", fn(n: Int) -> Int { n + 1 })
+SignalStore.patchState(&cart, "add-item", fn(n: Int) -> Int { n + 1 })
 let total = SignalStore.state(&cart) // 1
 ```
 

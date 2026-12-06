@@ -15,9 +15,9 @@ description: Nested route trees, parameterized paths, query strings, activation 
 
 ```pudu
 let router = Smf.createRouter(&env, [
-  Router.route("/", "Home", fn(_snap: &Router.Snapshot) -> H.Node { H.h1().says("Home") }),
-  Router.route("/users/:id", "User", fn(snap: &Router.Snapshot) -> H.Node {
-    let id = Option.unwrapOr(Map.get(&snap.params, "id"), "unknown")
+  Router.route("/", "Home", fn(_ctx: &Router.RouteContext) -> H.Node { H.h1().says("Home") }),
+  Router.route("/users/:id", "User", fn(ctx: &Router.RouteContext) -> H.Node {
+    let id = Option.unwrapOr(ctx.params.get("id"), "unknown")
     H.h1().says("User " + id)
   })
 ], "/")
@@ -27,11 +27,11 @@ let router = Smf.createRouter(&env, [
 
 - **Activation guards (`canActivate`)** intercept navigation before entering a route and may allow, block, or redirect.
 - **Deactivation guards (`canDeactivate`)** prevent leaving routes with unsaved changes.
-- **Resolvers** populate `snap.resolved` before the route view renders.
+- **Resolvers** populate `ctx.data` before the route view renders.
 
 ## Reactive Navigation State
 
-The active `Router.Snapshot` is stored in a `WritableSignal`, so computed derivations, active link indicators (`Router.isActive`), and layouts automatically update whenever `Router.navigate` succeeds.
+The active path, parameters, and resolved data live in `WritableSignal` fields on `Router`, so `Router.activeTitle` and `Router.outlet` stay synchronized whenever `Router.navigate` succeeds.
 
 ## Related Guides
 

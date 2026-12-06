@@ -1,0 +1,195 @@
+/** @Test.EdgeCases — exploratory end-to-end stress tests covering DI caching, layer encapsulation, router loops, reactive chains, and hydration sync */
+module PuduLangSmf.EdgeCasesTest
+
+import Std.Html.Build as H
+import Std.Io as Io
+import Std.Result as Result
+import Std.Show {Show}
+import Std.Sync as Sync
+import Std.Test as Test
+import PuduLangSmf.Core.Attributes {StateSnapshot}
+import PuduLangSmf.Di.Injector as Injector
+import PuduLangSmf.Di.Layer as Layer
+import PuduLangSmf.Di.Token as Token
+import PuduLangSmf.Signals.Computed as Computed
+import PuduLangSmf.Signals.Effect as Effect
+import PuduLangSmf.Signals.Linked as Linked
+import PuduLangSmf.Signals.Signal as Signal
+import PuduLangSmf as Smf
+import PuduLangSmf.Store.SignalStore as SignalStore
+import PuduLangSmf.Web.Hydration as Hydration
+import PuduLangSmf.Web.Router as Router
+
+type AuthState = {
+  @state_key("account_id") id: Int,
+  @redact token: Str,
+  @transient tempFlag: Bool
+} derives StateSnapshot
+
+/// Verifies nested factory injection in the same injector layer preserves both singleton cache entries.
+fn checkNestedFactoryCachePreservation() -> Bool {
+  let bRuns = Sync.counter(0)
+  let aRuns = Sync.counter(0)
+  let tokB = Token.create("svc.b", "Service B")
+  let tokA = Token.create("svc.a", "Service A")
+  let env = Injector.createEnvironment("cache-test", [
+      Injector.useFactory(&tokB, fn(_inj: &Injector.Injector) -> Str {
+          let _ = Sync.increment(&bRuns, 1)
+
+          "B-singleton"
+        }),
+      Injector.useFactory(&tokA, fn(inj: &Injector.Injector) -> Str {
+          let _ = Sync.increment(&aRuns, 1)
+
+          "A->" + Result.unwrapOr(Injector.inject(inj, &tokB), "missing")
+        })
+    ])
+  let a1 = Result.unwrapOr(Injector.inject(&env, &tokA), "")
+  let b1 = Result.unwrapOr(Injector.inject(&env, &tokB), "")
+  let a2 = Result.unwrapOr(Injector.inject(&env, &tokA), "")
+
+  a1 == "A->B-singleton"
+    && b1 == "B-singleton"
+    && a2 == "A->B-singleton"
+    && Result.unwrapOr(Sync.count(&aRuns), 0) == 1
+    && Result.unwrapOr(Sync.count(&bRuns), 0) == 1
+}
+
+/// Verifies Layer.provide encapsulates hidden dependencies while still running their scoped release on destroy.
+fn checkLayerProvideEncapsulation() -> Bool {
+  let secretTok = Token.create("db.secret", "DB Secret")
+  let repoTok = Token.create("user.repo", "User Repo")
+  let released = Sync.counter(0)
+  let secretLayer = Layer.scoped(&secretTok, [], fn(_inj: &Injector.Injector) -> Str { "conn-ok" }, fn() -> () {
+      let _ = Sync.increment(&released, 1)
+    })
+  let repoLayer = Layer.fromFactory(&repoTok, [secretTok], fn(inj: &Injector.Injector) -> Str {
+      "repo(" + Result.unwrapOr(Injector.inject(inj, &secretTok), "none") + ")"
+    })
+  let encapsulated = Layer.provide(&repoLayer, &secretLayer)
+
+  match Layer.build("encapsulated-app", &encapsulated) {
+    case Err(_) => false
+    case Ok(env) => {
+      let repoVal = Result.unwrapOr(Injector.inject(&env, &repoTok), "")
+      let secretHidden = match Injector.inject(&env, &secretTok) {
+        case Err(Injector.NotFound(_)) => true
+        case _ => false
+      }
+
+      Injector.destroy(&env)
+
+      !Layer.isExposed(&encapsulated, &secretTok)
+        && Layer.isExposed(&encapsulated, &repoTok)
+        && repoVal == "repo(conn-ok)"
+        && secretHidden
+        && Result.unwrapOr(Sync.count(&released), 0) == 1
+    }
+  }
+}
+
+/// Verifies Router skips canDeactivate on initial mount, catches redirect loops, and propagates guard failures through redirects.
+fn checkRouterGuardsAndRedirectLoops() -> Bool {
+  let env = Smf.createEnvironment("router-edge", [])
+  let editorRoute = Router.Route {
+    ..Router.route("/editor", "Editor", fn(_ctx: &Router.RouteContext) -> H.Node { H.p().says("Editor") }),
+    canDeactivate: [fn(_ctx: &Router.RouteContext) -> Bool { false }],
+    resolvers: [("draft", fn(_ctx: &Router.RouteContext) -> Str { "loaded" })]
+  }
+  let adminRoute = Router.Route {
+    ..Router.route("/admin", "Admin", fn(_ctx: &Router.RouteContext) -> H.Node { H.p().says("Admin") }),
+    canActivate: [fn(_ctx: &Router.RouteContext) -> Bool { false }]
+  }
+  let router = Router.create(&env, [
+      editorRoute,
+      adminRoute,
+      Router.redirect("/loop-a", "/loop-b"),
+      Router.redirect("/loop-b", "/loop-a"),
+      Router.redirect("/old-admin", "/admin")
+    ], "/editor")
+  let initialResolved = Signal.peek(&router.activeData).get("draft") == Some("loaded")
+  let blockedLeave = match Router.navigate(&router, "/admin") {
+    case Router.GuardRejected(_) => true
+    case _ => false
+  }
+  let openRouter = Router.create(&env, [
+      Router.route("/", "Home", fn(_ctx: &Router.RouteContext) -> H.Node { H.p().says("Home") }),
+      adminRoute,
+      Router.redirect("/loop-a", "/loop-b"),
+      Router.redirect("/loop-b", "/loop-a"),
+      Router.redirect("/old-admin", "/admin")
+    ], "/")
+  let loopCaught = match Router.navigate(&openRouter, "/loop-a") {
+    case Router.GuardRejected(_) => true
+    case _ => false
+  }
+  let redirectGuardPropagated = match Router.navigate(&openRouter, "/old-admin") {
+    case Router.GuardRejected(_) => true
+    case _ => false
+  }
+
+  initialResolved && blockedLeave && loopCaught && redirectGuardPropagated
+}
+
+/// Verifies chained Signal -> LinkedSignal -> Computed -> Effect synchronization and StateSnapshot -> Hydration bridge.
+fn checkReactiveChainAndHydrationBridge() -> Bool {
+  let env = Smf.createEnvironment("chain-edge", [])
+  let base = Smf.signal(&env, 2)
+  let linked = Smf.linkedSignal(&env, Signal.asReadonly(&base), fn(v: Int, _prev: Option[Linked.Previous[Int, Int]]) -> Int {
+      v * 10
+    })
+  let derived = Smf.computed(&env, fn() -> Int { Linked.get(&linked) + 1 })
+  let observed = Sync.cell(0)
+  let eff = Smf.effect(&env, fn(_onCleanup: fn(fn() -> ()) -> ()) -> () {
+      let _ = Sync.set(&observed, Computed.get(&derived))
+    })
+  let first = Result.unwrapOr(Sync.get(&observed), 0)
+
+  Linked.set(&linked, 99)
+  let _ = Effect.sync(&eff)
+
+  let afterOverride = Result.unwrapOr(Sync.get(&observed), 0)
+
+  Signal.set(&base, 5)
+  let _ = Effect.sync(&eff)
+
+  let afterSourceReset = Result.unwrapOr(Sync.get(&observed), 0)
+  let store = Smf.store(&env, "counter", 1)
+
+  SignalStore.patchState(&store, "inc", fn(n: Int) -> Int { n + 1 })
+  let _ = SignalStore.undo(&store)
+
+  SignalStore.patchState(&store, "branch", fn(n: Int) -> Int { n + 10 })
+
+  let redoCleared = !SignalStore.redo(&store)
+  let auth = AuthState{id: 7, token: "top-secret", tempFlag: true}
+  let entries = Hydration.fromPairs(&env.rt, "state", &auth.snapshot())
+  let json = Hydration.encodeSnapshot(&env.rt, &entries)
+
+  first == 21
+    && afterOverride == 100
+    && afterSourceReset == 51
+    && redoCleared
+    && SignalStore.state(&store) == 11
+    && json.contains("account_id")
+    && json.contains("[redacted]")
+    && !json.contains("top-secret")
+    && !json.contains("tempFlag")
+}
+
+/// Runs the exploratory edge-case suite.
+fn main() -> Int {
+  let checks = Test.suite("EdgeCases", &[
+      Test.that("nested factory injection preserves all singleton cache entries", checkNestedFactoryCachePreservation()),
+      Test.that("Layer.provide hides internal dependencies while running scoped release hooks", checkLayerProvideEncapsulation()),
+      Test.that("Router handles initial entry, redirect loops, and guarded redirects", checkRouterGuardsAndRedirectLoops()),
+      Test.that("LinkedSignal -> Computed -> Effect sync, store undo branching, and StateSnapshot hydration work together", checkReactiveChainAndHydrationBridge())
+    ])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}

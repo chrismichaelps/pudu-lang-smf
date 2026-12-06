@@ -132,29 +132,38 @@ export fn create(env: &Injector.Injector, routes: Array[Route], initialPath: Str
     activeData: Signal.create(&env.rt, Map.empty()),
     activeParams: Signal.create(&env.rt, Map.empty())
   }
-  let _ = navigate(&router, initialPath)
+  let _ = navigateInternal(&router, initialPath, true, 0)
 
   router
 }
 
-/// Navigates `router` to `targetUrl`, running `canDeactivate` guards, redirects, `canActivate` guards, and resolvers.
-@since("0.1.0")
-export fn navigate(router: &Router, targetUrl: Str) -> NavOutcome {
-  let curRaw = Signal.peek(&router.currentPath)
-  let curSplit = splitQuery(curRaw)
+/// Internal navigation helper supporting initial entry without `canDeactivate` and bounded redirect depth.
+fn navigateInternal(router: &Router, targetUrl: Str, skipDeactivate: Bool, depth: Int) -> NavOutcome {
+  if depth > 10 { return GuardRejected("redirect-loop:" + targetUrl) }
 
-  if let Some(curMatch) = findRoute(&router.routes, curSplit[0]) {
-    let curInj = Injector.createChild(&router.env, "route:" + curMatch[0].path, curMatch[0].providers)
-    let curCtx = RouteContext {
-      path: curSplit[0],
-      params: Signal.peek(&router.activeParams),
-      query: curSplit[1],
-      data: Signal.peek(&router.activeData),
-      injector: curInj
-    }
+  if !skipDeactivate {
+    let curRaw = Signal.peek(&router.currentPath)
+    let curSplit = splitQuery(curRaw)
 
-    for guard in curMatch[0].canDeactivate {
-      if !guard(&curCtx) { return GuardRejected("canDeactivate:" + curMatch[0].path) }
+    if let Some(curMatch) = findRoute(&router.routes, curSplit[0]) {
+      let curInj = Injector.createChild(&router.env, "route:" + curMatch[0].path, curMatch[0].providers)
+      let curCtx = RouteContext {
+        path: curSplit[0],
+        params: Signal.peek(&router.activeParams),
+        query: curSplit[1],
+        data: Signal.peek(&router.activeData),
+        injector: curInj
+      }
+
+      for guard in curMatch[0].canDeactivate {
+        if !guard(&curCtx) {
+          Injector.destroy(&curInj)
+
+          return GuardRejected("canDeactivate:" + curMatch[0].path)
+        }
+      }
+
+      Injector.destroy(&curInj)
     }
   }
 
@@ -169,16 +178,23 @@ export fn navigate(router: &Router, targetUrl: Str) -> NavOutcome {
       let params = found[1]
 
       if let Some(dest) = matched.redirectTo {
-        let _ = navigate(router, dest)
-
-        return Redirected(dest)
+        return match navigateInternal(router, dest, true, depth + 1) {
+          case Navigated(finalUrl) => Redirected(finalUrl)
+          case Redirected(finalUrl) => Redirected(finalUrl)
+          case GuardRejected(reason) => GuardRejected(reason)
+          case NotFound(missing) => NotFound(missing)
+        }
       }
 
       let routeInj = Injector.createChild(&router.env, "route:" + matched.path, matched.providers)
       var ctx = RouteContext{path: cleanPath, params: params, query: query, data: Map.empty(), injector: routeInj}
 
       for guard in matched.canActivate {
-        if !guard(&ctx) { return GuardRejected("canActivate:" + matched.path) }
+        if !guard(&ctx) {
+          Injector.destroy(&routeInj)
+
+          return GuardRejected("canActivate:" + matched.path)
+        }
       }
 
       var resolved: Map[Str, Str] = Map.empty()
@@ -195,6 +211,12 @@ export fn navigate(router: &Router, targetUrl: Str) -> NavOutcome {
       Navigated(targetUrl)
     }
   }
+}
+
+/// Navigates `router` to `targetUrl`, running `canDeactivate` guards, redirects, `canActivate` guards, and resolvers.
+@since("0.1.0")
+export fn navigate(router: &Router, targetUrl: Str) -> NavOutcome {
+  navigateInternal(router, targetUrl, false, 0)
 }
 
 /// Returns a reactive `Computed[Str]` tracking the active route's title.

@@ -39,7 +39,7 @@ type SessionState = {
 } derives StateSnapshot
 ```
 
-Calling `state.snapshot()` returns `[("user_id", "42"), ("theme", "\"dark\""), ("apiToken", "[redacted]")]` while skipping `scratch`. Calling `state.persistedFields()` returns `[("session.theme", "\"dark\"")]`.
+Calling `state.snapshot()` returns `[("user_id", "42"), ("theme", "\"dark\""), ("apiToken", "[redacted]")]` while skipping `scratch`. Calling `state.persistedFields()` returns `[("session.theme", "\"dark\"")]`. Pass `&state.snapshot()` directly into `Hydration.fromPairs(&env.rt, "state", &state.snapshot())` to serialize server state without exposing redacted or transient fields.
 
 ## Related Guides
 

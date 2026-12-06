@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Pudu SMF">
+  <defs>
+    <linearGradient id="smf-p-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fa2c04"/>
+      <stop offset="42%" stop-color="#e90464"/>
+      <stop offset="76%" stop-color="#f637e3"/>
+      <stop offset="100%" stop-color="#8514f5"/>
+    </linearGradient>
+    <linearGradient id="smf-p-sheen" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="#151417"/>
+  <rect x="4.75" y="4.75" width="54.5" height="54.5" rx="13.25" fill="none" stroke="url(#smf-p-grad)" stroke-width="1.5" stroke-opacity="0.65"/>
+  <path d="M21 15h14.5c8.6 0 14.5 5.1 14.5 12.9 0 7.9-5.9 13.1-14.5 13.1H29v10h-8V15zm8 7.2v11.6h6.2c4.1 0 6.7-2.2 6.7-5.8s-2.6-5.8-6.7-5.8H29z" fill="url(#smf-p-grad)"/>
+  <path d="M21 15h14.5c8.6 0 14.5 5.1 14.5 12.9 0 2.5-.6 4.8-1.8 6.8L21 20.5V15z" fill="url(#smf-p-sheen)"/>
+</svg>

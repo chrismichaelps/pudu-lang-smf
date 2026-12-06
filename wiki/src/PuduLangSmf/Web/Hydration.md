@@ -20,6 +20,7 @@ SSR-to-client JSON signal hydration and reactive DOM bindings
 ```pudu
 export type SignalEntry
 export fn entry(name: Str, kind: Str, sig: Signal.Signal[Str]) -> SignalEntry
+export fn fromPairs(rt: &Epoch.Runtime, kind: Str, pairs: &Array[(Str, Str)]) -> Array[SignalEntry]
 export fn encodeSnapshot(rt: &Epoch.Runtime, entries: &Array[SignalEntry]) -> Str
 export fn stateScript(rt: &Epoch.Runtime, entries: &Array[SignalEntry]) -> H.Node
 export fn bindText(node: H.Node, signalName: Str) -> H.Node

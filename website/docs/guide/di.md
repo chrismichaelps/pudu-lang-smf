@@ -29,16 +29,16 @@ SMF supports four provider kinds dispatched through a zero-allocation `const` fa
 | `Injector.useValue(&tok, val)` | Binds a static value |
 | `Injector.useFactory(&tok, fn)` | Evaluates a factory with access to the active injector |
 | `Injector.useExisting(&tok, &target)` | Aliases one token to another |
-| `Injector.useMultiValue(&tok, val)` | Appends into a multi-provider collection (`injectAll`) |
+| `Injector.useMultiValue(&tok, val)` | Appends into a multi-provider collection (`Injector.injectMulti`) |
 
 ## Hierarchical Resolution & Modifiers
 
-Create scoped child environments or component host boundaries using `Injector.createChild` and `Injector.createHost`. Control lookup traversal with `ResolveOptions`:
+Create scoped child environments or component host boundaries using `Injector.createChild` and `Injector.createHost`. Control lookup traversal with `Token.InjectOptions`:
 
-- **Optional:** returns `Ok(None)` instead of `Err(NullInjectorError)` when missing.
-- **SelfOnly:** restricts lookup strictly to the current injector.
-- **SkipSelf:** begins lookup at the immediate parent injector.
-- **HostOnly:** stops resolution at the nearest component host boundary.
+- **`optional`:** returns `Ok(None)` instead of `Err(NotFound)` when missing.
+- **`self`:** restricts lookup strictly to the current injector.
+- **`skipSelf`:** begins lookup at the immediate parent injector.
+- **`host`:** stops resolution at the nearest component host boundary.
 
 ## Cascading DestroyRef
 
