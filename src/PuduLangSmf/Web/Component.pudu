@@ -9,6 +9,9 @@ import Std.Web.Style as S
 import PuduLangSmf.Core.DestroyRef as DestroyRef
 import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
+import PuduLangValidator.Result as Validation
+import PuduLangValidator.Rule as Rule
+import PuduLangValidator.Validator as Validator
 
 /** @Smf.Web.Component.Context — active injection context and projected content slots passed to a component template */
 @since("0.1.0")
@@ -101,6 +104,44 @@ export fn mount(parent: &Injector.Injector, spec: &Spec, slots: Map[Str, H.Node]
 
   afterFn(&ctx)
   ComponentRef{selector: spec.selector, injector: hostInj, destroyHandle: dRef, node: rendered}
+}
+
+/// Checks that every host attribute in `attrs` passes `Security.isSafeHostAttr`.
+fn allHostAttrsSafe(attrs: Array[(Str, Str)]) -> Bool {
+  for attr in attrs {
+    if !Security.isSafeHostAttr(attr[0], attr[1]) { return false }
+  }
+
+  true
+}
+
+/// Builds the declarative `PuduLangValidator` schema for `Component.Spec`.
+fn specValidator() -> Validator.Validator[Spec] {
+  Validator.add(
+    Validator.add(
+      Validator.create(),
+      Rule.build(
+        Rule.withMessage(
+          Rule.withCode(Rule.must(Rule.ruleFor("selector", |s: Spec| s.selector), Security.isSafeComponentSelector), "SMF_COMP_SELECTOR"),
+          "Component selector is disallowed or malformed"
+        )
+      )
+    ),
+    Rule.build(
+      Rule.withMessage(
+        Rule.withCode(Rule.must(Rule.ruleFor("hostAttrs", |s: Spec| s.hostAttrs), allHostAttrsSafe), "SMF_COMP_HOST_ATTR"),
+        "Component hostAttrs contains an unsafe attribute or URL"
+      )
+    )
+  )
+}
+
+/// Validates a `Component.Spec` against SMF security and grammar rules using `PuduLangValidator`.
+@since("0.1.0")
+export fn validateSpec(spec: &Spec) -> Validation.ValidationResult {
+  let validator = specValidator()
+
+  Validator.validate(&validator, *spec)
 }
 
 /// Renders a mounted component's HTML text.

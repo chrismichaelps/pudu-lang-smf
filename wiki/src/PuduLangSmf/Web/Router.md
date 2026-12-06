@@ -27,6 +27,7 @@ export fn redirect(path: Str, target: Str) -> Route
 export fn create(env: &Injector.Injector, routes: Array[Route], initialPath: Str) -> Router
 export fn navigate(router: &Router, targetUrl: Str) -> NavOutcome
 export fn activeTitle(router: &Router) -> Computed.Computed[Str]
+export fn validateRoutes(routes: &Array[Route]) -> Validation.ValidationResult
 export fn outlet(router: &Router) -> H.Node
 ```
 

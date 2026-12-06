@@ -24,6 +24,7 @@ export type ComponentRef
 export fn define(selector: Str, template: fn(&Context) -> H.Node) -> Spec
 export fn project(ctx: &Context, slotName: Str, fallback: H.Node) -> H.Node
 export fn mount(parent: &Injector.Injector, spec: &Spec, slots: Map[Str, H.Node]) -> ComponentRef
+export fn validateSpec(spec: &Spec) -> Validation.ValidationResult
 export fn html(comp: &ComponentRef) -> Str
 export fn destroy(comp: &ComponentRef) -> ()
 ```

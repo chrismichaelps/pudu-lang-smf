@@ -30,6 +30,7 @@ export fn provideMerge(target: &ServiceLayer, dependency: &ServiceLayer) -> Serv
 export fn requirements(layer: &ServiceLayer) -> Array[Str]
 export fn isExposed(layer: &ServiceLayer, tok: &Token.InjectionToken) -> Bool
 export fn validate(layer: &ServiceLayer) -> Result[Array[Str], LayerError]
+export fn inspect(layer: &ServiceLayer) -> Validation.ValidationResult
 export fn build(name: Str, layer: &ServiceLayer) -> Result[Injector.Injector, LayerError]
 export fn buildChild(parent: &Injector.Injector, name: Str, layer: &ServiceLayer, parentTokens: Array[Token.InjectionToken]) -> Result[Injector.Injector, LayerError]
 ```

@@ -19,6 +19,7 @@ Pure URL, route, HTTP target, and host-attribute sanitizers defending against XS
 
 ```pudu
 export type SecurityContext
+export fn inspect(ctx: SecurityContext, raw: Str) -> Validation.ValidationResult
 export fn validate(ctx: SecurityContext, raw: Str) -> Bool
 export fn isSafeUrl(raw: Str) -> Bool
 export fn sanitizeUrl(raw: Str) -> Str

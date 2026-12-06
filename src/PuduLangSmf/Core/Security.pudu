@@ -1,10 +1,14 @@
-/** @Smf.Core.Security — table-driven Regex security policies defending against XSS, SSRF, open redirects, CSS injection, and DOM clobbering */
+/** @Smf.Core.Security — fluent PuduLangValidator + Std.Regex security policy engine defending against XSS, SSRF, open redirects, CSS injection, and DOM clobbering */
 @since("0.1.0")
 module PuduLangSmf.Core.Security
 
 import Std.Regex as Regex
+import PuduLangValidator.Result as Validation
+import PuduLangValidator.Rule as Rule
+import PuduLangValidator.Rules.Text as TextRules
+import PuduLangValidator.Validator as Validator
 
-/** @Smf.Core.Security.SecurityContext — closed sanitization contexts dispatched via const policy table */
+/** @Smf.Core.Security.SecurityContext — closed sanitization contexts dispatched via const validator table */
 @since("0.1.0")
 export type SecurityContext
   = UrlContext
@@ -15,12 +19,8 @@ export type SecurityContext
   | AttrNameContext
   | DomIdContext
 
-/** @Smf.Core.Security.Policy — bounded linear-time Regex allow and deny rule pair for one SecurityContext */
-type Policy = {
-  maxLen: Int,
-  allow: Regex.Regex,
-  deny: Regex.Regex
-}
+/** @Smf.Core.Security.Subject — raw and trimmed candidate passed through a PuduLangValidator security pipeline */
+type Subject = { raw: Str, trimmed: Str }
 
 /// Compiles a static regex pattern safely, falling back to `Regex.unmatchable()` on error.
 fn compilePattern(pattern: Str) -> Regex.Regex {
@@ -28,6 +28,38 @@ fn compilePattern(pattern: Str) -> Regex.Regex {
     case Ok(re) => re
     case Err(_) => Regex.unmatchable()
   }
+}
+
+/// Builds a fluent `PuduLangValidator.Validator[Subject]` enforcing length, allowlist, and denylist rules.
+fn policyValidator(code: Str, maxLen: Int, allowPattern: Str, denyPattern: Str) -> Validator.Validator[Subject] {
+  let allow = compilePattern(allowPattern)
+  let deny = compilePattern(denyPattern)
+  let rawRule = Rule.build(
+    Rule.withMessage(
+      Rule.withCode(
+        Rule.must(
+          TextRules.maximumLength(Rule.ruleFor("raw", |s: Subject| s.raw), maxLen),
+          fn(v: Str) -> Bool { !Regex.isMatch(&deny, v) }
+        ),
+        code + "_DENIED"
+      ),
+      "Value contains a disallowed security pattern"
+    )
+  )
+  let trimmedRule = Rule.build(
+    Rule.withMessage(
+      Rule.withCode(
+        Rule.must(
+          TextRules.notEmpty(Rule.ruleFor("value", |s: Subject| s.trimmed)),
+          fn(v: Str) -> Bool { Regex.isMatch(&allow, v) && !Regex.isMatch(&deny, v) }
+        ),
+        code + "_INVALID"
+      ),
+      "Value does not match the allowed security grammar"
+    )
+  )
+
+  Validator.stopOnFirst(Validator.add(Validator.add(Validator.create(), rawRule), trimmedRule))
 }
 
 /// Maximum URL length accepted by URL, route, and HTTP validators.
@@ -39,43 +71,50 @@ const MAX_IDENT_LEN: Int = 64
 /// Maximum inline style attribute length.
 const MAX_STYLE_LEN: Int = 1024
 
-/// Factory table mapping each `SecurityContext` to its compiled allow/deny `Policy`.
-const POLICIES: Map[SecurityContext, Policy] = mapOf([
-    (UrlContext, Policy {
-        maxLen: MAX_URL_LEN,
-        allow: compilePattern("(?i)^(?:/[^/\\\\]|/$|#|\\?|https?://[^@/\\s\\\\]+|mailto:|tel:)"),
-        deny: compilePattern("(?i)[\\t\\n\\r\\\\]|^//|^(?:javascript|vbscript|data|blob|filesystem|file):|^https?://[^/]*@")
-      }),
-    (RouteContext, Policy {
-        maxLen: MAX_URL_LEN,
-        allow: compilePattern("^/(?:[^/\\\\]|$)"),
-        deny: compilePattern("(?i)[\\t\\n\\r\\\\]|^//|(?:^|/)\\.\\.(?:/|$|\\?)|%2e%2e|%2f%2f|%5c")
-      }),
-    (HttpTargetContext, Policy {
-        maxLen: MAX_URL_LEN,
-        allow: compilePattern("(?i)^(?:https?://[^@/\\s\\\\]+|/[^/\\\\]|/$)"),
-        deny: compilePattern("(?i)[\\t\\n\\r\\\\]|^//|^https?://[^/]*@|^https?://(?:169\\.254\\.169\\.254|metadata\\.google\\.internal|0\\.0\\.0\\.0|\\[::1\\])")
-      }),
-    (SelectorContext, Policy {
-        maxLen: MAX_IDENT_LEN,
-        allow: compilePattern("^[a-z][a-z0-9-]*$"),
-        deny: compilePattern("^(?:script|style|iframe|object|embed|applet|base|link|meta|head|html|body|title|noscript|svg|math|template|portal|frame|frameset)$")
-      }),
-    (StyleContext, Policy {
-        maxLen: MAX_STYLE_LEN,
-        allow: compilePattern("^[^\\t\\n\\r]*$"),
-        deny: compilePattern("(?i)(?:javascript:|vbscript:|data:|expression\\s*\\(|@import|behavior\\s*:|-moz-binding)")
-      }),
-    (AttrNameContext, Policy {
-        maxLen: MAX_IDENT_LEN,
-        allow: compilePattern("^[a-z][a-z0-9_:-]*$"),
-        deny: compilePattern("^(?:on[a-z0-9_-]*|srcdoc|formaction|attributename|xmlns|dynsrc|lowsrc|background)$")
-      }),
-    (DomIdContext, Policy {
-        maxLen: MAX_IDENT_LEN,
-        allow: compilePattern("^[a-zA-Z0-9_:-]+$"),
-        deny: compilePattern("(?i)^(?:__proto__|constructor|prototype|__smf|window|document|location|top|parent|self)$")
-      })
+/// Factory table mapping each `SecurityContext` to its compiled `PuduLangValidator.Validator[Subject]`.
+const VALIDATORS: Map[SecurityContext, Validator.Validator[Subject]] = mapOf([
+    (UrlContext, policyValidator(
+        "SMF_URL",
+        MAX_URL_LEN,
+        "(?i)^(?:/[^/\\\\]|/$|#|\\?|https?://[^@/\\s\\\\]+|mailto:|tel:)",
+        "(?i)[\\t\\n\\r\\\\]|^//|^(?:javascript|vbscript|data|blob|filesystem|file):|^https?://[^/]*@"
+      )),
+    (RouteContext, policyValidator(
+        "SMF_ROUTE",
+        MAX_URL_LEN,
+        "^/(?:[^/\\\\]|$)",
+        "(?i)[\\t\\n\\r\\\\]|^//|(?:^|/)\\.\\.(?:/|$|\\?)|%2e%2e|%2f%2f|%5c"
+      )),
+    (HttpTargetContext, policyValidator(
+        "SMF_HTTP",
+        MAX_URL_LEN,
+        "(?i)^(?:https?://[^@/\\s\\\\]+|/[^/\\\\]|/$)",
+        "(?i)[\\t\\n\\r\\\\]|^//|^https?://[^/]*@|^https?://(?:169\\.254\\.169\\.254|metadata\\.google\\.internal|0\\.0\\.0\\.0|\\[::1\\])"
+      )),
+    (SelectorContext, policyValidator(
+        "SMF_SELECTOR",
+        MAX_IDENT_LEN,
+        "^[a-z][a-z0-9-]*$",
+        "^(?:script|style|iframe|object|embed|applet|base|link|meta|head|html|body|title|noscript|svg|math|template|portal|frame|frameset)$"
+      )),
+    (StyleContext, policyValidator(
+        "SMF_STYLE",
+        MAX_STYLE_LEN,
+        "^[^\\t\\n\\r]*$",
+        "(?i)(?:javascript:|vbscript:|data:|expression\\s*\\(|@import|behavior\\s*:|-moz-binding)"
+      )),
+    (AttrNameContext, policyValidator(
+        "SMF_ATTR",
+        MAX_IDENT_LEN,
+        "^[a-z][a-z0-9_:-]*$",
+        "^(?:on[a-z0-9_-]*|srcdoc|formaction|attributename|xmlns|dynsrc|lowsrc|background)$"
+      )),
+    (DomIdContext, policyValidator(
+        "SMF_DOM_ID",
+        MAX_IDENT_LEN,
+        "^[a-zA-Z0-9_:-]+$",
+        "(?i)^(?:__proto__|constructor|prototype|__smf|window|document|location|top|parent|self)$"
+      ))
   ])
 
 /// Table mapping security-sensitive attribute names to their value validation `SecurityContext`.
@@ -95,21 +134,20 @@ const ATTR_SINK_CONTEXTS: Map[Str, SecurityContext] = mapOf([
     ("name", DomIdContext)
   ])
 
-/// Validates `raw` against the compiled `Policy` registered for `ctx`.
+/// Validates `raw` against the `PuduLangValidator` pipeline for `ctx` and returns the full `ValidationResult`.
 @since("0.1.0")
-export fn validate(ctx: SecurityContext, raw: Str) -> Bool {
-  let trimmed = raw.trim()
+export fn inspect(ctx: SecurityContext, raw: Str) -> Validation.ValidationResult {
+  let subject = Subject{raw: raw, trimmed: raw.trim()}
 
-  if trimmed.isEmpty() { return false }
-
-  match POLICIES.get(ctx) {
-    case None => false
-    case Some(policy) => raw.length() <= policy.maxLen
-      && Regex.isMatch(&policy.allow, trimmed)
-      && !Regex.isMatch(&policy.deny, raw)
-      && !Regex.isMatch(&policy.deny, trimmed)
+  match VALIDATORS.get(ctx) {
+    case Some(validator) => Validator.validate(&validator, subject)
+    case None => Validation.fromFailures([])
   }
 }
+
+/// Returns whether `raw` passes the `PuduLangValidator` policy registered for `ctx`.
+@since("0.1.0")
+export fn validate(ctx: SecurityContext, raw: Str) -> Bool { inspect(ctx, raw).isValid }
 
 /// Returns whether `raw` is a safe navigation URL.
 @since("0.1.0")

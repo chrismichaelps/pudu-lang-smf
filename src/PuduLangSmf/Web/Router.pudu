@@ -4,10 +4,14 @@ module PuduLangSmf.Web.Router
 
 import Std.Html.Build as H
 import Std.Map as Map
+import Std.Set as Set
 import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Signals.Computed as Computed
 import PuduLangSmf.Signals.Signal as Signal
+import PuduLangValidator.Result as Validation
+import PuduLangValidator.Rule as Rule
+import PuduLangValidator.Validator as Validator
 
 /** @Smf.Web.Router.RouteContext — matched route parameters, query map, resolved data, and route-scoped Injector */
 @since("0.1.0")
@@ -242,6 +246,76 @@ export fn activeTitle(router: &Router) -> Computed.Computed[Str] {
         case None => ""
       }
     })
+}
+
+/// Checks that every route path is `"**"` or a safe in-app route path.
+fn allRoutePathsSafe(routes: Array[Route]) -> Bool {
+  for r in routes {
+    if r.path != "**" && !Security.isSafeRoutePath(r.path) { return false }
+  }
+
+  true
+}
+
+/// Checks that every redirect target is safe and does not self-redirect.
+fn allRedirectsSafe(routes: Array[Route]) -> Bool {
+  for r in routes {
+    if let Some(dest) = r.redirectTo {
+      if dest == r.path || !Security.isSafeRoutePath(dest) { return false }
+    }
+  }
+
+  true
+}
+
+/// Checks that no two routes share the same path pattern.
+fn noDuplicatePaths(routes: Array[Route]) -> Bool {
+  var seen: Set[Str] = Set.empty()
+
+  for r in routes {
+    if r.path in seen { return false }
+
+    seen = Set.insert(&seen, r.path)
+  }
+
+  true
+}
+
+/// Builds the declarative `PuduLangValidator` schema for route tables.
+fn routesValidator() -> Validator.Validator[Array[Route]] {
+  Validator.add(
+    Validator.add(
+      Validator.add(
+        Validator.create(),
+        Rule.build(
+          Rule.withMessage(
+            Rule.withCode(Rule.must(Rule.ruleFor("paths", |rs: Array[Route]| rs), allRoutePathsSafe), "SMF_ROUTE_PATH"),
+            "Route table contains an unsafe or malformed path"
+          )
+        )
+      ),
+      Rule.build(
+        Rule.withMessage(
+          Rule.withCode(Rule.must(Rule.ruleFor("redirects", |rs: Array[Route]| rs), allRedirectsSafe), "SMF_ROUTE_REDIRECT"),
+          "Route table contains an unsafe or self-referencing redirect"
+        )
+      )
+    ),
+    Rule.build(
+      Rule.withMessage(
+        Rule.withCode(Rule.must(Rule.ruleFor("duplicates", |rs: Array[Route]| rs), noDuplicatePaths), "SMF_ROUTE_DUPLICATE"),
+        "Route table contains duplicate path patterns"
+      )
+    )
+  )
+}
+
+/// Validates a route table using `PuduLangValidator` before mounting a `Router`.
+@since("0.1.0")
+export fn validateRoutes(routes: &Array[Route]) -> Validation.ValidationResult {
+  let validator = routesValidator()
+
+  Validator.validate(&validator, *routes)
 }
 
 /// Renders the active route inside a `<div data-smf-outlet="true">` container (`RouterOutlet`).

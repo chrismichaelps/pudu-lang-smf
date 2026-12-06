@@ -7,6 +7,9 @@ import Std.Set as Set
 import PuduLangSmf.Core.DestroyRef as DestroyRef
 import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Di.Token as Token
+import PuduLangValidator.Result as Validation
+import PuduLangValidator.Rule as Rule
+import PuduLangValidator.Validator as Validator
 
 /** @Smf.Di.Layer.LayerError — validation or build failure in a service layer graph */
 @since("0.1.0")
@@ -230,6 +233,64 @@ export fn validate(layer: &ServiceLayer) -> Result[Array[Str], LayerError] {
 @since("0.1.0")
 export fn isExposed(layer: &ServiceLayer, tok: &Token.InjectionToken) -> Bool {
   tok.id in layer.exposed
+}
+
+/// Checks that every node in `layer` has a non-empty token ID.
+fn allTokenIdsPresent(layer: ServiceLayer) -> Bool {
+  for node in layer.nodes {
+    if node.tokenId.trim().isEmpty() { return false }
+  }
+
+  true
+}
+
+/// Checks that `layer` has no unsatisfied upstream requirements.
+fn hasNoMissingRequirements(layer: ServiceLayer) -> Bool { requirements(&layer).isEmpty() }
+
+/// Checks that `layer` has no dependency cycles.
+fn isAcyclicLayer(layer: ServiceLayer) -> Bool {
+  match validate(&layer) {
+    case Ok(_) => true
+    case Err(CyclicLayer(_)) => false
+    case Err(MissingRequirement(_, _)) => true
+  }
+}
+
+/// Builds the declarative `PuduLangValidator` schema for composed `ServiceLayer` graphs.
+fn layerValidator() -> Validator.Validator[ServiceLayer] {
+  Validator.add(
+    Validator.add(
+      Validator.add(
+        Validator.create(),
+        Rule.build(
+          Rule.withMessage(
+            Rule.withCode(Rule.must(Rule.ruleFor("nodes", |l: ServiceLayer| l), allTokenIdsPresent), "SMF_LAYER_TOKEN"),
+            "ServiceLayer contains a node with an empty token ID"
+          )
+        )
+      ),
+      Rule.build(
+        Rule.withMessage(
+          Rule.withCode(Rule.must(Rule.ruleFor("requirements", |l: ServiceLayer| l), hasNoMissingRequirements), "SMF_LAYER_REQUIREMENTS"),
+          "ServiceLayer has unsatisfied upstream token requirements"
+        )
+      )
+    ),
+    Rule.build(
+      Rule.withMessage(
+        Rule.withCode(Rule.must(Rule.ruleFor("graph", |l: ServiceLayer| l), isAcyclicLayer), "SMF_LAYER_ACYCLIC"),
+        "ServiceLayer dependency graph contains a cycle"
+      )
+    )
+  )
+}
+
+/// Validates a `ServiceLayer` with `PuduLangValidator` and returns a structured `ValidationResult`.
+@since("0.1.0")
+export fn inspect(layer: &ServiceLayer) -> Validation.ValidationResult {
+  let validator = layerValidator()
+
+  Validator.validate(&validator, *layer)
 }
 
 /// Builds a standalone root `Injector` from a validated `ServiceLayer`, enforcing `provide` visibility and wiring scoped release hooks.
