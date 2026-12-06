@@ -18,6 +18,8 @@ Pure URL, route, HTTP target, and host-attribute sanitizers defending against XS
 ### Signatures
 
 ```pudu
+export type SecurityContext
+export fn validate(ctx: SecurityContext, raw: Str) -> Bool
 export fn isSafeUrl(raw: Str) -> Bool
 export fn sanitizeUrl(raw: Str) -> Str
 export fn isSafeRoutePath(path: Str) -> Bool
@@ -29,7 +31,7 @@ export fn isSafeHostAttr(name: Str, value: Str) -> Bool
 
 ## Algorithm
 
-Normalizes inputs by trimming and lowercasing before checking scheme allowlists, rejecting `javascript:`, `vbscript:`, `data:`, `file:`, protocol-relative `//`, `..` path traversal segments, inline `on*` event handler attributes, `srcdoc`, and `formaction`.
+Dispatches every validation call through a `const POLICIES: Map[SecurityContext, Policy]` factory table of compiled linear-time `Std.Regex` allow/deny patterns and length bounds, plus `const ATTR_SINK_CONTEXTS` mapping security-sensitive attribute names to their value context (`UrlContext`, `StyleContext`, `DomIdContext`).
 
 ## Negative Logic (Prohibited Paths)
 

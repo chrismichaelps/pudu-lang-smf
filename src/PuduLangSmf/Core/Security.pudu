@@ -1,150 +1,155 @@
-/** @Smf.Core.Security — pure URL, route, HTTP target, selector, and host-attribute sanitizers defending against XSS, open redirects, and token leakage */
+/** @Smf.Core.Security — table-driven Regex security policies defending against XSS, SSRF, open redirects, CSS injection, and DOM clobbering */
 @since("0.1.0")
 module PuduLangSmf.Core.Security
 
-/// Maximum URL length accepted by route and HTTP validators.
+import Std.Regex as Regex
+
+/** @Smf.Core.Security.SecurityContext — closed sanitization contexts dispatched via const policy table */
+@since("0.1.0")
+export type SecurityContext
+  = UrlContext
+  | RouteContext
+  | HttpTargetContext
+  | SelectorContext
+  | StyleContext
+  | AttrNameContext
+  | DomIdContext
+
+/** @Smf.Core.Security.Policy — bounded linear-time Regex allow and deny rule pair for one SecurityContext */
+type Policy = {
+  maxLen: Int,
+  allow: Regex.Regex,
+  deny: Regex.Regex
+}
+
+/// Compiles a static regex pattern safely, falling back to `Regex.unmatchable()` on error.
+fn compilePattern(pattern: Str) -> Regex.Regex {
+  match Regex.compile(pattern) {
+    case Ok(re) => re
+    case Err(_) => Regex.unmatchable()
+  }
+}
+
+/// Maximum URL length accepted by URL, route, and HTTP validators.
 const MAX_URL_LEN: Int = 2048
 
-/// Dangerous HTML/SVG tag names disallowed as dynamic component host selectors.
-const BLOCKED_SELECTORS: Array[Str] = [
-  "script",
-  "style",
-  "iframe",
-  "object",
-  "embed",
-  "applet",
-  "base",
-  "link",
-  "meta",
-  "head",
-  "html",
-  "body",
-  "title",
-  "noscript",
-  "svg",
-  "math"
-]
+/// Maximum identifier length for tag selectors, attribute names, and DOM IDs.
+const MAX_IDENT_LEN: Int = 64
 
-/// Returns whether `raw` contains ASCII control characters (tab, CR, LF) or backslashes used in URL/header bypasses.
-fn hasControlOrBackslash(raw: Str) -> Bool {
-  raw.contains("\t") || raw.contains("\n") || raw.contains("\r") || raw.contains("\\")
-}
+/// Maximum inline style attribute length.
+const MAX_STYLE_LEN: Int = 1024
 
-/// Normalizes a raw string by trimming whitespace, stripping CR/LF/tab, and lowercasing.
-fn normalizedLower(raw: Str) -> Str {
-  raw.replace("\t", "").replace("\n", "").replace("\r", "").trim().toLower()
-}
+/// Factory table mapping each `SecurityContext` to its compiled allow/deny `Policy`.
+const POLICIES: Map[SecurityContext, Policy] = mapOf([
+    (UrlContext, Policy {
+        maxLen: MAX_URL_LEN,
+        allow: compilePattern("(?i)^(?:/[^/\\\\]|/$|#|\\?|https?://[^@/\\s\\\\]+|mailto:|tel:)"),
+        deny: compilePattern("(?i)[\\t\\n\\r\\\\]|^//|^(?:javascript|vbscript|data|blob|filesystem|file):|^https?://[^/]*@")
+      }),
+    (RouteContext, Policy {
+        maxLen: MAX_URL_LEN,
+        allow: compilePattern("^/(?:[^/\\\\]|$)"),
+        deny: compilePattern("(?i)[\\t\\n\\r\\\\]|^//|(?:^|/)\\.\\.(?:/|$|\\?)|%2e%2e|%2f%2f|%5c")
+      }),
+    (HttpTargetContext, Policy {
+        maxLen: MAX_URL_LEN,
+        allow: compilePattern("(?i)^(?:https?://[^@/\\s\\\\]+|/[^/\\\\]|/$)"),
+        deny: compilePattern("(?i)[\\t\\n\\r\\\\]|^//|^https?://[^/]*@|^https?://(?:169\\.254\\.169\\.254|metadata\\.google\\.internal|0\\.0\\.0\\.0|\\[::1\\])")
+      }),
+    (SelectorContext, Policy {
+        maxLen: MAX_IDENT_LEN,
+        allow: compilePattern("^[a-z][a-z0-9-]*$"),
+        deny: compilePattern("^(?:script|style|iframe|object|embed|applet|base|link|meta|head|html|body|title|noscript|svg|math|template|portal|frame|frameset)$")
+      }),
+    (StyleContext, Policy {
+        maxLen: MAX_STYLE_LEN,
+        allow: compilePattern("^[^\\t\\n\\r]*$"),
+        deny: compilePattern("(?i)(?:javascript:|vbscript:|data:|expression\\s*\\(|@import|behavior\\s*:|-moz-binding)")
+      }),
+    (AttrNameContext, Policy {
+        maxLen: MAX_IDENT_LEN,
+        allow: compilePattern("^[a-z][a-z0-9_:-]*$"),
+        deny: compilePattern("^(?:on[a-z0-9_-]*|srcdoc|formaction|attributename|xmlns|dynsrc|lowsrc|background)$")
+      }),
+    (DomIdContext, Policy {
+        maxLen: MAX_IDENT_LEN,
+        allow: compilePattern("^[a-zA-Z0-9_:-]+$"),
+        deny: compilePattern("(?i)^(?:__proto__|constructor|prototype|__smf|window|document|location|top|parent|self)$")
+      })
+  ])
 
-/// Returns whether `raw` is a safe navigation URL (blocks `javascript:`, `vbscript:`, `data:`, control/backslash bypasses, and protocol-relative `//`).
+/// Table mapping security-sensitive attribute names to their value validation `SecurityContext`.
+const ATTR_SINK_CONTEXTS: Map[Str, SecurityContext] = mapOf([
+    ("href", UrlContext),
+    ("src", UrlContext),
+    ("xlink:href", UrlContext),
+    ("action", UrlContext),
+    ("poster", UrlContext),
+    ("srcset", UrlContext),
+    ("ping", UrlContext),
+    ("data", UrlContext),
+    ("cite", UrlContext),
+    ("longdesc", UrlContext),
+    ("style", StyleContext),
+    ("id", DomIdContext),
+    ("name", DomIdContext)
+  ])
+
+/// Validates `raw` against the compiled `Policy` registered for `ctx`.
 @since("0.1.0")
-export fn isSafeUrl(raw: Str) -> Bool {
-  if raw.length() > MAX_URL_LEN || hasControlOrBackslash(raw) { return false }
+export fn validate(ctx: SecurityContext, raw: Str) -> Bool {
+  let trimmed = raw.trim()
 
-  let clean = normalizedLower(raw)
+  if trimmed.isEmpty() { return false }
 
-  if clean.isEmpty() { return false }
-  if clean.startsWith("//") { return false }
-  if clean.startsWith("javascript:") || clean.startsWith("vbscript:") || clean.startsWith("data:") { return false }
-
-  clean.startsWith("/")
-    || clean.startsWith("#")
-    || clean.startsWith("?")
-    || clean.startsWith("http://")
-    || clean.startsWith("https://")
-    || clean.startsWith("mailto:")
-    || clean.startsWith("tel:")
+  match POLICIES.get(ctx) {
+    case None => false
+    case Some(policy) => raw.length() <= policy.maxLen
+      && Regex.isMatch(&policy.allow, trimmed)
+      && !Regex.isMatch(&policy.deny, raw)
+      && !Regex.isMatch(&policy.deny, trimmed)
+  }
 }
 
-/// Returns `raw` trimmed when safe, or `"about:blank"` when blocked.
+/// Returns whether `raw` is a safe navigation URL.
+@since("0.1.0")
+export fn isSafeUrl(raw: Str) -> Bool { validate(UrlContext, raw) }
+
+/// Returns `raw` trimmed when safe, or `"about:blank"` when rejected by `UrlContext`.
 @since("0.1.0")
 export fn sanitizeUrl(raw: Str) -> Str {
   if isSafeUrl(raw) { raw.trim() } else { "about:blank" }
 }
 
-/// Returns whether `path` is a safe in-app route (blocks open redirects, backslashes, control chars, external schemes, and traversal).
+/// Returns whether `path` is a safe in-app route path.
 @since("0.1.0")
-export fn isSafeRoutePath(path: Str) -> Bool {
-  if path.length() > MAX_URL_LEN || hasControlOrBackslash(path) { return false }
+export fn isSafeRoutePath(path: Str) -> Bool { validate(RouteContext, path) }
 
-  let clean = normalizedLower(path)
-
-  if clean.isEmpty() { return false }
-  if clean.startsWith("//") { return false }
-  if clean.contains("%2e%2e") || clean.contains("%2f%2f") || clean.contains("%5c") { return false }
-  if clean.startsWith("javascript:") || clean.startsWith("vbscript:") || clean.startsWith("data:") { return false }
-  if clean.startsWith("http://") || clean.startsWith("https://") { return false }
-  if !clean.startsWith("/") { return false }
-
-  let pathOnly = clean.split("?")[0]
-
-  for seg in pathOnly.split("/") {
-    if seg == ".." { return false }
-  }
-
-  true
-}
-
-/// Returns whether `url` is a safe HTTP fetch target (blocks protocol-relative `//`, CRLF/backslashes, and non-HTTP schemes).
+/// Returns whether `url` is a safe HTTP fetch target (blocks protocol-relative, userinfo, and metadata SSRF targets).
 @since("0.1.0")
-export fn isSafeHttpUrl(url: Str) -> Bool {
-  if url.length() > MAX_URL_LEN || hasControlOrBackslash(url) { return false }
+export fn isSafeHttpUrl(url: Str) -> Bool { validate(HttpTargetContext, url) }
 
-  let clean = normalizedLower(url)
-
-  if clean.isEmpty() { return false }
-  if clean.startsWith("//") { return false }
-  if clean.startsWith("javascript:") || clean.startsWith("vbscript:") || clean.startsWith("data:") || clean.startsWith("file:") {
-    return false
-  }
-
-  clean.startsWith("https://") || clean.startsWith("http://") || clean.startsWith("/")
-}
-
-/// Returns whether `selector` is a safe host tag name (blocks `<script>`, namespaced tags, and framing/metadata elements).
+/// Returns whether `selector` is a safe component host tag name.
 @since("0.1.0")
 export fn isSafeComponentSelector(selector: Str) -> Bool {
-  if hasControlOrBackslash(selector) { return false }
-
-  let clean = selector.trim().toLower()
-
-  if clean.isEmpty() || clean.length() > 64 { return false }
-  if clean.contains(":") || clean.contains(" ") || clean.contains("<") || clean.contains(">") || clean.contains("\"") || clean.contains("'") {
-    return false
-  }
-
-  for blocked in BLOCKED_SELECTORS {
-    if clean == blocked { return false }
-  }
-
-  true
+  validate(SelectorContext, selector.trim().toLower())
 }
 
-/// Returns `selector` trimmed when safe, or `"div"` when blocked.
+/// Returns `selector` trimmed when safe, or `"div"` when rejected by `SelectorContext`.
 @since("0.1.0")
 export fn sanitizeSelector(selector: Str) -> Str {
   if isSafeComponentSelector(selector) { selector.trim() } else { "div" }
 }
 
-/// Returns whether a component or directive host attribute `(name, value)` is safe against XSS and SMIL/URL sinks.
+/// Returns whether a component or directive host attribute `(name, value)` passes both name and sink policies.
 @since("0.1.0")
 export fn isSafeHostAttr(name: Str, value: Str) -> Bool {
-  if hasControlOrBackslash(name) { return false }
+  let attr = name.trim().toLower()
 
-  let attr = normalizedLower(name)
+  if !validate(AttrNameContext, attr) { return false }
 
-  if attr.isEmpty() { return false }
-  if attr.startsWith("on") { return false }
-  if attr == "srcdoc" || attr == "formaction" || attr == "attributename" || attr == "xmlns" { return false }
-
-  if attr == "style" {
-    let valLower = normalizedLower(value)
-
-    if valLower.contains("javascript:") || valLower.contains("expression(") || valLower.contains("vbscript:") { return false }
+  match ATTR_SINK_CONTEXTS.get(attr) {
+    case Some(sinkCtx) => validate(sinkCtx, value)
+    case None => true
   }
-
-  if attr == "href" || attr == "src" || attr == "xlink:href" || attr == "action" || attr == "poster" || attr == "srcset" || attr == "ping" || attr == "data" {
-    return isSafeUrl(value)
-  }
-
-  true
 }
