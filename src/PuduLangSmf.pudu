@@ -13,6 +13,7 @@ import PuduLangSmf.Signals.Binding as Binding
 import PuduLangSmf.Signals.Computed as Computed
 import PuduLangSmf.Signals.Effect as Effect
 import PuduLangSmf.Signals.Linked as Linked
+import PuduLangSmf.Signals.Pipe as Pipe
 import PuduLangSmf.Signals.Signal as Signal
 import PuduLangSmf.Store.Entities as Entities
 import PuduLangSmf.Store.SignalStore as SignalStore
@@ -20,6 +21,7 @@ import PuduLangSmf.Web.AppLayout as AppLayout
 import PuduLangSmf.Web.Component as Component
 import PuduLangSmf.Web.Hydration as Hydration
 import PuduLangSmf.Web.InspectorLayout as Inspector
+import PuduLangSmf.Web.Router as Router
 import PuduLangValidator.Validator as Validator
 
 /// Creates a root hierarchical `EnvironmentInjector` owning its isolated reactive runtime.
@@ -95,6 +97,16 @@ export fn entities[T]() -> Entities.EntityCollection[T] { Entities.empty() }
 @unstable("signal-forms")
 export fn form[T](modelSignal: Signal.WritableSignal[T], validator: Validator.Validator[T]) -> SignalForm.SignalForm[T] {
   SignalForm.create(modelSignal, validator)
+}
+
+/// Creates a pure memoized value transform `Pipe[I, O]`.
+@since("0.1.0")
+export fn pipe[I, O](name: Str, transform: fn(I) -> O) -> Pipe.Pipe[I, O] { Pipe.pure(name, transform) }
+
+/// Creates a signal-backed declarative `Router` initialized at `initialPath`.
+@since("0.1.0")
+export fn createRouter(env: &Injector.Injector, routes: Array[Router.Route], initialPath: Str) -> Router.Router {
+  Router.create(env, routes, initialPath)
 }
 
 /// Mounts a declarative component with its own host Injector, DestroyRef, and projected content slots.

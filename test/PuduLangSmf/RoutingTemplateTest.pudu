@@ -1,0 +1,134 @@
+/** @Test.RoutingTemplate.Suite — verifies Router, Template control flow, Directive composition, and memoized Pipes */
+module PuduLangSmf.RoutingTemplateTest
+
+import Std.Html.Build as H
+import Std.Html as Html
+import Std.Io as Io
+import Std.Map as Map
+import Std.Result as Result
+import Std.Sync as Sync
+import Std.Test as Test
+import PuduLangSmf.Di.Injector as Injector
+import PuduLangSmf.Di.Token as Token
+import PuduLangSmf.Signals.Computed as Computed
+import PuduLangSmf.Signals.Pipe as Pipe
+import PuduLangSmf.Signals.Signal as Signal
+import PuduLangSmf as Smf
+import PuduLangSmf.Web.Component as Component
+import PuduLangSmf.Web.Directive as Directive
+import PuduLangSmf.Web.Router as Router
+import PuduLangSmf.Web.Template as Template
+
+/// Verifies parameterized routes, query params, redirects, guards, resolvers, route DI, and outlet rendering.
+fn checkRouter() -> Bool {
+  let roleTok = Token.create("route.role", "Route Role")
+  let env = Smf.createEnvironment("router-app", [Injector.useValue(&roleTok, "guest")])
+  let routes = [
+    Router.route("/", "Home", fn(_ctx: &Router.RouteContext) -> H.Node { H.h1().says("Home") }),
+    Router.redirect("/legacy", "/users/42?tab=billing"),
+    Router.Route {
+      ..Router.route("/users/:id", "User Profile", fn(ctx: &Router.RouteContext) -> H.Node {
+          let uid = Map.getOr(&ctx.params, "id", "")
+          let tab = Map.getOr(&ctx.query, "tab", "overview")
+          let bio = Map.getOr(&ctx.data, "bio", "")
+          let role = match Injector.inject(&ctx.injector, &roleTok) {
+            case Ok(v) => v
+            case Err(_) => ""
+          }
+
+          H.article().says(uid + ":" + tab + ":" + bio + ":" + role)
+        }),
+      providers: [Injector.useValue(&roleTok, "member")],
+      resolvers: [("bio", fn(ctx: &Router.RouteContext) -> Str { "bio-" + Map.getOr(&ctx.params, "id", "") })]
+    },
+    Router.Route {
+      ..Router.route("/admin", "Admin", fn(_ctx: &Router.RouteContext) -> H.Node { H.p().says("Secret") }),
+      canActivate: [fn(_ctx: &Router.RouteContext) -> Bool { false }]
+    }
+  ]
+  let router = Smf.createRouter(&env, routes, "/")
+  let titleComp = Router.activeTitle(&router)
+  let t0 = Computed.get(&titleComp)
+  let blocked = Router.navigate(&router, "/admin")
+  let redir = Router.navigate(&router, "/legacy")
+  let t1 = Computed.get(&titleComp)
+  let outHtml = Html.render(&Router.outlet(&router).html())
+
+  t0 == "Home"
+    && blocked == Router.GuardRejected("canActivate:/admin")
+    && redir == Router.Redirected("/users/42?tab=billing")
+    && t1 == "User Profile"
+    && outHtml.contains("data-smf-outlet=\"/users/:id\"")
+    && outHtml.contains("42:billing:bio-42:member")
+}
+
+/// Verifies Template control flow (`when`, `showIf`, keyed `each`, `switchOn`, `classMap`) and Directives.
+fn checkTemplateAndDirectives() -> Bool {
+  let env = Smf.createEnvironment("tpl-app", [])
+  let items = ["alpha", "beta"]
+  let listNodes = Template.each(&items, |s: &Str| *s, |s: &Str, idx: Int| H.li().says(show(idx) + ":" + *s), H.li().says("Empty"))
+  let emptyNodes = Template.each(&[], |s: &Str| *s, |s: &Str, _i: Int| H.li().says(*s), H.li().says("Empty"))
+  let branches: Map[Str, fn() -> H.Node] = mapOf([
+      ("ok", fn() -> H.Node { H.span().says("Ready") }),
+      ("err", fn() -> H.Node { H.span().says("Failed") })
+    ])
+  let sw = Template.switchOn("ok", &branches, fn() -> H.Node { H.span().says("Unknown") })
+  let cls = Template.classMap(&[("btn", true), ("hidden", false), ("primary", true)])
+  let spec = Component.define("smf-host", fn(ctx: &Component.Context) -> H.Node {
+      Directive.compose(
+        H.div().holding([Template.when(true, sw, H.nothing())].concat(listNodes).concat(emptyNodes)),
+        ctx,
+          &[Directive.hostAttr("data-dir", "applied"), Directive.toggleClass("active", true)]
+      )
+    })
+  let comp = Smf.mountComponent(&env, &spec, mapOf([]))
+  let html = Component.html(&comp)
+
+  cls == "btn primary"
+    && html.contains("Ready")
+    && html.contains("data-smf-key=\"alpha\"")
+    && html.contains("data-smf-key=\"beta\"")
+    && html.contains("Empty")
+    && html.contains("data-dir=\"applied\"")
+    && html.contains("class=\"active\"")
+}
+
+/// Verifies pure memoized Pipe caching and signal integration.
+fn checkPipes() -> Bool {
+  let env = Smf.createEnvironment("pipe-app", [])
+  let runs = Sync.counter(0)
+  let fmt = Smf.pipe("tag", fn(s: Str) -> Str {
+      let _ = Sync.increment(&runs, 1)
+
+      "[" + s + "]"
+    })
+  let a1 = Pipe.apply(&fmt, "hi")
+  let a2 = Pipe.apply(&fmt, "hi")
+  let a3 = Pipe.apply(&fmt, "bye")
+  let price = Smf.signal(&env, 42)
+  let formatted = Pipe.overSignal(&price, Pipe.currency("$"))
+  let pct = Pipe.apply(&Pipe.percent(), 99)
+
+  a1 == "[hi]"
+    && a2 == "[hi]"
+    && a3 == "[bye]"
+    && Result.unwrapOr(Sync.count(&runs), 0) == 2
+    && Computed.get(&formatted) == "$42"
+    && pct == "99%"
+}
+
+/// Runs the routing, template, directive, and pipe test suite.
+fn main() -> Int {
+  let checks = Test.suite("RoutingTemplate", &[
+      Test.that("Router handles params, query, redirects, guards, resolvers, route DI, and outlet", checkRouter()),
+      Test.that("Template control flow and Directive composition render cleanly", checkTemplateAndDirectives()),
+      Test.that("Pipe memoizes repeated inputs and composes with signals", checkPipes())
+    ])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}

@@ -32,6 +32,8 @@ export fn resource[T](env: &Injector.Injector, name: Str) -> Resource.ResourceRe
 export fn store[S](env: &Injector.Injector, name: Str, initial: S) -> SignalStore.SignalStore[S]
 export fn entities[T]() -> Entities.EntityCollection[T]
 export fn form[T](modelSignal: Signal.WritableSignal[T], validator: Validator.Validator[T]) -> SignalForm.SignalForm[T]
+export fn pipe[I, O](name: Str, transform: fn(I) -> O) -> Pipe.Pipe[I, O]
+export fn createRouter(env: &Injector.Injector, routes: Array[Router.Route], initialPath: Str) -> Router.Router
 export fn mountComponent(parent: &Injector.Injector, spec: &Component.Spec, slots: Map[Str, H.Node]) -> Component.ComponentRef
 export fn appPage(
 export fn appWorkspace(

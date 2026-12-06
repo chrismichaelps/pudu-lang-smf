@@ -9,9 +9,12 @@ tags: [moc]
 - [[src/PuduLangSmf/Web/BridgeScript]] — zero-dependency browser reactive signal runtime built via Std.Web.Script
 - [[src/PuduLangSmf/Web/Component]] — declarative component model with scoped DI, lifecycle hooks, host bindings, and content projection
 - [[src/PuduLangSmf/Web/Defer]] — deferred view blocks and incremental hydration triggers
+- [[src/PuduLangSmf/Web/Directive]] — composable host-behavior directives applied to HTML nodes and components
 - [[src/PuduLangSmf/Web/Hydration]] — SSR-to-client JSON signal hydration and reactive DOM bindings
 - [[src/PuduLangSmf/Web/InspectorLayout]] — HTML document layout for the SMF Reactive State & DI Inspector
 - [[src/PuduLangSmf/Web/InspectorStyles]] — DevTools inspector stylesheet built strictly via Std.Web.Style
+- [[src/PuduLangSmf/Web/Router]] — signal-driven declarative router with parameterized routes, guards, resolvers, and route DI
+- [[src/PuduLangSmf/Web/Template]] — declarative HTML control flow (when, each with track key, switchOn, classMap)
 
 ## Referenced by
 

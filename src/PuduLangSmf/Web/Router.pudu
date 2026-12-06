@@ -1,0 +1,239 @@
+/** @Smf.Web.Router — signal-driven declarative router with parameterized routes, guards, resolvers, and route DI */
+@since("0.1.0")
+module PuduLangSmf.Web.Router
+
+import Std.Html.Build as H
+import Std.Map as Map
+import PuduLangSmf.Di.Injector as Injector
+import PuduLangSmf.Signals.Computed as Computed
+import PuduLangSmf.Signals.Signal as Signal
+
+/** @Smf.Web.Router.RouteContext — matched route parameters, query map, resolved data, and route-scoped Injector */
+@since("0.1.0")
+export type RouteContext = {
+  path: Str,
+  params: Map[Str, Str],
+  query: Map[Str, Str],
+  data: Map[Str, Str],
+  injector: Injector.Injector
+}
+
+/** @Smf.Web.Router.Route — declarative route definition with guards, data resolvers, providers, and renderer */
+@since("0.1.0")
+export type Route = {
+  path: Str,
+  title: Str,
+  redirectTo: Option[Str],
+  providers: Array[Injector.Provider],
+  canActivate: Array[fn(&RouteContext) -> Bool],
+  canDeactivate: Array[fn(&RouteContext) -> Bool],
+  resolvers: Array[(Str, fn(&RouteContext) -> Str)],
+  render: fn(&RouteContext) -> H.Node
+}
+
+/** @Smf.Web.Router.NavOutcome — outcome of a router navigation attempt */
+@since("0.1.0")
+export type NavOutcome = Navigated(Str) | Redirected(Str) | GuardRejected(Str) | NotFound(Str)
+
+/** @Smf.Web.Router.Router — reactive signal-backed router managing active path, matched route, and outlet rendering */
+@since("0.1.0")
+export type Router = {
+  env: Injector.Injector,
+  routes: Array[Route],
+  currentPath: Signal.WritableSignal[Str],
+  activeData: Signal.WritableSignal[Map[Str, Str]],
+  activeParams: Signal.WritableSignal[Map[Str, Str]]
+}
+
+/// Creates a declarative `Route` with `path`, `title`, and `render`; override guards/resolvers/providers via spread.
+@since("0.1.0")
+export fn route(path: Str, title: Str, render: fn(&RouteContext) -> H.Node) -> Route {
+  Route {
+    path: path,
+    title: title,
+    redirectTo: None,
+    providers: [],
+    canActivate: [],
+    canDeactivate: [],
+    resolvers: [],
+    render: render
+  }
+}
+
+/// Creates a redirect route from `path` to `target`.
+@since("0.1.0")
+export fn redirect(path: Str, target: Str) -> Route {
+  Route {
+    ..route(path, "", fn(_ctx: &RouteContext) -> H.Node { H.nothing() }),
+    redirectTo: Some(target)
+  }
+}
+
+/// Splits a URL into `(cleanPath, queryMap)`.
+fn splitQuery(raw: Str) -> (Str, Map[Str, Str]) {
+  let parts = raw.split("?")
+  let clean = parts[0]
+  var query: Map[Str, Str] = Map.empty()
+
+  if parts.length() > 1 {
+    for pair in parts[1].split("&") {
+      let kv = pair.split("=")
+
+      if kv.length() == 2 && !kv[0].isEmpty() { query = Map.insert(&query, kv[0], kv[1]) }
+    }
+  }
+
+  (clean, query)
+}
+
+/// Matches a route pattern (supporting `:param` segments and `**` wildcard) against `path`.
+fn matchPattern(pattern: Str, path: Str) -> Option[Map[Str, Str]] {
+  if pattern == "**" { return Some(Map.empty()) }
+
+  let pSegs = pattern.split("/").filter(|s: Str| !s.isEmpty())
+  let uSegs = path.split("/").filter(|s: Str| !s.isEmpty())
+
+  if pSegs.length() != uSegs.length() { return None }
+
+  var params: Map[Str, Str] = Map.empty()
+  var idx = 0
+
+  while idx < pSegs.length() {
+    let seg = pSegs[idx]
+
+    if seg.startsWith(":") {
+      params = Map.insert(&params, seg.drop(1), uSegs[idx])
+    } else if seg != uSegs[idx] {
+      return None
+    }
+
+    idx = idx + 1
+  }
+
+  Some(params)
+}
+
+/// Finds the first matching route and its extracted params for `cleanPath`.
+fn findRoute(routes: &Array[Route], cleanPath: Str) -> Option[(Route, Map[Str, Str])] {
+  for r in *routes {
+    if let Some(params) = matchPattern(r.path, cleanPath) { return Some((r, params)) }
+  }
+
+  None
+}
+
+/// Creates a signal-backed `Router` initialized at `initialPath`.
+@since("0.1.0")
+export fn create(env: &Injector.Injector, routes: Array[Route], initialPath: Str) -> Router {
+  let router = Router {
+    env: *env,
+    routes: routes,
+    currentPath: Signal.create(&env.rt, initialPath),
+    activeData: Signal.create(&env.rt, Map.empty()),
+    activeParams: Signal.create(&env.rt, Map.empty())
+  }
+  let _ = navigate(&router, initialPath)
+
+  router
+}
+
+/// Navigates `router` to `targetUrl`, running `canDeactivate` guards, redirects, `canActivate` guards, and resolvers.
+@since("0.1.0")
+export fn navigate(router: &Router, targetUrl: Str) -> NavOutcome {
+  let curRaw = Signal.peek(&router.currentPath)
+  let curSplit = splitQuery(curRaw)
+
+  if let Some(curMatch) = findRoute(&router.routes, curSplit[0]) {
+    let curInj = Injector.createChild(&router.env, "route:" + curMatch[0].path, curMatch[0].providers)
+    let curCtx = RouteContext {
+      path: curSplit[0],
+      params: Signal.peek(&router.activeParams),
+      query: curSplit[1],
+      data: Signal.peek(&router.activeData),
+      injector: curInj
+    }
+
+    for guard in curMatch[0].canDeactivate {
+      if !guard(&curCtx) { return GuardRejected("canDeactivate:" + curMatch[0].path) }
+    }
+  }
+
+  let split = splitQuery(targetUrl)
+  let cleanPath = split[0]
+  let query = split[1]
+
+  match findRoute(&router.routes, cleanPath) {
+    case None => NotFound(cleanPath)
+    case Some(found) => {
+      let matched = found[0]
+      let params = found[1]
+
+      if let Some(dest) = matched.redirectTo {
+        let _ = navigate(router, dest)
+
+        return Redirected(dest)
+      }
+
+      let routeInj = Injector.createChild(&router.env, "route:" + matched.path, matched.providers)
+      var ctx = RouteContext{path: cleanPath, params: params, query: query, data: Map.empty(), injector: routeInj}
+
+      for guard in matched.canActivate {
+        if !guard(&ctx) { return GuardRejected("canActivate:" + matched.path) }
+      }
+
+      var resolved: Map[Str, Str] = Map.empty()
+
+      for res in matched.resolvers {
+        let run = res[1]
+
+        resolved = Map.insert(&resolved, res[0], run(&ctx))
+      }
+
+      Signal.set(&router.activeParams, params)
+      Signal.set(&router.activeData, resolved)
+      Signal.set(&router.currentPath, targetUrl)
+      Navigated(targetUrl)
+    }
+  }
+}
+
+/// Returns a reactive `Computed[Str]` tracking the active route's title.
+@since("0.1.0")
+export fn activeTitle(router: &Router) -> Computed.Computed[Str] {
+  let pathSig = router.currentPath
+  let routes = router.routes
+
+  Computed.create(&router.env.rt, fn() -> Str {
+      let clean = splitQuery(Signal.get(&pathSig))[0]
+
+      match findRoute(&routes, clean) {
+        case Some(found) => found[0].title
+        case None => ""
+      }
+    })
+}
+
+/// Renders the active route inside a `<div data-smf-outlet="true">` container (`RouterOutlet`).
+@since("0.1.0")
+export fn outlet(router: &Router) -> H.Node {
+  let raw = Signal.get(&router.currentPath)
+  let split = splitQuery(raw)
+
+  match findRoute(&router.routes, split[0]) {
+    case None => H.div().at("data-smf-outlet", "not-found").says("Not found: " + split[0])
+    case Some(found) => {
+      let matched = found[0]
+      let routeInj = Injector.createChild(&router.env, "route:" + matched.path, matched.providers)
+      let ctx = RouteContext {
+        path: split[0],
+        params: Signal.get(&router.activeParams),
+        query: split[1],
+        data: Signal.get(&router.activeData),
+        injector: routeInj
+      }
+      let renderFn = matched.render
+
+      H.div().at("data-smf-outlet", matched.path).holding([renderFn(&ctx)])
+    }
+  }
+}

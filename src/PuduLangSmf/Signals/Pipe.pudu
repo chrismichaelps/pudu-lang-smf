@@ -1,0 +1,70 @@
+/** @Smf.Signals.Pipe — pure memoized value transform pipes for template formatting */
+@since("0.1.0")
+module PuduLangSmf.Signals.Pipe
+
+import Std.Sync as Sync
+import PuduLangSmf.Signals.Computed as Computed
+import PuduLangSmf.Signals.Signal as Signal
+
+/** @Smf.Signals.Pipe.Memo — cached last input/output pair for a pure pipe */
+type Memo[I, O] = { lastInput: Option[I], lastOutput: Option[O] }
+
+/** @Smf.Signals.Pipe.Pipe — pure memoized value transformer caching the last result */
+@since("0.1.0")
+export type Pipe[I, O] = {
+  name: Str,
+  transform: fn(I) -> O,
+  memo: Sync.Cell[Memo[I, O]]
+}
+
+/// Creates a pure memoized `Pipe[I, O]` that caches its last `(input, output)` pair.
+@since("0.1.0")
+export fn pure[I, O](name: Str, transform: fn(I) -> O) -> Pipe[I, O] {
+  Pipe{name: name, transform: transform, memo: Sync.cell(Memo{lastInput: None, lastOutput: None})}
+}
+
+/// Applies `pipe` to `input`, returning the cached output when `input` equals the previous input.
+@since("0.1.0")
+export fn apply[I, O](pipe: &Pipe[I, O], input: I) -> O {
+  let cached = match Sync.get(&pipe.memo) {
+    case Ok(m) => m
+    case Err(_) => Memo{lastInput: None, lastOutput: None}
+  }
+
+  if let Some(prevIn) = cached.lastInput {
+    if prevIn == input {
+      if let Some(prevOut) = cached.lastOutput { return prevOut }
+    }
+  }
+
+  let run = pipe.transform
+  let out = run(input)
+  let _ = Sync.set(&pipe.memo, Memo{lastInput: Some(input), lastOutput: Some(out)})
+  out
+}
+
+/// Composes two pure pipes into a single memoized pipeline `first |> second`.
+@since("0.1.0")
+export fn compose[A, B, C](first: Pipe[A, B], second: Pipe[B, C]) -> Pipe[A, C] {
+  pure(first.name + "->" + second.name, fn(a: A) -> C { apply(&second, apply(&first, a)) })
+}
+
+/// Connects a `Pipe[I, O]` to a `WritableSignal[I]` as a lazy `Computed[O]`.
+@since("0.1.0")
+export fn overSignal[I, O](sig: &Signal.WritableSignal[I], pipe: Pipe[I, O]) -> Computed.Computed[O] {
+  let copy = *sig
+
+  Computed.create(&copy.rt, fn() -> O { apply(&pipe, Signal.get(&copy)) })
+}
+
+/// Built-in pure pipe trimming leading and trailing whitespace.
+@since("0.1.0")
+export fn trim() -> Pipe[Str, Str] { pure("trim", |s: Str| s.trim()) }
+
+/// Built-in pure pipe formatting a numeric integer as currency with the given symbol.
+@since("0.1.0")
+export fn currency(symbol: Str) -> Pipe[Int, Str] { pure("currency", |amount: Int| symbol + show(amount)) }
+
+/// Built-in pure pipe formatting an integer percentage (`42%`).
+@since("0.1.0")
+export fn percent() -> Pipe[Int, Str] { pure("percent", |value: Int| show(value) + "%") }

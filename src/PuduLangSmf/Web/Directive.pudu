@@ -1,0 +1,47 @@
+/** @Smf.Web.Directive — composable host-behavior directives applied to HTML nodes and components */
+@since("0.1.0")
+module PuduLangSmf.Web.Directive
+
+import Std.Html.Build as H
+import PuduLangSmf.Web.Component as Component
+
+/** @Smf.Web.Directive.Directive — reusable host enhancer transforming a node within a Component.Context */
+@since("0.1.0")
+export type Directive = {
+  name: Str,
+  enhance: fn(H.Node, &Component.Context) -> H.Node
+}
+
+/// Defines a named reusable directive.
+@since("0.1.0")
+export fn define(name: Str, enhance: fn(H.Node, &Component.Context) -> H.Node) -> Directive {
+  Directive{name: name, enhance: enhance}
+}
+
+/// Applies an ordered list of directives (directive composition) to `node`.
+@since("0.1.0")
+export fn compose(node: H.Node, ctx: &Component.Context, directives: &Array[Directive]) -> H.Node {
+  var current = node
+
+  for dir in *directives {
+    let run = dir.enhance
+
+    current = run(current, ctx)
+  }
+
+  current
+}
+
+/// Built-in directive that attaches a `data-smf-role` ARIA/semantic attribute.
+@since("0.1.0")
+export fn hostAttr(name: Str, value: Str) -> Directive {
+  define("hostAttr:" + name, fn(node: H.Node, _ctx: &Component.Context) -> H.Node { node.at(name, value) })
+}
+
+/// Built-in directive that conditionally appends a CSS class when `active` is true.
+@since("0.1.0")
+export fn toggleClass(className: Str, active: Bool) -> Directive {
+  define("toggleClass:" + className, fn(node: H.Node, _ctx: &Component.Context) -> H.Node {
+      if active { node.class(className) } else { node }
+    })
+}

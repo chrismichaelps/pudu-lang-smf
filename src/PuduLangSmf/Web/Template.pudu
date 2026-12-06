@@ -1,0 +1,74 @@
+/** @Smf.Web.Template — declarative HTML control flow (when, each with track key, switchOn, classMap) */
+@since("0.1.0")
+module PuduLangSmf.Web.Template
+
+import Std.Html.Build as H
+import Std.Map as Map
+
+/// Declarative conditional rendering (`when` / `else`), returning `thenNode` or `elseNode`.
+@since("0.1.0")
+export fn when(condition: Bool, thenNode: H.Node, elseNode: H.Node) -> H.Node {
+  if condition { thenNode } else { elseNode }
+}
+
+/// Declarative conditional rendering that omits the node (`H.nothing()`) when `condition` is false.
+@since("0.1.0")
+export fn showIf(condition: Bool, node: H.Node) -> H.Node {
+  if condition { node } else { H.nothing() }
+}
+
+/// Declarative keyed list rendering with mandatory `keyOf` tracking (`data-smf-key`) and an `emptyNode` fallback.
+@since("0.1.0")
+export fn each[T](
+  items: &Array[T],
+  keyOf: fn(&T) -> Str,
+  renderItem: fn(&T, Int) -> H.Node,
+  emptyNode: H.Node
+) -> Array[H.Node] {
+  if items.isEmpty() { return [emptyNode] }
+
+  var out: Array[H.Node] = []
+  var idx = 0
+
+  while idx < items.length() {
+    let item = items[idx]
+    let k = keyOf(&item)
+    let rendered = renderItem(&item, idx).at("data-smf-key", k)
+
+    out = out.push(rendered)
+    idx = idx + 1
+  }
+
+  out
+}
+
+/// Declarative table-driven branch rendering (`switchOn`) backed by a `Map[Str, fn() -> H.Node]` factory table.
+@since("0.1.0")
+export fn switchOn(key: Str, branches: &Map[Str, fn() -> H.Node], fallback: fn() -> H.Node) -> H.Node {
+  match branches.get(key) {
+    case Some(render) => render()
+    case None => fallback()
+  }
+}
+
+/// Scoped template alias (`letBind`) binding a computed value for a template subtree.
+@since("0.1.0")
+export fn letBind[T](value: T, render: fn(T) -> H.Node) -> H.Node { render(value) }
+
+/// Joins all active class names from `(className, active)` pairs into a single space-delimited class string.
+@since("0.1.0")
+export fn classMap(entries: &Array[(Str, Bool)]) -> Str {
+  var active: Array[Str] = []
+
+  for entry in *entries {
+    if entry[1] { active = active.push(entry[0]) }
+  }
+
+  active.join(" ")
+}
+
+/// Conditionally sets an attribute on `node` when `condition` is true.
+@since("0.1.0")
+export fn attrIf(node: H.Node, condition: Bool, name: Str, value: Str) -> H.Node {
+  if condition { node.at(name, value) } else { node }
+}
