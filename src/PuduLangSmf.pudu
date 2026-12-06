@@ -5,6 +5,7 @@ module PuduLangSmf
 import Std.Html.Build as H
 import Std.Html as Html
 import PuduLangSmf.Core.Epoch as Epoch
+import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Di.Layer as Layer
 import PuduLangSmf.Di.Token as Token
@@ -21,9 +22,11 @@ import PuduLangSmf.Store.SignalStore as SignalStore
 import PuduLangSmf.Testing.TestBed as TestBed
 import PuduLangSmf.Web.AppLayout as AppLayout
 import PuduLangSmf.Web.Component as Component
+import PuduLangSmf.Web.Defer as Defer
 import PuduLangSmf.Web.Hydration as Hydration
 import PuduLangSmf.Web.InspectorLayout as Inspector
 import PuduLangSmf.Web.Router as Router
+import PuduLangValidator.Result as Validation
 import PuduLangValidator.Validator as Validator
 
 /// Creates a root hierarchical `EnvironmentInjector` owning its isolated reactive runtime.
@@ -207,4 +210,40 @@ export fn inspectorPage(title: Str, lead: Str, inj: &Injector.Injector, entries:
 @since("0.1.0")
 export fn testBed(name: Str, providers: Array[Injector.Provider]) -> TestBed.TestBed {
   TestBed.configure(name, providers)
+}
+
+/// Validates a raw string against a `SecurityContext` using `PuduLangValidator`.
+@since("0.1.0")
+export fn inspectSecurity(ctx: Security.SecurityContext, raw: Str) -> Validation.ValidationResult {
+  Security.inspect(ctx, raw)
+}
+
+/// Validates a composed `ServiceLayer` dependency graph using `PuduLangValidator`.
+@since("0.1.0")
+export fn validateLayer(layer: &Layer.ServiceLayer) -> Validation.ValidationResult {
+  Layer.inspect(layer)
+}
+
+/// Validates a `Component.Spec` using `PuduLangValidator`.
+@since("0.1.0")
+export fn validateComponent(spec: &Component.Spec) -> Validation.ValidationResult {
+  Component.validateSpec(spec)
+}
+
+/// Validates a route table using `PuduLangValidator`.
+@since("0.1.0")
+export fn validateRoutes(routes: &Array[Router.Route]) -> Validation.ValidationResult {
+  Router.validateRoutes(routes)
+}
+
+/// Validates an `AppLayout.AppShell` configuration using `PuduLangValidator`.
+@since("0.1.0")
+export fn validateShell(cfg: &AppLayout.AppShell) -> Validation.ValidationResult {
+  AppLayout.validateShell(cfg)
+}
+
+/// Validates a `Defer.DeferSpec` block using `PuduLangValidator`.
+@since("0.1.0")
+export fn validateDefer(spec: &Defer.DeferSpec) -> Validation.ValidationResult {
+  Defer.validateSpec(spec)
 }

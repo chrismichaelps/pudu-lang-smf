@@ -5,10 +5,10 @@ module PuduLangSmf.Di.Layer
 import Std.Map as Map
 import Std.Set as Set
 import PuduLangSmf.Core.DestroyRef as DestroyRef
+import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Di.Token as Token
 import PuduLangValidator.Result as Validation
-import PuduLangValidator.Rule as Rule
 import PuduLangValidator.Validator as Validator
 
 /** @Smf.Di.Layer.LayerError — validation or build failure in a service layer graph */
@@ -258,31 +258,11 @@ fn isAcyclicLayer(layer: ServiceLayer) -> Bool {
 
 /// Builds the declarative `PuduLangValidator` schema for composed `ServiceLayer` graphs.
 fn layerValidator() -> Validator.Validator[ServiceLayer] {
-  Validator.add(
-    Validator.add(
-      Validator.add(
-        Validator.create(),
-        Rule.build(
-          Rule.withMessage(
-            Rule.withCode(Rule.must(Rule.ruleFor("nodes", |l: ServiceLayer| l), allTokenIdsPresent), "SMF_LAYER_TOKEN"),
-            "ServiceLayer contains a node with an empty token ID"
-          )
-        )
-      ),
-      Rule.build(
-        Rule.withMessage(
-          Rule.withCode(Rule.must(Rule.ruleFor("requirements", |l: ServiceLayer| l), hasNoMissingRequirements), "SMF_LAYER_REQUIREMENTS"),
-          "ServiceLayer has unsatisfied upstream token requirements"
-        )
-      )
-    ),
-    Rule.build(
-      Rule.withMessage(
-        Rule.withCode(Rule.must(Rule.ruleFor("graph", |l: ServiceLayer| l), isAcyclicLayer), "SMF_LAYER_ACYCLIC"),
-        "ServiceLayer dependency graph contains a cycle"
-      )
-    )
-  )
+  Security.schema([
+      Security.check("nodes", |l: ServiceLayer| l, allTokenIdsPresent, "SMF_LAYER_TOKEN", "ServiceLayer contains a node with an empty token ID"),
+      Security.check("requirements", |l: ServiceLayer| l, hasNoMissingRequirements, "SMF_LAYER_REQUIREMENTS", "ServiceLayer has unsatisfied upstream token requirements"),
+      Security.check("graph", |l: ServiceLayer| l, isAcyclicLayer, "SMF_LAYER_ACYCLIC", "ServiceLayer dependency graph contains a cycle")
+    ])
 }
 
 /// Validates a `ServiceLayer` with `PuduLangValidator` and returns a structured `ValidationResult`.

@@ -11,6 +11,8 @@ import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Web.BridgeScript as Bridge
 import PuduLangSmf.Web.Hydration as Hydration
 import PuduLangSmf.Web.InspectorStyles as Styles
+import PuduLangValidator.Result as Validation
+import PuduLangValidator.Validator as Validator
 
 /** @Smf.Web.AppLayout.NavItem — one navigation link in the application masthead */
 @since("0.1.0")
@@ -30,6 +32,35 @@ export type AppShell = {
 @since("0.1.0")
 export fn shell(appName: Str, brandHref: Str, nav: Array[NavItem], footerText: Str) -> AppShell {
   AppShell{appName: appName, brandHref: brandHref, nav: nav, extraStyles: None, footerText: footerText}
+}
+
+/// Checks that every navigation link has a non-empty label and a safe URL.
+fn allNavItemsValid(items: Array[NavItem]) -> Bool {
+  for item in items {
+    if item.label.trim().isEmpty() || !Security.isSafeUrl(item.href) { return false }
+  }
+
+  true
+}
+
+/// Checks that `name` is non-empty after trimming.
+fn isNonEmptyText(name: Str) -> Bool { !name.trim().isEmpty() }
+
+/// Builds the declarative `PuduLangValidator` schema for `AppShell`.
+fn shellValidator() -> Validator.Validator[AppShell] {
+  Security.schema([
+      Security.check("appName", |s: AppShell| s.appName, isNonEmptyText, "SMF_SHELL_NAME", "AppShell appName must not be empty"),
+      Security.check("brandHref", |s: AppShell| s.brandHref, Security.isSafeUrl, "SMF_SHELL_BRAND_HREF", "AppShell brandHref must be a safe URL"),
+      Security.check("nav", |s: AppShell| s.nav, allNavItemsValid, "SMF_SHELL_NAV", "AppShell nav contains an empty label or unsafe URL")
+    ])
+}
+
+/// Validates an `AppShell` configuration with `PuduLangValidator`.
+@since("0.1.0")
+export fn validateShell(cfg: &AppShell) -> Validation.ValidationResult {
+  let validator = shellValidator()
+
+  Validator.validate(&validator, *cfg)
 }
 
 /// Renders a page or hero banner with label, h1 title, lead paragraph, and optional extra controls.

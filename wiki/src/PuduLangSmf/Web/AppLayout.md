@@ -21,6 +21,7 @@ reusable application layout shell following the Layout.pudu composition pattern
 export type NavItem
 export type AppShell
 export fn shell(appName: Str, brandHref: Str, nav: Array[NavItem], footerText: Str) -> AppShell
+export fn validateShell(cfg: &AppShell) -> Validation.ValidationResult
 export fn banner(variant: Str, label: Str, title: Str, lead: Str, extra: Array[H.Node]) -> H.Node
 export fn page(
 export fn workspace(

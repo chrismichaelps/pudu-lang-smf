@@ -22,6 +22,7 @@ export type TriggerKind
 export type DeferSpec
 export const TRIGGER_ATTRS: Map[TriggerKind, Str]
 export fn triggerAttr(trigger: TriggerKind) -> Str
+export fn validateSpec(spec: &DeferSpec) -> Validation.ValidationResult
 export fn render(spec: &DeferSpec) -> H.Node
 ```
 

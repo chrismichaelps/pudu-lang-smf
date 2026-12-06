@@ -1,33 +1,102 @@
-# Pudu State Management Foundation (`pudu-lang-smf`)
+<p align="center">
+  <img src="website/template/public/logo.png" alt="Pudu SMF" width="120">
+</p>
 
-A next-generation, high-performance reactive state management and dependency injection foundation written 100% in Pudu (`>=0.1.4 <0.2.0`), designed to scale cleanly from a single component to enterprise multi-domain applications.
+<p align="center">
+  <a href="https://www.pudu-lang.org/">Pudu</a> |
+  <a href="website/docs/index.md">Documentation</a> |
+  <a href="wiki/00-INDEX.md">Design vault</a> |
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
 
-## Architecture
+# Pudu Lang - State Management Foundation
 
-Built on strict acyclic dependency layers (`Constants` → `Core` → `Signals` → `Di` → `Resource` → `Store` / `Forms` → `Web` → `Root`) and powered natively by the Pudu package ecosystem:
+A typed reactive architecture for Pudu. Isolated hierarchical dependency injection, composable service layers, signals, declarative components, routing, stores, schema-driven forms, and compile-time state attributes.
 
-- **Hierarchical Dependency Injection (`PuduLangSmf.Di`):** Typed, tree-shakable `InjectionToken`, `EnvironmentInjector`, child & host injectors, factory-dispatched `ProviderKind` (`UseValue`, `UseFactory`, `UseExisting`, `Multi` multi-providers), full resolution modifiers (`optional`, `selfOnly`, `skipSelf`, `hostOnly`), and cascading `DestroyRef` lifecycle cleanup.
-- **Generic Reactive Signals (`PuduLangSmf.Signals`):** `Std.Sync.AtomicInt` epoch clock, generic `WritableSignal[T]` & read-only `Signal[T]`, lazy memoized `Computed[T]` with automatic dependency tracking and diamond short-circuiting, writable `LinkedSignal[S, T]` that resets on source changes, `EffectRef` with cleanup hooks, `untracked`, component bindings (`InputSignal`, `OutputEmitter`, two-way `ModelSignal`), and keyed list reconciliation (`Track.diff`).
-- **Declarative Async Resources (`PuduLangSmf.Resource`):** Six-state `ResourceRef[T]` (`Idle | Loading | Reloading | Resolved | Failed | Local`) with stale-generation guards, optimistic local overrides, `PuduLangResilience` pipelines, and `HttpResource` backed by `PuduLangHttpClient`.
-- **Composable Signal Store (`PuduLangSmf.Store`):** `SignalStore[S]` with memoized `Computed` selectors, `PuduLangMediator` outcome dispatch, `PuduLangLog` structured telemetry, normalized `EntityCollection[T]`, and `@unstable("time-travel")` `undo` / `redo`.
-- **Service Layers & Compile-Time Attributes (`PuduLangSmf.Di.Layer`, `PuduLangSmf.Core.Attributes`):** Composable DAG service layers (`succeed`, `fromFactory`, `scoped`, `merge`, `provide`, `provideMerge`, `validate`, `build`) and compiler-checked state attributes (`@injectable`, `@state_key`, `@persist`, `@redact`, `@transient`, `@input_field`, `@model_field`) with `derives StateSnapshot`.
-- **Schema-Driven Signal Forms (`PuduLangSmf.Forms`):** `@unstable("signal-forms")` `SignalForm[T]` and `FieldState` backed by `PuduLangValidator`.
-- **SSR Hydration, Deferred Views & DevTools (`PuduLangSmf.Web`):** XSS-safe JSON `Hydration`, `Defer` incremental hydration triggers, zero-dependency browser runtime via `Std.Web.Script`, stylesheet via `Std.Web.Style`, and `InspectorLayout` following the `Layout` composition pattern.
+**Every runtime is isolated to its injector. No global mutable state, no reflection, and no raw CSS or JavaScript strings.**
 
-## Install
+```pudu
+import PuduLangSmf as Smf
+import PuduLangSmf.Di.Injector as Injector
+import PuduLangSmf.Di.Layer as Layer
+import PuduLangSmf.Di.Token as Token
+import PuduLangSmf.Signals.Computed as Computed
+import PuduLangSmf.Signals.Signal as Signal
 
-```bash
-pudu install @chrismichaelps/pudu-lang-smf@0.1.0
+fn main() -> Int {
+  let apiTok = Token.create("api.url", "API URL")
+  let appLayer = Layer.succeed(&apiTok, "https://api.example.com")
+
+  match Smf.buildLayer("app", &appLayer) {
+    case Err(_) => 1
+    case Ok(env) => {
+      let count = Smf.signal(&env, 2)
+      let doubled = Smf.computed(&env, fn() -> Int { Signal.get(&count) * 2 })
+      Signal.set(&count, 5)
+      let ok = Computed.get(&doubled) == 10
+      Injector.destroy(&env)
+      if ok { 0 } else { 1 }
+    }
+  }
+}
 ```
 
-## Verification
+## Installing
+
+Add `@chrismichaelps/pudu-lang-smf` to `pudu.toml` and install:
 
 ```bash
-pudu check $(find src test tools examples -name '*.pudu')
-pudu fmt --check src test tools examples
-pudu lint src test tools examples
+pudu pkg install
+```
+
+It needs [Pudu 0.1.4 or later](https://www.pudu-lang.org/download).
+
+## What you get
+
+| Area | Contents |
+| --- | --- |
+| Signals | `WritableSignal`, lazy `Computed`, `LinkedSignal`, `EffectRef` with cleanups, `untracked`, bindings, `Track.diff`, and `Pipe`. |
+| Dependency Injection | Hierarchical `EnvironmentInjector` and host injectors, `InjectionToken`, multi-providers, modifiers, and cascading `DestroyRef`. |
+| Service Layers | Composable DAG wiring (`succeed`, `fromFactory`, `scoped`, `merge`, `provide`, `provideMerge`) with topological validation. |
+| State Attributes | Compile-time `@injectable`, `@state_key`, `@persist`, `@redact`, `@transient`, and `derives StateSnapshot`. |
+| Web & Routing | Declarative `Component`, `Directive`, `Template`, `Defer`, `Router`, `AppLayout`, SSR `Hydration`, and `BridgeScript`. |
+| Data, Store & Forms | Six-state `ResourceRef`, `HttpResource`, `SignalStore` with `Entities` and time-travel, and `SignalForm`. |
+| Security & Testing | Fluent `PuduLangValidator` + `Std.Regex` security policies (`Core.Security`) and isolated `TestBed`. |
+
+## How it differs
+
+- **Isolated by construction.** Every `Injector` owns its own `Epoch.Runtime` and `DestroyRef`, preventing cross-request state bleeding during SSR and keeping tests deterministic.
+- **Explicit dependency graphs.** `Di.Layer` validates missing requirements and cycles before constructing any service, and `Layer.provide` hides internal dependencies while still running scoped release hooks.
+- **Compile-time attributes.** `@state_key`, `@redact`, `@persist`, and `@transient` are checked by the Pudu compiler and expanded via `derives StateSnapshot` with zero runtime reflection.
+- **Typed web generation.** Markup is built with `Std.Html.Build`, styles with `Std.Web.Style`, and client bridge scripts with `Std.Web.Script`.
+- **Fluent validation everywhere.** Security contexts, component specs, route tables, app shells, defer blocks, service layers, and forms all share `PuduLangValidator` schemas.
+- **Pure acyclic layers.** All 33 shipped modules are pure and verified against `tools/Layers/Catalog.pudu`.
+
+## Validating your app
+
+| Surface | Validator |
+| --- | --- |
+| URLs, routes, selectors, styles, IDs | `Smf.inspectSecurity(Security.UrlContext, raw)` |
+| Service layer graphs | `Smf.validateLayer(&appLayer)` |
+| Component specs | `Smf.validateComponent(&spec)` |
+| Route tables | `Smf.validateRoutes(&routes)` |
+| Application shells | `Smf.validateShell(&shell)` |
+| Deferred blocks | `Smf.validateDefer(&deferSpec)` |
+
+See the [guides](website/docs/index.md) and full [reference](website/docs/reference/index.md) under [`website/docs`](website/docs).
+
+## Developing
+
+```bash
 pudu test test
 pudu run tools/Layers.pudu
 pudu test tools/LayersTest.pudu
-pudu run examples/ReactiveApp.pudu
+pudu run examples/ReactiveApp.pudu > /dev/null
+./website/build.sh ../pudu-lang-docgen
 ```
+
+Everything is designed in the vault at [`wiki/`](wiki/00-INDEX.md) before it is written.
+
+## License
+
+[Apache-2.0](LICENSE).

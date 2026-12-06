@@ -4,6 +4,9 @@ module PuduLangSmf.Web.Defer
 
 import Std.Html.Build as H
 import Std.Option as Option
+import PuduLangSmf.Core.Security as Security
+import PuduLangValidator.Result as Validation
+import PuduLangValidator.Validator as Validator
 
 /** @Smf.Web.Defer.TriggerKind — declarative trigger controlling when a deferred block loads or hydrates */
 @since("0.1.0")
@@ -35,6 +38,24 @@ export const TRIGGER_ATTRS: Map[TriggerKind, Str] = mapOf([
 /// Returns the factory-dispatched attribute value for `trigger`.
 @since("0.1.0")
 export fn triggerAttr(trigger: TriggerKind) -> Str { Option.unwrapOr(TRIGGER_ATTRS.get(trigger), "idle") }
+
+/// Checks that `id` is a safe DOM identifier via `Security.DomIdContext`.
+fn isSafeDeferId(id: Str) -> Bool { Security.validate(Security.DomIdContext, id) }
+
+/// Builds the declarative `PuduLangValidator` schema for `DeferSpec`.
+fn deferValidator() -> Validator.Validator[DeferSpec] {
+  Security.schema([
+      Security.check("id", |s: DeferSpec| s.id, isSafeDeferId, "SMF_DEFER_ID", "DeferSpec id must be a safe, non-clobbering DOM identifier")
+    ])
+}
+
+/// Validates a `DeferSpec` with `PuduLangValidator`.
+@since("0.1.0")
+export fn validateSpec(spec: &DeferSpec) -> Validation.ValidationResult {
+  let validator = deferValidator()
+
+  Validator.validate(&validator, *spec)
+}
 
 /// Renders a deferred view block with incremental hydration metadata attributes.
 @since("0.1.0")

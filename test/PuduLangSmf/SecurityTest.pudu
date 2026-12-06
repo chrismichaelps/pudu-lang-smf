@@ -17,6 +17,7 @@ import PuduLangSmf as Smf
 import PuduLangSmf.Web.AppLayout as AppLayout
 import PuduLangSmf.Web.BridgeScript as Bridge
 import PuduLangSmf.Web.Component as Component
+import PuduLangSmf.Web.Defer as Defer
 import PuduLangSmf.Web.Directive as Directive
 import PuduLangSmf.Web.Hydration as Hydration
 import PuduLangSmf.Web.Router as Router
@@ -126,13 +127,28 @@ fn checkComponentDirectiveTemplateAndLayout() -> Bool {
   let bTok = Token.create("svc.b", "B")
   let badLayer = Layer.fromFactory(&aTok, [bTok], fn(_inj: &Injector.Injector) -> Str { "a" })
   let goodLayer = Layer.succeed(&aTok, "ok")
+  let goodShell = AppLayout.shell("Pudu App", "/", [AppLayout.NavItem{href: "/ok", label: "Ok"}], "Footer")
+  let badDefer = Defer.DeferSpec {
+    id: "__smf",
+    trigger: Defer.OnViewport,
+    hydrateOn: Defer.OnInteraction,
+    ready: false,
+    placeholder: H.nothing(),
+    loading: H.nothing(),
+    content: H.nothing()
+  }
+  let goodDefer = Defer.DeferSpec{..badDefer, id: "chart-panel"}
 
   !badSpecRes.isValid
     && goodSpecRes.isValid
-    && !Router.validateRoutes(&badRoutes).isValid
-    && Router.validateRoutes(&goodRoutes).isValid
-    && !Layer.inspect(&badLayer).isValid
-    && Layer.inspect(&goodLayer).isValid
+    && !Smf.validateRoutes(&badRoutes).isValid
+    && Smf.validateRoutes(&goodRoutes).isValid
+    && !Smf.validateLayer(&badLayer).isValid
+    && Smf.validateLayer(&goodLayer).isValid
+    && !Smf.validateShell(&shell).isValid
+    && Smf.validateShell(&goodShell).isValid
+    && !Smf.validateDefer(&badDefer).isValid
+    && Smf.validateDefer(&goodDefer).isValid
     && compHtml.contains("<div")
     && compHtml.contains("data-smf-component=\"div\"")
     && compHtml.contains("role=\"region\"")

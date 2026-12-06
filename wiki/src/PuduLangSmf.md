@@ -46,6 +46,12 @@ export fn appPage(
 export fn appWorkspace(
 export fn inspectorPage(title: Str, lead: Str, inj: &Injector.Injector, entries: &Array[Hydration.SignalEntry]) -> Str
 export fn testBed(name: Str, providers: Array[Injector.Provider]) -> TestBed.TestBed
+export fn inspectSecurity(ctx: Security.SecurityContext, raw: Str) -> Validation.ValidationResult
+export fn validateLayer(layer: &Layer.ServiceLayer) -> Validation.ValidationResult
+export fn validateComponent(spec: &Component.Spec) -> Validation.ValidationResult
+export fn validateRoutes(routes: &Array[Router.Route]) -> Validation.ValidationResult
+export fn validateShell(cfg: &AppLayout.AppShell) -> Validation.ValidationResult
+export fn validateDefer(spec: &Defer.DeferSpec) -> Validation.ValidationResult
 ```
 
 ## Algorithm

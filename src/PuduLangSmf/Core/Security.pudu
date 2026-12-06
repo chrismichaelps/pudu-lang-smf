@@ -30,36 +30,49 @@ fn compilePattern(pattern: Str) -> Regex.Regex {
   }
 }
 
+/// Composes an array of `PuduLangValidator` rules into a single flat `Validator[T]`.
+@since("0.1.0")
+export fn schema[T](rules: Array[Rule.Rule[T]]) -> Validator.Validator[T] {
+  var built = Validator.create()
+
+  for r in rules {
+    built = Validator.add(built, r)
+  }
+
+  built
+}
+
+/// Builds a single coded `Rule[T]` from a selector, predicate, error code, and message without nested calls.
+@since("0.1.0")
+export fn check[T, V](
+  name: Str,
+  select: fn(T) -> V,
+  predicate: fn(V) -> Bool,
+  code: Str,
+  message: Str
+) -> Rule.Rule[T] {
+  let b0 = Rule.ruleFor(name, select)
+  let b1 = Rule.must(b0, predicate)
+  let b2 = Rule.withCode(b1, code)
+  let b3 = Rule.withMessage(b2, message)
+
+  Rule.build(b3)
+}
+
 /// Builds a fluent `PuduLangValidator.Validator[Subject]` enforcing length, allowlist, and denylist rules.
 fn policyValidator(code: Str, maxLen: Int, allowPattern: Str, denyPattern: Str) -> Validator.Validator[Subject] {
   let allow = compilePattern(allowPattern)
   let deny = compilePattern(denyPattern)
-  let rawRule = Rule.build(
-    Rule.withMessage(
-      Rule.withCode(
-        Rule.must(
-          TextRules.maximumLength(Rule.ruleFor("raw", |s: Subject| s.raw), maxLen),
-          fn(v: Str) -> Bool { !Regex.isMatch(&deny, v) }
-        ),
-        code + "_DENIED"
-      ),
-      "Value contains a disallowed security pattern"
-    )
-  )
-  let trimmedRule = Rule.build(
-    Rule.withMessage(
-      Rule.withCode(
-        Rule.must(
-          TextRules.notEmpty(Rule.ruleFor("value", |s: Subject| s.trimmed)),
-          fn(v: Str) -> Bool { Regex.isMatch(&allow, v) && !Regex.isMatch(&deny, v) }
-        ),
-        code + "_INVALID"
-      ),
-      "Value does not match the allowed security grammar"
-    )
-  )
+  let r0 = TextRules.maximumLength(Rule.ruleFor("raw", |s: Subject| s.raw), maxLen)
+  let r1 = Rule.must(r0, fn(v: Str) -> Bool { !Regex.isMatch(&deny, v) })
+  let r2 = Rule.withCode(r1, code + "_DENIED")
+  let rawRule = Rule.build(Rule.withMessage(r2, "Value contains a disallowed security pattern"))
+  let t0 = TextRules.notEmpty(Rule.ruleFor("value", |s: Subject| s.trimmed))
+  let t1 = Rule.must(t0, fn(v: Str) -> Bool { Regex.isMatch(&allow, v) && !Regex.isMatch(&deny, v) })
+  let t2 = Rule.withCode(t1, code + "_INVALID")
+  let trimmedRule = Rule.build(Rule.withMessage(t2, "Value does not match the allowed security grammar"))
 
-  Validator.stopOnFirst(Validator.add(Validator.add(Validator.create(), rawRule), trimmedRule))
+  Validator.stopOnFirst(schema([rawRule, trimmedRule]))
 }
 
 /// Maximum URL length accepted by URL, route, and HTTP validators.

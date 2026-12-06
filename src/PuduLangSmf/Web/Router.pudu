@@ -10,7 +10,6 @@ import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Signals.Computed as Computed
 import PuduLangSmf.Signals.Signal as Signal
 import PuduLangValidator.Result as Validation
-import PuduLangValidator.Rule as Rule
 import PuduLangValidator.Validator as Validator
 
 /** @Smf.Web.Router.RouteContext — matched route parameters, query map, resolved data, and route-scoped Injector */
@@ -283,31 +282,11 @@ fn noDuplicatePaths(routes: Array[Route]) -> Bool {
 
 /// Builds the declarative `PuduLangValidator` schema for route tables.
 fn routesValidator() -> Validator.Validator[Array[Route]] {
-  Validator.add(
-    Validator.add(
-      Validator.add(
-        Validator.create(),
-        Rule.build(
-          Rule.withMessage(
-            Rule.withCode(Rule.must(Rule.ruleFor("paths", |rs: Array[Route]| rs), allRoutePathsSafe), "SMF_ROUTE_PATH"),
-            "Route table contains an unsafe or malformed path"
-          )
-        )
-      ),
-      Rule.build(
-        Rule.withMessage(
-          Rule.withCode(Rule.must(Rule.ruleFor("redirects", |rs: Array[Route]| rs), allRedirectsSafe), "SMF_ROUTE_REDIRECT"),
-          "Route table contains an unsafe or self-referencing redirect"
-        )
-      )
-    ),
-    Rule.build(
-      Rule.withMessage(
-        Rule.withCode(Rule.must(Rule.ruleFor("duplicates", |rs: Array[Route]| rs), noDuplicatePaths), "SMF_ROUTE_DUPLICATE"),
-        "Route table contains duplicate path patterns"
-      )
-    )
-  )
+  Security.schema([
+      Security.check("paths", |rs: Array[Route]| rs, allRoutePathsSafe, "SMF_ROUTE_PATH", "Route table contains an unsafe or malformed path"),
+      Security.check("redirects", |rs: Array[Route]| rs, allRedirectsSafe, "SMF_ROUTE_REDIRECT", "Route table contains an unsafe or self-referencing redirect"),
+      Security.check("duplicates", |rs: Array[Route]| rs, noDuplicatePaths, "SMF_ROUTE_DUPLICATE", "Route table contains duplicate path patterns")
+    ])
 }
 
 /// Validates a route table using `PuduLangValidator` before mounting a `Router`.
