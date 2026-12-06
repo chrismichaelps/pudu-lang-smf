@@ -1,0 +1,106 @@
+/** @Smf.Signals.Binding — reactive component inputs, outputs, and two-way model bindings */
+@since("0.1.0")
+module PuduLangSmf.Signals.Binding
+
+import Std.Result as Result
+import Std.Sync as Sync
+import PuduLangSmf.Core.DestroyRef as DestroyRef
+import PuduLangSmf.Core.Epoch as Epoch
+import PuduLangSmf.Signals.Signal as Signal
+
+/** @Smf.Signals.Binding.InputSignal — read-only reactive input passed from parent to component */
+@since("0.1.0")
+export type InputSignal[T] = { name: Str, required: Bool, inner: Signal.WritableSignal[Option[T]] }
+
+/** @Smf.Signals.Binding.OutputEmitter — typed event emitter from component to parent listeners */
+@since("0.1.0")
+export type OutputEmitter[T] = { name: Str, listeners: Sync.Cell[Array[fn(T) -> ()]] }
+
+/** @Smf.Signals.Binding.ModelSignal — two-way reactive binding combining writable signal and change emitter */
+@since("0.1.0")
+export type ModelSignal[T] = { name: Str, inner: Signal.WritableSignal[T], changed: OutputEmitter[T] }
+
+/// Declares an optional reactive component input with a default value.
+@since("0.1.0")
+export fn input[T](rt: &Epoch.Runtime, name: Str, defaultValue: T) -> InputSignal[T] {
+  InputSignal{name: name, required: false, inner: Signal.create(rt, Some(defaultValue))}
+}
+
+/// Declares a required reactive component input that must be bound before reading.
+@since("0.1.0")
+export fn inputRequired[T](rt: &Epoch.Runtime, name: Str) -> InputSignal[T] {
+  InputSignal{name: name, required: true, inner: Signal.create(rt, None)}
+}
+
+/// Binds a new parent value into an `InputSignal[T]`.
+@since("0.1.0")
+export fn bindInput[T](inp: &InputSignal[T], value: T) -> () { Signal.set(&inp.inner, Some(value)) }
+
+/// Reads the current value of an `InputSignal[T]` with dependency tracking.
+@since("0.1.0")
+export fn readInput[T](inp: &InputSignal[T]) -> Result[T, Str] {
+  match Signal.get(&inp.inner) {
+    case Some(v) => Ok(v)
+    case None => Err("Required input '" + inp.name + "' was read before being bound")
+  }
+}
+
+/// Declares a typed reactive component output emitter.
+@since("0.1.0")
+export fn output[T](name: Str) -> OutputEmitter[T] { OutputEmitter{name: name, listeners: Sync.cell([])} }
+
+/// Subscribes a listener to `emitter`.
+@since("0.1.0")
+export fn subscribe[T](emitter: &OutputEmitter[T], listener: fn(T) -> ()) -> () {
+  let cur = Result.unwrapOr(Sync.get(&emitter.listeners), [])
+  let _ = Sync.set(&emitter.listeners, cur.push(listener))
+}
+
+/// Subscribes a listener and clears all listeners when `ref` is destroyed.
+@since("0.1.0")
+export fn subscribeIn[T](emitter: &OutputEmitter[T], ref: &DestroyRef.DestroyRef, listener: fn(T) -> ()) -> () {
+  subscribe(emitter, listener)
+  let cell = emitter.listeners
+
+  DestroyRef.onDestroy(ref, fn() -> () { let _ = Sync.set(&cell, []) })
+}
+
+/// Emits `payload` to all registered listeners.
+@since("0.1.0")
+export fn emit[T](emitter: &OutputEmitter[T], payload: T) -> () {
+  let list = Result.unwrapOr(Sync.get(&emitter.listeners), [])
+
+  for listener in list { listener(payload) }
+}
+
+/// Declares a two-way `ModelSignal[T]` binding initialized to `initial`.
+@since("0.1.0")
+export fn model[T](rt: &Epoch.Runtime, name: Str, initial: T) -> ModelSignal[T] {
+  ModelSignal{name: name, inner: Signal.create(rt, initial), changed: output(name + "Change")}
+}
+
+/// Reads the current value of `mod` with dependency tracking.
+@since("0.1.0")
+export fn getModel[T](mod: &ModelSignal[T]) -> T { Signal.get(&mod.inner) }
+
+/// Sets a new value on `mod` and notifies parent change subscribers when the value changed.
+@since("0.1.0")
+export fn setModel[T](mod: &ModelSignal[T], next: T) -> () {
+  let beforeVer = Signal.version(&mod.inner)
+
+  Signal.set(&mod.inner, next)
+
+  if Signal.version(&mod.inner) != beforeVer { emit(&mod.changed, next) }
+}
+
+/// Updates `mod` via `transform` and notifies parent change subscribers when changed.
+@since("0.1.0")
+export fn updateModel[T](mod: &ModelSignal[T], transform: fn(T) -> T) -> () {
+  let current = Signal.peek(&mod.inner)
+
+  setModel(mod, transform(current))
+}
+
+/// Exposes a read-only `Signal[T]` view of `mod`.
+@since("0.1.0")
+export fn modelReadonly[T](mod: &ModelSignal[T]) -> Signal.Signal[T] { Signal.asReadonly(&mod.inner) }

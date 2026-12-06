@@ -1,0 +1,24 @@
+---
+type: grammar
+tags: [grammar]
+---
+
+# Pudu 0.1.4 Grammar & Architectural Laws
+
+## Pinned Toolchain
+
+- **Language:** Pudu `>=0.1.4 <0.2.0`
+- **Core Stdlib:** `Std.Html`, `Std.Html.Build`, `Std.Json`, `Std.List`, `Std.Map`, `Std.Option`, `Std.Result`, `Std.Set`, `Std.Text`, `Std.Web.Script`, `Std.Web.Style`
+
+## Mandatory Conventions
+
+1. **Anchors & Doc Comments:** Every file and exported type opens with `/** @Smf.<Layer>.<Entity> — intent */`. Every function and constant carries a `///` doc comment.
+2. **Lifecycle Attributes:** Every public module and exported declaration carries `@since("0.1.0")` (plus `@unstable("...")` or `@deprecated("...", "...")` where applicable).
+3. **Factory Table Dispatch:** Every closed `Kind` sum type dispatches through a `const` `Map[Kind, ...]` table — never an `if/else` ladder.
+4. **Pure Shipped Layers:** No module under `src/` may import effectful standard modules (`Std.Fs`, `Std.Io`, `Std.Net`, `Std.Http`, `Std.Process`, `Std.Env`, `Std.Db`, `Std.Random`).
+5. **Typed Web Generation:** Render HTML via `Std.Html.Build` (`Layout` pattern), CSS via `Std.Web.Style`, and browser JS via `Std.Web.Script`. Zero raw CSS or JS strings.
+6. **File Size Limit:** Every file under `src/` stays at or below 500 lines.
+
+## Referenced by
+
+[[00-INDEX]] · [[src/PuduLangSmf]] · [[src/PuduLangSmf/Constants/Limits]] · [[src/PuduLangSmf/Core/DestroyRef]] · [[src/PuduLangSmf/Core/Epoch]] · [[src/PuduLangSmf/Core/Kind]] · [[src/PuduLangSmf/Di/Injector]] · [[src/PuduLangSmf/Di/Token]] · [[src/PuduLangSmf/Forms/SignalForm]] · [[src/PuduLangSmf/Resource/HttpResource]] · [[src/PuduLangSmf/Resource/Resource]] · [[src/PuduLangSmf/Signals/Binding]] · [[src/PuduLangSmf/Signals/Computed]] · [[src/PuduLangSmf/Signals/Effect]] · [[src/PuduLangSmf/Signals/Linked]] · [[src/PuduLangSmf/Signals/Signal]] · [[src/PuduLangSmf/Signals/Track]] · [[src/PuduLangSmf/Store/Entities]] · [[src/PuduLangSmf/Store/SignalStore]] · [[src/PuduLangSmf/Web/AppLayout]] · [[src/PuduLangSmf/Web/BridgeScript]] · [[src/PuduLangSmf/Web/Component]] · [[src/PuduLangSmf/Web/Defer]] · [[src/PuduLangSmf/Web/Hydration]] · [[src/PuduLangSmf/Web/InspectorLayout]] · [[src/PuduLangSmf/Web/InspectorStyles]]

@@ -1,0 +1,113 @@
+/** @Smf.Core.Epoch — isolated lock-free reactive runtime holding epoch, node IDs, and dependency capture stack */
+@since("0.1.0")
+module PuduLangSmf.Core.Epoch
+
+import Std.Result as Result
+import Std.Sync as Sync
+
+/** @Smf.Core.Epoch.ProducerRef — lightweight version probe captured by active consumers */
+@since("0.1.0")
+export type ProducerRef = { id: Int, readVersion: fn() -> Int }
+
+/** @Smf.Core.Epoch.Runtime — isolated per-environment reactive clock and consumer capture stack */
+@since("0.1.0")
+export type Runtime = {
+  epoch: Sync.AtomicInt,
+  nextId: Sync.AtomicInt,
+  captureStack: Sync.Cell[Array[Option[Array[ProducerRef]]]]
+}
+
+/// Creates a fresh isolated reactive `Runtime` (one per `EnvironmentInjector`, SSR request, or test).
+@since("0.1.0")
+export fn create() -> Runtime {
+  Runtime {
+    epoch: Sync.atomicInt(1),
+    nextId: Sync.atomicInt(1),
+    captureStack: Sync.cell([])
+  }
+}
+
+/// Returns the current reactive epoch of `rt`.
+@since("0.1.0")
+export fn current(rt: &Runtime) -> Int { Result.unwrapOr(Sync.atomicIntLoad(&rt.epoch), 1) }
+
+/// Atomically advances and returns the next reactive epoch of `rt`.
+@since("0.1.0")
+export fn bump(rt: &Runtime) -> Int {
+  let prev = Result.unwrapOr(Sync.atomicIntLoad(&rt.epoch), 1)
+  let next = prev + 1
+  let _ = Sync.atomicIntStore(&rt.epoch, next)
+
+  next
+}
+
+/// Allocates a unique monotonic node identifier in `rt`.
+@since("0.1.0")
+export fn allocId(rt: &Runtime) -> Int {
+  let prev = Result.unwrapOr(Sync.atomicIntLoad(&rt.nextId), 1)
+  let _ = Sync.atomicIntStore(&rt.nextId, prev + 1)
+
+  prev
+}
+
+/// Records that the active consumer in `rt` read `producer`; no-op outside a capture frame or inside `untracked`.
+@since("0.1.0")
+export fn recordRead(rt: &Runtime, producer: ProducerRef) -> () {
+  let stack = Result.unwrapOr(Sync.get(&rt.captureStack), [])
+
+  if stack.isEmpty() { return () }
+
+  let lastIdx = stack.length() - 1
+
+  match stack[lastIdx] {
+    case None => ()
+    case Some(bucket) => {
+      var seen = false
+
+      for item in bucket {
+        if item.id == producer.id { seen = true }
+      }
+
+      if !seen {
+        var nextStack = stack.pop()
+
+        nextStack = nextStack.push(Some(bucket.push(producer)))
+        let _ = Sync.set(&rt.captureStack, nextStack)
+      }
+    }
+  }
+}
+
+/// Executes `action` while capturing every producer read in `rt`, returning `(result, producers)`.
+@since("0.1.0")
+export fn capture[T](rt: &Runtime, action: fn() -> T) -> (T, Array[ProducerRef]) {
+  let before = Result.unwrapOr(Sync.get(&rt.captureStack), [])
+  let _ = Sync.set(&rt.captureStack, before.push(Some([])))
+  let outcome = action()
+  let after = Result.unwrapOr(Sync.get(&rt.captureStack), [])
+  let captured = if after.isEmpty() {
+    []
+  } else {
+    match after[after.length() - 1] {
+      case Some(list) => list
+      case None => []
+    }
+  }
+  let popped = if after.isEmpty() { [] } else { after.pop() }
+  let _ = Sync.set(&rt.captureStack, popped)
+
+  (outcome, captured)
+}
+
+/// Executes `action` without recording any signal reads as dependencies of an enclosing consumer.
+@since("0.1.0")
+export fn untracked[T](rt: &Runtime, action: fn() -> T) -> T {
+  let before = Result.unwrapOr(Sync.get(&rt.captureStack), [])
+  let _ = Sync.set(&rt.captureStack, before.push(None))
+  let outcome = action()
+  let after = Result.unwrapOr(Sync.get(&rt.captureStack), [])
+  let popped = if after.isEmpty() { [] } else { after.pop() }
+  let _ = Sync.set(&rt.captureStack, popped)
+
+  outcome
+}

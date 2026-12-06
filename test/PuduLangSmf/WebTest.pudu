@@ -1,0 +1,99 @@
+/** @Test.Web.Suite — verifies SSR hydration, BridgeScript, InspectorStyles, Defer, Component, and AppLayout */
+module PuduLangSmf.WebTest
+
+import Std.Html.Build as H
+import Std.Html as Html
+import Std.Io as Io
+import Std.Result as Result
+import Std.Sync as Sync
+import Std.Test as Test
+import Std.Web.Style as S
+import Std.Web.Style.Select as Sel
+import PuduLangSmf.Di.Injector as Injector
+import PuduLangSmf.Di.Token as Token
+import PuduLangSmf.Signals.Signal as Signal
+import PuduLangSmf as Smf
+import PuduLangSmf.Web.AppLayout as AppLayout
+import PuduLangSmf.Web.BridgeScript as Bridge
+import PuduLangSmf.Web.Component as Component
+import PuduLangSmf.Web.Defer as Defer
+import PuduLangSmf.Web.Hydration as Hydration
+import PuduLangSmf.Web.InspectorStyles as Styles
+
+/// Verifies declarative Component mounting with scoped DI, content projection, host attrs, styles, and lifecycle hooks.
+fn checkComponentAndLayout() -> Bool {
+  let labelTok = Token.create("card.label", "Card Label")
+  let env = Smf.createEnvironment("app", [Injector.useValue(&labelTok, "Root")])
+  let events = Sync.counter(0)
+  let spec = Component.Spec {
+    ..Component.define("smf-card", fn(ctx: &Component.Context) -> H.Node {
+        let lbl = match Injector.inject(&ctx.injector, &labelTok) {
+          case Ok(v) => v
+          case Err(_) => ""
+        }
+
+        H.section().holding([
+            H.h2().says(lbl),
+            Component.project(ctx, "default", H.p().says("Fallback"))
+          ])
+      }),
+    providers: [Injector.useValue(&labelTok, "Scoped Card")],
+    hostAttrs: [("role", "region")],
+    styles: Some(S.sheet([S.rule(Sel.el("smf-card"), [S.displayMode(S.Block)])])),
+    onInit: fn(_ctx: &Component.Context) -> () { let _ = Sync.increment(&events, 1) },
+    afterRender: fn(_ctx: &Component.Context) -> () { let _ = Sync.increment(&events, 10) },
+    onDestroy: fn() -> () { let _ = Sync.increment(&events, 100) }
+  }
+  let mounted = Smf.mountComponent(&env, &spec, mapOf([("default", H.p().says("Projected body"))]))
+  let compHtml = Component.html(&mounted)
+  let shell = AppLayout.shell("SMF App", "/", [AppLayout.NavItem{href: "/", label: "Home"}, AppLayout.NavItem{href: "/state", label: "State"}], "Built with Pudu")
+  let pageHtml = Smf.appPage(&shell, "Home", "SMF app page", "/", &env, &[], mounted.node)
+  let wsHtml = Smf.appWorkspace(&shell, "Workspace", "Tool", "/state", &env, &[], H.p().says("Tool"))
+  Component.destroy(&mounted)
+
+  compHtml.contains("data-smf-component=\"smf-card\"")
+    && compHtml.contains("role=\"region\"")
+    && compHtml.contains("Scoped Card")
+    && compHtml.contains("Projected body")
+    && compHtml.contains("smf-card\{display:block\}")
+    && pageHtml.contains("aria-current=\"page\"")
+    && pageHtml.contains("Built with Pudu")
+    && wsHtml.contains("workspace-page")
+    && !wsHtml.contains("Built with Pudu")
+    && Result.unwrapOr(Sync.count(&events), 0) == 111
+}
+
+/// Runs the web hydration, defer, component, and app layout test suite.
+fn main() -> Int {
+  let env = Smf.createEnvironment("web-test", [])
+  let q = Smf.signal(&env, "hello</script>")
+  let entries = [Hydration.entry("query", "signal", Signal.asReadonly(&q))]
+  let json = Hydration.encodeSnapshot(&env.rt, &entries)
+  let scriptHtml = Html.render(&H.div().holding([Hydration.stateScript(&env.rt, &entries)]).html())
+  let pageHtml = Smf.inspectorPage("SMF Inspector", "Live reactive signals", &env, &entries)
+  let deferred = Html.render(&Defer.render(&Defer.DeferSpec {
+        id: "chart",
+        trigger: Defer.OnViewport,
+        hydrateOn: Defer.OnInteraction,
+        ready: false,
+        placeholder: H.p().says("Loading chart..."),
+        loading: H.p().says("Fetching..."),
+        content: H.p().says("Chart ready")
+      }).html())
+  let checks = Test.suite("Web", &[
+      Test.that("Hydration encodes reactive signals and epoch to JSON", json.contains("\"epoch\":") && json.contains("\"name\":\"query\"")),
+      Test.that("stateScript neutralizes </script> breakout", !scriptHtml.contains("</script>\"") && scriptHtml.contains("\\u003c/script>")),
+      Test.that("BridgeScript renders valid IIFE runtime via Std.Web.Script", Bridge.RUNTIME_SCRIPT.startsWith("(()=>\{") && Bridge.RUNTIME_SCRIPT.contains("__smf")),
+      Test.that("InspectorStyles renders typed CSS via Std.Web.Style", Styles.STYLES.contains("@layer smf.base, smf.layout, smf.components;") && Styles.STYLES.contains("[data-smf-inspector]")),
+      Test.that("InspectorLayout renders Layout document with masthead, metrics, signal table, and footer", pageHtml.contains("Skip to content") && pageHtml.contains("data-smf-inspector") && pageHtml.contains("data-smf-signal-row") && pageHtml.contains("data-smf-state")),
+      Test.that("Defer emits incremental hydration trigger attributes", deferred.contains("data-smf-defer=\"chart\"") && deferred.contains("data-smf-trigger=\"viewport\"") && deferred.contains("data-smf-hydrate=\"interaction\"")),
+      Test.that("Component and AppLayout support scoped DI, projection, styles, lifecycles, and page/workspace modes", checkComponentAndLayout())
+    ])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}

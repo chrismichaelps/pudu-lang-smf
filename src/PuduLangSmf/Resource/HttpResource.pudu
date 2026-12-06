@@ -1,0 +1,49 @@
+/** @Smf.Resource.HttpResource — declarative HTTP resource powered by PuduLangHttpClient */
+@since("0.1.0")
+@unstable("http-resource")
+module PuduLangSmf.Resource.HttpResource
+
+import PuduLangHttpClient.Client as HttpClientImpl
+import PuduLangHttpClient as HttpClient
+import PuduLangSmf.Core.Epoch as Epoch
+import PuduLangSmf.Resource.Resource as Resource
+import PuduLangSmf.Signals.Signal as Signal
+
+/** @Smf.Resource.HttpResource.HttpResource — reactive HTTP GET resource bound to a reactive URL signal */
+@since("0.1.0")
+@unstable("http-resource")
+export type HttpResource = {
+  client: HttpClientImpl.Client,
+  url: Signal.Signal[Str],
+  resource: Resource.ResourceRef[Str]
+}
+
+/// Creates a declarative `HttpResource` bound to a named `PuduLangHttpClient.Client` and reactive URL `Signal[Str]`.
+@since("0.1.0")
+@unstable("http-resource")
+export fn create(rt: &Epoch.Runtime, name: Str, client: HttpClientImpl.Client, url: Signal.Signal[Str]) -> HttpResource {
+  HttpResource{client: client, url: url, resource: Resource.create(rt, name)}
+}
+
+/// Fetches the current reactive URL via `PuduLangHttpClient` and commits the outcome into the resource signals.
+@since("0.1.0")
+@unstable("http-resource")
+export fn reload(httpRes: &HttpResource) -> () {
+  let target = Signal.read(&httpRes.url)
+
+  if target.isEmpty() { return () }
+
+  let client = httpRes.client
+
+  Resource.load(&httpRes.resource, fn() -> Result[Str, Str] {
+      match HttpClientImpl.getText(&client, target) {
+        case Ok(body) => Ok(body)
+        case Err(failure) => Err(HttpClient.describe(&failure))
+      }
+    })
+}
+
+/// Returns the underlying `ResourceRef[Str]` for reading `.value()`, `.status()`, `.isLoading()`, and `.error()`.
+@since("0.1.0")
+@unstable("http-resource")
+export fn asResource(httpRes: &HttpResource) -> Resource.ResourceRef[Str] { httpRes.resource }

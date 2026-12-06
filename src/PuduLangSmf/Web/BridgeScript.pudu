@@ -1,0 +1,87 @@
+/** @Smf.Web.BridgeScript — zero-dependency browser reactive signal runtime built via Std.Web.Script */
+@since("0.1.0")
+module PuduLangSmf.Web.BridgeScript
+
+import Std.Html.Build as H
+import Std.Web.Script as Js
+import Std.Web.Script.Runtime as Rt
+import PuduLangSmf.Constants.Limits as Limits
+
+/// Builds the browser-side reactive hydration and DOM synchronization program.
+fn bridgeProgram() -> Js.Program {
+  let stateSel = "script[" + Limits.ATTR_STATE_SCRIPT + "=\"true\"]"
+  let textSel = "[" + Limits.ATTR_BIND_TEXT + "]"
+  let valueSel = "[" + Limits.ATTR_BIND_VALUE + "]"
+  let filterSel = "[data-smf-filter]"
+  let rowSel = "[data-smf-signal-row]"
+  let doc = Js.ident("document")
+  let win = Js.ident("window")
+  let store = Js.ident("signals")
+  let syncFn = Rt.fnDecl("syncDom", ["name", "val"], [
+      Js.forEachAll(textSel, "el", [
+          Js.ifStmt(Js.binOp("===", Js.getAttr(Js.ident("el"), Limits.ATTR_BIND_TEXT), Js.ident("name")), [
+              Js.setText(Js.ident("el"), Js.ident("val"))
+            ])
+        ]),
+      Js.forEachAll(valueSel, "el", [
+          Js.ifStmt(Js.binOp("===", Js.getAttr(Js.ident("el"), Limits.ATTR_BIND_VALUE), Js.ident("name")), [
+              Js.setValue(Js.ident("el"), Js.ident("val"))
+            ])
+        ])
+    ])
+  let setFn = Rt.fnDecl("setSignal", ["name", "val"], [
+      Js.assign(Js.index(store, Js.ident("name")), Js.ident("val")),
+      Js.exprStmt(Js.call(Js.ident("syncDom"), [Js.ident("name"), Js.ident("val")])),
+      Js.dispatchCustomEvent(doc, "smf:signal", Js.objLit([("name", Js.ident("name")), ("value", Js.ident("val"))]), true, true)
+    ])
+  let getFn = Rt.fnDecl("getSignal", ["name"], [Js.returnStmt(Some(Js.index(store, Js.ident("name"))))])
+  let hydrate = [
+    Js.constDecl("tag", Js.query(doc, stateSel)),
+    Js.ifStmt(Js.ident("tag"), [
+        Rt.tryCatchFinally(
+          [
+            Js.constDecl("data", Rt.jsonParse(Js.prop(Js.ident("tag"), "textContent"))),
+            Js.constDecl("list", Js.binOp("||", Js.prop(Js.ident("data"), "signals"), Js.arrayExpr([]))),
+            Rt.forOf("item", Js.ident("list"), [
+                Js.assign(Js.index(store, Js.prop(Js.ident("item"), "name")), Js.prop(Js.ident("item"), "value")),
+                Js.exprStmt(Js.call(Js.ident("syncDom"), [Js.prop(Js.ident("item"), "name"), Js.prop(Js.ident("item"), "value")]))
+              ])
+          ],
+          "err",
+          [Rt.consoleWarn([Js.litStr("smf: hydration parse failed"), Js.ident("err")])],
+          []
+        )
+      ])
+  ]
+  let wireInputs = Js.forEachAll(valueSel, "inp", [
+      Js.on(Js.ident("inp"), "input", "ev", [
+          Js.constDecl("key", Js.getAttr(Js.ident("inp"), Limits.ATTR_BIND_VALUE)),
+          Js.ifStmt(Js.ident("key"), [Js.exprStmt(Js.call(Js.ident("setSignal"), [Js.ident("key"), Js.getValue(Js.ident("inp"))]))])
+        ])
+    ])
+  let wireFilter = Js.forEachAll(filterSel, "box", [
+      Js.on(Js.ident("box"), "input", "ev", [
+          Js.constDecl("q", Js.method(Js.method(Js.getValue(Js.ident("box")), "trim", []), "toLowerCase", [])),
+          Js.forEachAll(rowSel, "row", [
+              Js.constDecl("txt", Js.method(Js.binOp("||", Js.prop(Js.ident("row"), "textContent"), Js.litStr("")), "toLowerCase", [])),
+              Js.constDecl("hit", Js.binOp("||", Js.notExpr(Js.ident("q")), Js.method(Js.ident("txt"), "includes", [Js.ident("q")]))),
+              Js.ifElse(Js.ident("hit"), [Js.removeAttr(Js.ident("row"), "hidden")], [Js.setAttr(Js.ident("row"), "hidden", Js.litStr(""))])
+            ])
+        ])
+    ])
+  let exposeApi = Js.assign(Js.prop(win, "__smf"), Js.objLit([
+        ("signals", store),
+        ("get", Js.ident("getSignal")),
+        ("set", Js.ident("setSignal"))
+      ]))
+
+  Js.iife([Js.constDecl("signals", Js.objLit([])), syncFn, setFn, getFn].concat(hydrate).concat([wireInputs, wireFilter, exposeApi]))
+}
+
+/// Rendered browser-side reactive signal bridge script.
+@since("0.1.0")
+export const RUNTIME_SCRIPT: Str = Js.render(&bridgeProgram())
+
+/// Returns the `<script>` node embedding the reactive bridge runtime.
+@since("0.1.0")
+export fn scriptNode() -> H.Node { H.script().raw(RUNTIME_SCRIPT) }

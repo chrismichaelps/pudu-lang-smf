@@ -1,0 +1,126 @@
+/** @Smf.Web.InspectorStyles — DevTools inspector stylesheet built strictly via Std.Web.Style */
+@since("0.1.0")
+module PuduLangSmf.Web.InspectorStyles
+
+import Std.Html.Build as H
+import Std.Web.Style.Extended as Ex
+import Std.Web.Style.Property as Prop
+import Std.Web.Style as S
+import Std.Web.Style.Select as Sel
+import PuduLangSmf.Constants.Limits as Limits
+
+/// Builds the typed `Std.Web.Style` sheet for the SMF State Inspector.
+fn inspectorSheet() -> S.Sheet {
+  let root = Sel.attr(Limits.ATTR_INSPECTOR)
+
+  S.sheet([
+      S.layerOrder(["smf.base", "smf.layout", "smf.components"]),
+      S.inLayer("smf.base", [
+          S.rule(Sel.root(), [
+              S.colorScheme(S.LightDark),
+              S.token("smf-bg", S.lightDark(S.oklch(1.0, 0.0, 0.0), S.oklch(0.145, 0.0, 0.0))),
+              S.token("smf-surface", S.lightDark(S.oklch(0.985, 0.0, 0.0), S.oklch(0.19, 0.0, 0.0))),
+              S.token("smf-ink", S.lightDark(S.oklch(0.145, 0.0, 0.0), S.oklch(0.985, 0.0, 0.0))),
+              S.token("smf-muted", S.lightDark(S.oklch(0.556, 0.0, 0.0), S.oklch(0.708, 0.0, 0.0))),
+              S.token("smf-border", S.lightDark(S.oklch(0.922, 0.0, 0.0), S.oklch(0.275, 0.0, 0.0))),
+              S.token("smf-accent", S.lightDark(S.oklch(0.205, 0.0, 0.0), S.oklch(0.922, 0.0, 0.0))),
+              S.decl("--smf-font", "ui-sans-serif, system-ui, -apple-system, sans-serif"),
+              S.decl("--smf-mono", "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace")
+            ]),
+          S.rule(Sel.sel("*, *::before, *::after"), [Ex.boxSizingBorderBox()]),
+          S.rule(Sel.el("body"), [
+              Prop.length(Prop.Margin, S.zero()),
+              S.background(S.tokenRef("smf-bg")),
+              S.color(S.tokenRef("smf-ink")),
+              Prop.token(Prop.FontFamily, "smf-font"),
+              S.fontSize(S.px(15)),
+              S.lineHeight(1.5)
+            ])
+        ]),
+      S.inLayer("smf.layout", [
+          S.rule(Sel.cls("skip"), [Ex.position(Ex.PosAbsolute), Ex.insetBlockStart(S.px(-48)), Ex.insetInlineStart(S.px(16))]),
+          S.rule(Sel.focusVisible(Sel.cls("skip")), [Ex.insetBlockStart(S.px(12)), S.padding(S.px(8)), S.background(S.tokenRef("smf-surface"))]),
+          S.rule(Sel.cls("masthead"), [
+              S.borderBlockEnd(S.px(1), S.tokenRef("smf-border")),
+              S.background(S.tokenRef("smf-surface")),
+              S.paddingBlock(S.px(14)),
+              S.paddingInline(S.px(24))
+            ]),
+          S.rule(Sel.cls("masthead-inner"), [
+              Ex.maxInlineSize(S.px(1080)),
+              S.marginInline(S.autoSize()),
+              S.displayMode(S.Flex),
+              S.alignItems(S.AlignCenter),
+              S.justifyContent(S.SpaceBetween),
+              S.gap(S.px(16))
+            ]),
+          S.rule(Sel.cls("shell"), [
+              Ex.maxInlineSize(S.px(1080)),
+              S.marginInline(S.autoSize()),
+              S.paddingBlock(S.px(28)),
+              S.paddingInline(S.px(24)),
+              S.displayMode(S.Flex),
+              S.flexDirection(S.Column),
+              S.gap(S.px(20))
+            ]),
+          S.rule(Sel.cls("hero-banner"), [S.displayMode(S.Flex), S.flexDirection(S.Column), S.gap(S.px(6))]),
+          S.rule(Sel.cls("hero-banner-label"), [
+              S.fontSize(S.px(12)), S.fontWeight(600), Prop.set(Prop.TextTransform, "uppercase"),
+              Ex.letterSpacing(S.em(0.08)), S.color(S.tokenRef("smf-muted"))
+            ]),
+          S.rule(Sel.cls("footer"), [
+              Prop.set(Prop.BorderBlockStart, "1px solid var(--smf-border)"),
+              S.paddingBlock(S.px(16)), S.paddingInline(S.px(24)), S.color(S.tokenRef("smf-muted")), S.fontSize(S.px(13))
+            ])
+        ]),
+      S.inLayer("smf.components", [
+          S.rule(Sel.cls("smf-stats"), [
+              S.displayMode(S.Grid),
+              S.gridTemplateColumns("repeat(auto-fit, minmax(150px, 1fr))"),
+              S.gap(S.px(12))
+            ]),
+          S.rule(Sel.cls("smf-card"), [
+              S.background(S.tokenRef("smf-surface")),
+              S.border(S.px(1), S.tokenRef("smf-border")),
+              S.borderRadius(S.px(12)),
+              S.padding(S.px(16)),
+              S.displayMode(S.Flex),
+              S.flexDirection(S.Column),
+              S.gap(S.px(4))
+            ]),
+          S.rule(Sel.cls("smf-stat-val"), [S.fontSize(S.px(24)), S.fontWeight(700), Ex.fontVariantNumericTabular()]),
+          S.rule(Sel.cls("smf-stat-lbl"), [S.fontSize(S.px(12)), S.color(S.tokenRef("smf-muted"))]),
+          S.rule(Sel.cls("smf-toolbar"), [S.displayMode(S.Flex), S.alignItems(S.AlignCenter), S.justifyContent(S.SpaceBetween), S.gap(S.px(12))]),
+          S.rule(Sel.cls("smf-filter"), [
+              S.inlineSize(S.px(280)), S.paddingBlock(S.px(8)), S.paddingInline(S.px(12)),
+              S.border(S.px(1), S.tokenRef("smf-border")), S.borderRadius(S.px(8)),
+              S.background(S.tokenRef("smf-bg")), S.color(S.tokenRef("smf-ink"))
+            ]),
+          S.rule(Sel.cls("smf-table"), [
+              S.inlineSize(S.pct(100.0)), Prop.set(Prop.BorderCollapse, "collapse"),
+              S.border(S.px(1), S.tokenRef("smf-border")), S.borderRadius(S.px(12)), S.overflow(S.OverflowHidden)
+            ]),
+          S.rule(Sel.sel(".smf-table th, .smf-table td"), [
+              S.paddingBlock(S.px(10)), S.paddingInline(S.px(14)),
+              S.borderBlockEnd(S.px(1), S.tokenRef("smf-border")), Ex.textAlign(Ex.TextStart), S.fontSize(S.px(13))
+            ]),
+          S.rule(Sel.sel(".smf-table th"), [S.background(S.tokenRef("smf-surface")), S.fontWeight(600), S.color(S.tokenRef("smf-muted"))]),
+          S.rule(Sel.cls("smf-badge"), [
+              S.displayMode(S.InlineFlex), S.paddingBlock(S.px(2)), S.paddingInline(S.px(8)),
+              S.borderRadius(S.px(999)), S.border(S.px(1), S.tokenRef("smf-border")),
+              Prop.token(Prop.FontFamily, "smf-mono"), S.fontSize(S.px(11))
+            ]),
+          S.rule(Sel.cls("smf-mono"), [Prop.token(Prop.FontFamily, "smf-mono")]),
+          S.rule(root, [S.minInlineSize(S.zero())]),
+          Ex.reducedMotion([S.rule(Sel.sel("*"), [S.transition("none")])])
+        ])
+    ])
+}
+
+/// Rendered DevTools stylesheet generated via `Std.Web.Style`.
+@since("0.1.0")
+export const STYLES: Str = S.render(&inspectorSheet())
+
+/// Returns the `<style>` node embedding `STYLES`.
+@since("0.1.0")
+export fn styleNode() -> H.Node { H.style().raw(STYLES) }

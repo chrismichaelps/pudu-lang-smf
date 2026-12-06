@@ -1,0 +1,49 @@
+---
+type: module
+path: "@root/src/PuduLangSmf/Signals/Linked.pudu"
+fidelity: Active
+grammar: "[[grammar/pudu]]"
+tags: [module]
+aliases: [PuduLangSmf.Signals.Linked]
+---
+
+# PuduLangSmf.Signals.Linked
+
+## Purpose
+
+writable derived LinkedSignal[S, T] that auto-resets when its source changes
+
+## Interface
+
+### Signatures
+
+```pudu
+export type Previous[S, T]
+export type LinkedSignal[S, T]
+export fn create[S, T](
+export fn createWith[S, T](
+export fn peek[S, T](linked: &LinkedSignal[S, T]) -> T
+export fn version[S, T](linked: &LinkedSignal[S, T]) -> Int
+export fn get[S, T](linked: &LinkedSignal[S, T]) -> T
+export fn set[S, T](linked: &LinkedSignal[S, T], next: T) -> ()
+export fn update[S, T](linked: &LinkedSignal[S, T], transform: fn(T) -> T) -> ()
+export fn asReadonly[S, T](linked: &LinkedSignal[S, T]) -> Signal.Signal[T]
+```
+
+## Algorithm
+
+Implements `PuduLangSmf.Signals.Linked` within its assigned pure dependency layer, preserving typed contracts, lifecycle attributes, and zero upward dependencies.
+
+## Negative Logic (Prohibited Paths)
+
+- Never import effectful `Std.*` modules; every shipped layer is pure.
+- Never violate the layer catalog in `tools/Layers/Catalog.pudu`.
+
+## Grill Log
+
+- **Q:** Why keep `PuduLangSmf.Signals.Linked` isolated in its own pure layer module?
+  **A:** Separating `PuduLangSmf.Signals.Linked` preserves acyclic dependency layers, keeps every module well below 500 lines, and makes root-cause analysis immediate. _Rejected:_ collapsing unrelated concerns into monolithic files.
+
+## Referenced by
+
+[[src/PuduLangSmf/Signals/_MOC]]

@@ -1,0 +1,166 @@
+/** @Smf.Signals.Linked — writable derived LinkedSignal[S, T] that auto-resets when its source changes */
+@since("0.1.0")
+module PuduLangSmf.Signals.Linked
+
+import Std.Sync as Sync
+import PuduLangSmf.Core.Epoch as Epoch
+import PuduLangSmf.Signals.Signal as Signal
+
+/** @Smf.Signals.Linked.Previous — previous source and derived values passed to a LinkedSignal computation */
+@since("0.1.0")
+export type Previous[S, T] = { source: S, value: T }
+
+/** @Smf.Signals.Linked.State — internal versioned state of a LinkedSignal */
+type State[S, T] = {
+  initialized: Bool,
+  lastSourceVer: Int,
+  lastSource: Option[S],
+  value: Option[T],
+  version: Int
+}
+
+/** @Smf.Signals.Linked.LinkedSignal — writable signal derived from a reactive source signal */
+@since("0.1.0")
+export type LinkedSignal[S, T] = {
+  id: Int,
+  rt: Epoch.Runtime,
+  source: Signal.Signal[S],
+  compute: fn(S, Option[Previous[S, T]]) -> T,
+  equal: fn(&T, &T) -> Bool,
+  state: Sync.Cell[State[S, T]]
+}
+
+/// Default structural equality comparator.
+fn defaultEqual[T](left: &T, right: &T) -> Bool { *left == *right }
+
+/// Creates a `LinkedSignal[S, T]` that derives from `source` and resets whenever `source` changes.
+@since("0.1.0")
+export fn create[S, T](
+  rt: &Epoch.Runtime,
+  source: Signal.Signal[S],
+  compute: fn(S, Option[Previous[S, T]]) -> T
+) -> LinkedSignal[S, T] {
+  createWith(rt, source, compute, defaultEqual)
+}
+
+/// Creates a `LinkedSignal[S, T]` with a custom equality comparator.
+@since("0.1.0")
+export fn createWith[S, T](
+  rt: &Epoch.Runtime,
+  source: Signal.Signal[S],
+  compute: fn(S, Option[Previous[S, T]]) -> T,
+  equal: fn(&T, &T) -> Bool
+) -> LinkedSignal[S, T] {
+  let init: State[S, T] = State {
+    initialized: false,
+    lastSourceVer: -1,
+    lastSource: None,
+    value: None,
+    version: 0
+  }
+
+  LinkedSignal{id: Epoch.allocId(rt), rt: *rt, source: source, compute: compute, equal: equal, state: Sync.cell(init)}
+}
+
+/// Synchronizes `linked` against its upstream `source` if uninitialized or if `source` changed.
+fn syncFromSource[S, T](linked: &LinkedSignal[S, T]) -> T {
+  let cur = match Sync.get(&linked.state) {
+    case Ok(s) => s
+    case Err(_) => panic("PuduLangSmf.Signals.Linked: linked signal state was disposed")
+  }
+  let srcVer = Signal.signalVersion(&linked.source)
+
+  if cur.initialized && cur.lastSourceVer == srcVer {
+    if let Some(v) = cur.value { return v }
+  }
+
+  let srcVal = Signal.peekSignal(&linked.source)
+  let prev = match cur.lastSource {
+    case Some(ps) => match cur.value {
+      case Some(pv) => Some(Previous{source: ps, value: pv})
+      case None => None
+    }
+    case None => None
+  }
+  let compute = linked.compute
+  let nextVal = compute(srcVal, prev)
+  let eq = linked.equal
+  let unchanged = match cur.value {
+    case Some(pv) => cur.initialized && eq(&pv, &nextVal)
+    case None => false
+  }
+  let nextVer = if unchanged { cur.version } else { Epoch.current(&linked.rt) }
+  let updated = State {
+    initialized: true,
+    lastSourceVer: srcVer,
+    lastSource: Some(srcVal),
+    value: Some(nextVal),
+    version: nextVer
+  }
+  let _ = Sync.set(&linked.state, updated)
+
+  nextVal
+}
+
+/// Reads the current value of `linked` without recording a dependency.
+@since("0.1.0")
+export fn peek[S, T](linked: &LinkedSignal[S, T]) -> T { syncFromSource(linked) }
+
+/// Returns the current version of `linked`.
+@since("0.1.0")
+export fn version[S, T](linked: &LinkedSignal[S, T]) -> Int {
+  let _ = syncFromSource(linked)
+
+  match Sync.get(&linked.state) {
+    case Ok(s) => s.version
+    case Err(_) => 0
+  }
+}
+
+/// Reads `linked`, auto-resetting if `source` changed, and records it as a producer dependency.
+@since("0.1.0")
+export fn get[S, T](linked: &LinkedSignal[S, T]) -> T {
+  let val = syncFromSource(linked)
+  let copy = *linked
+
+  Epoch.recordRead(&linked.rt, Epoch.ProducerRef{id: copy.id, readVersion: fn() -> Int { version(&copy) }})
+  val
+}
+
+/// Manually overrides the value of `linked` until `source` changes again.
+@since("0.1.0")
+export fn set[S, T](linked: &LinkedSignal[S, T], next: T) -> () {
+  let current = syncFromSource(linked)
+  let eq = linked.equal
+
+  if eq(&current, &next) { return () }
+
+  let cur = match Sync.get(&linked.state) {
+    case Ok(s) => s
+    case Err(_) => { return () }
+  }
+  let nextEpoch = Epoch.bump(&linked.rt)
+  let updated = State{..cur, value: Some(next), version: nextEpoch}
+  let _ = Sync.set(&linked.state, updated)
+}
+
+/// Transforms the current value of `linked` locally until `source` changes again.
+@since("0.1.0")
+export fn update[S, T](linked: &LinkedSignal[S, T], transform: fn(T) -> T) -> () {
+  let current = peek(linked)
+
+  set(linked, transform(current))
+}
+
+/// Exposes a read-only `Signal[T]` view of `linked`.
+@since("0.1.0")
+export fn asReadonly[S, T](linked: &LinkedSignal[S, T]) -> Signal.Signal[T] {
+  let copy = *linked
+
+  Signal.Signal {
+    id: copy.id,
+    readValue: fn() -> T { get(&copy) },
+    peekValue: fn() -> T { peek(&copy) },
+    readVersion: fn() -> Int { version(&copy) }
+  }
+}

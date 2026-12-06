@@ -1,0 +1,63 @@
+/** @Smf.Signals.Track — O(N) keyed list reconciliation for minimal DOM and state updates */
+@since("0.1.0")
+module PuduLangSmf.Signals.Track
+
+import Std.Map as Map
+import Std.Set as Set
+
+/** @Smf.Signals.Track.TrackDiff — keyed reconciliation result separating added, removed, moved, and retained items */
+@since("0.1.0")
+export type TrackDiff[T] = {
+  added: Array[T],
+  removed: Array[Str],
+  retained: Array[T],
+  moved: Array[Str]
+}
+
+/// Computes an O(N) keyed diff between `prev` and `next` using `keyOf`, enabling minimal keyed updates.
+@since("0.1.0")
+export fn diff[T](prev: &Array[T], next: &Array[T], keyOf: fn(&T) -> Str) -> TrackDiff[T] {
+  var prevIndex: Map[Str, Int] = Map.empty()
+  var i = 0
+
+  while i < prev.length() {
+    let item = prev[i]
+
+    prevIndex = Map.insert(&prevIndex, keyOf(&item), i)
+    i = i + 1
+  }
+
+  var nextKeys: Set[Str] = setOf([])
+  var added: Array[T] = []
+  var retained: Array[T] = []
+  var moved: Array[Str] = []
+  var j = 0
+
+  while j < next.length() {
+    let item = next[j]
+    let k = keyOf(&item)
+
+    nextKeys = nextKeys.insert(k)
+
+    match prevIndex.get(k) {
+      case Some(oldIdx) => {
+        retained = retained.push(item)
+
+        if oldIdx != j { moved = moved.push(k) }
+      }
+      case None => { added = added.push(item) }
+    }
+
+    j = j + 1
+  }
+
+  var removed: Array[Str] = []
+
+  for old in *prev {
+    let k = keyOf(&old)
+
+    if !(k in nextKeys) { removed = removed.push(k) }
+  }
+
+  TrackDiff{added: added, removed: removed, retained: retained, moved: moved}
+}

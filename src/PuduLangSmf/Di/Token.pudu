@@ -1,0 +1,64 @@
+/** @Smf.Di.Token — typed tree-shakable InjectionToken and resolution InjectOptions */
+@since("0.1.0")
+module PuduLangSmf.Di.Token
+
+import PuduLangSmf.Core.Kind as Kind
+
+/** @Smf.Di.Token.InjectionToken — strongly identified dependency key with optional tree-shakable factory */
+@since("0.1.0")
+export type InjectionToken = {
+  id: Str,
+  label: Str,
+  providedIn: Kind.ProvidedIn,
+  multi: Bool,
+  factory: Option[fn() -> Str]
+}
+
+/** @Smf.Di.Token.InjectOptions — hierarchical resolution modifiers (optional, self, skipSelf, host) */
+@since("0.1.0")
+export type InjectOptions = {
+  optional: Bool,
+  self: Bool,
+  skipSelf: Bool,
+  host: Bool
+}
+
+/// Defines a standard dependency token without a default factory.
+@since("0.1.0")
+export fn create(id: Str, label: Str) -> InjectionToken {
+  InjectionToken{id: id, label: label, providedIn: Kind.Root, multi: false, factory: None}
+}
+
+/// Defines a tree-shakable token that self-provides via `factory` in the given `ProvidedIn` scope.
+@since("0.1.0")
+export fn withFactory(id: Str, label: Str, providedIn: Kind.ProvidedIn, factory: fn() -> Str) -> InjectionToken {
+  InjectionToken{id: id, label: label, providedIn: providedIn, multi: false, factory: Some(factory)}
+}
+
+/// Defines a multi-provider extension-point token collecting an array of registered values.
+@since("0.1.0")
+export fn multi(id: Str, label: Str) -> InjectionToken {
+  InjectionToken{id: id, label: label, providedIn: Kind.Environment, multi: true, factory: None}
+}
+
+/// Default resolution options: required, bubbles up through the full injector hierarchy.
+@since("0.1.0")
+export fn defaultOptions() -> InjectOptions {
+  InjectOptions{optional: false, self: false, skipSelf: false, host: false}
+}
+
+/// Optional resolution modifier: returns `Ok(None)` instead of an error when unbound.
+@since("0.1.0")
+export fn optional() -> InjectOptions { InjectOptions{..defaultOptions(), optional: true} }
+
+/// Self resolution modifier: checks only the current injector without bubbling to parents.
+@since("0.1.0")
+export fn selfOnly() -> InjectOptions { InjectOptions{..defaultOptions(), self: true} }
+
+/// SkipSelf resolution modifier: skips the current injector and starts lookup at the parent.
+@since("0.1.0")
+export fn skipSelf() -> InjectOptions { InjectOptions{..defaultOptions(), skipSelf: true} }
+
+/// Host resolution modifier: stops upward traversal at the nearest host boundary.
+@since("0.1.0")
+export fn hostOnly() -> InjectOptions { InjectOptions{..defaultOptions(), host: true} }

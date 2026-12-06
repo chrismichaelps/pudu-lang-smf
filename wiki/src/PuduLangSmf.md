@@ -1,0 +1,57 @@
+---
+type: module
+path: "@root/src/PuduLangSmf.pudu"
+fidelity: Active
+grammar: "[[grammar/pudu]]"
+tags: [module]
+aliases: [PuduLangSmf]
+---
+
+# PuduLangSmf
+
+## Purpose
+
+ergonomic top-level facade for Pudu State Management Foundation
+
+## Interface
+
+### Signatures
+
+```pudu
+export fn createEnvironment(name: Str, providers: Array[Injector.Provider]) -> Injector.Injector
+export fn token(id: Str, label: Str) -> Token.InjectionToken
+export fn signal[T](env: &Injector.Injector, initial: T) -> Signal.WritableSignal[T]
+export fn computed[T](env: &Injector.Injector, derive: fn() -> T) -> Computed.Computed[T]
+export fn linkedSignal[S, T](
+export fn effect(env: &Injector.Injector, runner: fn(fn(fn() -> ()) -> ()) -> ()) -> Effect.EffectRef
+export fn untracked[T](env: &Injector.Injector, action: fn() -> T) -> T
+export fn input[T](env: &Injector.Injector, name: Str, defaultValue: T) -> Binding.InputSignal[T]
+export fn output[T](name: Str) -> Binding.OutputEmitter[T]
+export fn model[T](env: &Injector.Injector, name: Str, initial: T) -> Binding.ModelSignal[T]
+export fn resource[T](env: &Injector.Injector, name: Str) -> Resource.ResourceRef[T]
+export fn store[S](env: &Injector.Injector, name: Str, initial: S) -> SignalStore.SignalStore[S]
+export fn entities[T]() -> Entities.EntityCollection[T]
+export fn form[T](modelSignal: Signal.WritableSignal[T], validator: Validator.Validator[T]) -> SignalForm.SignalForm[T]
+export fn mountComponent(parent: &Injector.Injector, spec: &Component.Spec, slots: Map[Str, H.Node]) -> Component.ComponentRef
+export fn appPage(
+export fn appWorkspace(
+export fn inspectorPage(title: Str, lead: Str, inj: &Injector.Injector, entries: &Array[Hydration.SignalEntry]) -> Str
+```
+
+## Algorithm
+
+Implements `PuduLangSmf` within its assigned pure dependency layer, preserving typed contracts, lifecycle attributes, and zero upward dependencies.
+
+## Negative Logic (Prohibited Paths)
+
+- Never import effectful `Std.*` modules; every shipped layer is pure.
+- Never violate the layer catalog in `tools/Layers/Catalog.pudu`.
+
+## Grill Log
+
+- **Q:** Why keep `PuduLangSmf` isolated in its own pure layer module?
+  **A:** Separating `PuduLangSmf` preserves acyclic dependency layers, keeps every module well below 500 lines, and makes root-cause analysis immediate. _Rejected:_ collapsing unrelated concerns into monolithic files.
+
+## Referenced by
+
+[[src/_MOC]]

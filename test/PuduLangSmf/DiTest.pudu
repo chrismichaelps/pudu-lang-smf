@@ -1,0 +1,66 @@
+/** @Test.Di.Suite — verifies hierarchical DI, InjectionToken, multi-providers, resolution modifiers, and DestroyRef */
+module PuduLangSmf.DiTest
+
+import Std.Io as Io
+import Std.Result as Result
+import Std.Sync as Sync
+import Std.Test as Test
+import PuduLangSmf.Core.DestroyRef as DestroyRef
+import PuduLangSmf.Core.Kind as Kind
+import PuduLangSmf.Di.Injector as Injector
+import PuduLangSmf.Di.Token as Token
+
+/// Runs the dependency injection test suite.
+fn main() -> Int {
+  let apiUrl = Token.create("api.url", "API URL")
+  let primaryUrl = Token.create("api.primary", "Primary URL")
+  let theme = Token.withFactory("ui.theme", "Theme", Kind.Root, fn() -> Str { "system" })
+  let plugins = Token.multi("app.plugins", "Plugins")
+  let missing = Token.create("missing.dep", "Missing")
+  let factoryCalls = Sync.counter(0)
+  let logger = Token.create("sys.logger", "Logger")
+  let rootEnv = Injector.createEnvironment("root", [
+      Injector.useValue(&apiUrl, "https://api.pudu.local"),
+      Injector.useExisting(&primaryUrl, &apiUrl),
+      Injector.useFactory(&logger, fn(inj: &Injector.Injector) -> Str {
+          let _ = Sync.increment(&factoryCalls, 1)
+
+          "logger@" + inj.name
+        }),
+      Injector.useMultiValue(&plugins, "auth")
+    ])
+  let hostInj = Injector.createHost(&rootEnv, "checkout-host", [
+      Injector.useValue(&apiUrl, "https://checkout.pudu.local"),
+      Injector.useMultiValue(&plugins, "payments")
+    ])
+  let leafInj = Injector.createChild(&hostInj, "button-leaf", [Injector.useMultiValue(&plugins, "telemetry")])
+  let log1 = Injector.inject(&rootEnv, &logger)
+  let log2 = Injector.inject(&rootEnv, &logger)
+  let selfMiss = Injector.injectWith(&leafInj, &apiUrl, Token.selfOnly())
+  let skipSelfHit = Injector.injectWith(&hostInj, &apiUrl, Token.skipSelf())
+  let hostHit = Injector.injectWith(&leafInj, &apiUrl, Token.hostOnly())
+  let hostMiss = Injector.injectWith(&leafInj, &logger, Token.hostOnly())
+  let allPlugins = Injector.injectMulti(&leafInj, &plugins)
+  let tornDown = Sync.counter(0)
+  let leafRef = Injector.destroyRef(&leafInj)
+  DestroyRef.onDestroy(&leafRef, fn() -> () { let _ = Sync.increment(&tornDown, 1) })
+  Injector.destroy(&rootEnv)
+  let checks = Test.suite("Di", &[
+      Test.that("useValue and useExisting resolve properly", Injector.inject(&rootEnv, &apiUrl) == Ok("https://api.pudu.local") && Injector.inject(&rootEnv, &primaryUrl) == Ok("https://api.pudu.local")),
+      Test.that("tree-shakable token factory resolves when unbound", Injector.inject(&rootEnv, &theme) == Ok("system")),
+      Test.that("useFactory memoizes per injector layer", log1 == Ok("logger@root") && log2 == Ok("logger@root") && Result.unwrapOr(Sync.count(&factoryCalls), 0) == 1),
+      Test.that("injectOptional returns None when unbound", Injector.injectOptional(&rootEnv, &missing) == None),
+      Test.that("selfOnly restricts lookup to current injector", selfMiss == Err(Injector.NotFound("api.url"))),
+      Test.that("skipSelf bypasses local override and resolves parent", skipSelfHit == Ok(Some("https://api.pudu.local"))),
+      Test.that("hostOnly stops traversal at nearest host boundary", hostHit == Ok(Some("https://checkout.pudu.local")) && hostMiss == Err(Injector.NotFound("sys.logger"))),
+      Test.that("multi-providers collect values root-to-leaf", allPlugins == ["auth", "payments", "telemetry"]),
+      Test.that("destroy cascades from root environment to child DestroyRef hooks", Result.unwrapOr(Sync.count(&tornDown), 0) == 1 && DestroyRef.isDestroyed(&leafRef))
+    ])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}

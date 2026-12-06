@@ -1,0 +1,47 @@
+/** @Examples.ReactiveApp — end-to-end showcase of DI, generic Signals, LinkedSignal, Resource, Store, SignalForm, and Inspector */
+module ReactiveApp
+
+import Std.Io as Io
+import PuduLangSmf.Di.Injector as Injector
+import PuduLangSmf.Di.Token as Token
+import PuduLangSmf.Forms.SignalForm as SignalForm
+import PuduLangSmf.Resource.Resource as Resource
+import PuduLangSmf.Signals.Computed as Computed
+import PuduLangSmf.Signals.Linked as Linked
+import PuduLangSmf.Signals.Signal as Signal
+import PuduLangSmf as Smf
+import PuduLangSmf.Store.SignalStore as SignalStore
+import PuduLangSmf.Web.Hydration as Hydration
+import PuduLangValidator.Rule as Rule
+import PuduLangValidator.Rules.Text as TextRules
+import PuduLangValidator.Validator as Validator
+
+/** @Examples.ReactiveApp.Account — form model validated through PuduLangValidator */
+type Account = { handle: Str }
+
+/// Runs a complete end-to-end SMF showcase and prints the summary line.
+fn main() -> Int {
+  let apiToken = Token.create("api.url", "API endpoint")
+  let env = Smf.createEnvironment("app", [Injector.useValue(&apiToken, "https://api.pudu.org")])
+  let endpoint = match Injector.inject(&env, &apiToken) {
+    case Ok(u) => u
+    case Err(_) => ""
+  }
+  let price = Smf.signal(&env, 100)
+  let total = Smf.computed(&env, fn() -> Int { Signal.get(&price) + 15 })
+  let plans = Smf.signal(&env, ["Starter", "Enterprise"])
+  let chosen = Smf.linkedSignal(&env, Signal.asReadonly(&plans), fn(list: Array[Str], _p: Option[Linked.Previous[Array[Str], Str]]) -> Str { list[0] })
+  Signal.set(&price, 200)
+  let store = Smf.store(&env, "cart", 1)
+  SignalStore.patchState(&store, "add-item", |n: Int| n + 2)
+  let res: Resource.ResourceRef[Str] = Smf.resource(&env, "catalog")
+  Resource.load(&res, fn() -> Result[Str, Str] { Ok("loaded") })
+  let handleRule = Rule.build(TextRules.notEmpty(Rule.ruleFor("handle", |a: Account| a.handle)))
+  let schema = Validator.add(Validator.create(), handleRule)
+  let form = Smf.form(Smf.signal(&env, Account{handle: "pudu"}), schema)
+  let entries = [Hydration.entry("plan", "linked", Linked.asReadonly(&chosen))]
+  let html = Smf.inspectorPage("SMF Demo", "Endpoint: " + endpoint, &env, &entries)
+  let _ = Io.writeLine("api=" + endpoint + " total=" + show(Computed.get(&total)) + " plan=" + Linked.get(&chosen) + " cart=" + show(SignalStore.state(&store)) + " formValid=" + show(SignalForm.isValid(&form)) + " htmlBytes=" + show(html.length()))
+  Injector.destroy(&env)
+  0
+}

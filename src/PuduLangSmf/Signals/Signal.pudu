@@ -1,0 +1,130 @@
+/** @Smf.Signals.Signal — generic typed WritableSignal[T] and read-only Signal[T] primitives */
+@since("0.1.0")
+module PuduLangSmf.Signals.Signal
+
+import Std.Result as Result
+import Std.Sync as Sync
+import PuduLangSmf.Core.Epoch as Epoch
+
+/** @Smf.Signals.Signal.Signal — read-only reactive value view exposing read, peek, and version */
+@since("0.1.0")
+export type Signal[T] = {
+  id: Int,
+  readValue: fn() -> T,
+  peekValue: fn() -> T,
+  readVersion: fn() -> Int
+}
+
+/** @Smf.Signals.Signal.WritableSignal — generic writable reactive signal with equality short-circuiting */
+@since("0.1.0")
+export type WritableSignal[T] = {
+  id: Int,
+  rt: Epoch.Runtime,
+  cell: Sync.Cell[T],
+  ver: Sync.AtomicInt,
+  equal: fn(&T, &T) -> Bool
+}
+
+/// Default structural equality comparator for signals.
+fn defaultEqual[T](left: &T, right: &T) -> Bool { *left == *right }
+
+/// Creates a generic writable signal initialized to `initial` with structural equality.
+@since("0.1.0")
+export fn create[T](rt: &Epoch.Runtime, initial: T) -> WritableSignal[T] {
+  createWith(rt, initial, defaultEqual)
+}
+
+/// Creates a generic writable signal with a custom equality comparator.
+@since("0.1.0")
+export fn createWith[T](rt: &Epoch.Runtime, initial: T, equal: fn(&T, &T) -> Bool) -> WritableSignal[T] {
+  WritableSignal {
+    id: Epoch.allocId(rt),
+    rt: *rt,
+    cell: Sync.cell(initial),
+    ver: Sync.atomicInt(Epoch.current(rt)),
+    equal: equal
+  }
+}
+
+/// Reads the current version of `sig`.
+@since("0.1.0")
+export fn version[T](sig: &WritableSignal[T]) -> Int {
+  Result.unwrapOr(Sync.atomicIntLoad(&sig.ver), 0)
+}
+
+/// Reads the current value of `sig` without recording a reactive dependency.
+@since("0.1.0")
+export fn peek[T](sig: &WritableSignal[T]) -> T {
+  match Sync.get(&sig.cell) {
+    case Ok(v) => v
+    case Err(_) => panic("PuduLangSmf.Signals.Signal: signal cell was disposed")
+  }
+}
+
+/// Reads the current value of `sig` and registers it with any active computed or effect consumer.
+@since("0.1.0")
+export fn get[T](sig: &WritableSignal[T]) -> T {
+  let verRef = sig.ver
+  let id = sig.id
+
+  Epoch.recordRead(&sig.rt, Epoch.ProducerRef{id: id, readVersion: fn() -> Int { Result.unwrapOr(Sync.atomicIntLoad(&verRef), 0) }})
+  peek(sig)
+}
+
+/// Replaces the value of `sig` and advances the runtime epoch unless equal by `sig.equal`.
+@since("0.1.0")
+export fn set[T](sig: &WritableSignal[T], next: T) -> () {
+  let current = peek(sig)
+  let eq = sig.equal
+
+  if eq(&current, &next) { return () }
+
+  let _ = Sync.set(&sig.cell, next)
+  let nextEpoch = Epoch.bump(&sig.rt)
+  let _ = Sync.atomicIntStore(&sig.ver, nextEpoch)
+}
+
+/// Transforms the current value of `sig` with `transform` and writes the result.
+@since("0.1.0")
+export fn update[T](sig: &WritableSignal[T], transform: fn(T) -> T) -> () {
+  let current = peek(sig)
+
+  set(sig, transform(current))
+}
+
+/// Exposes a read-only `Signal[T]` view of `sig` so services can keep writes encapsulated.
+@since("0.1.0")
+export fn asReadonly[T](sig: &WritableSignal[T]) -> Signal[T] {
+  let copy = *sig
+
+  Signal {
+    id: copy.id,
+    readValue: fn() -> T { get(&copy) },
+    peekValue: fn() -> T { peek(&copy) },
+    readVersion: fn() -> Int { version(&copy) }
+  }
+}
+
+/// Reads a read-only `Signal[T]` with dependency tracking.
+@since("0.1.0")
+export fn read[T](sig: &Signal[T]) -> T {
+  let r = sig.readValue
+
+  r()
+}
+
+/// Peeks a read-only `Signal[T]` without dependency tracking.
+@since("0.1.0")
+export fn peekSignal[T](sig: &Signal[T]) -> T {
+  let p = sig.peekValue
+
+  p()
+}
+
+/// Returns the current version of a read-only `Signal[T]`.
+@since("0.1.0")
+export fn signalVersion[T](sig: &Signal[T]) -> Int {
+  let rv = sig.readVersion
+
+  rv()
+}

@@ -1,0 +1,139 @@
+/** @Smf.Root.Module — ergonomic top-level facade for Pudu State Management Foundation */
+@since("0.1.0")
+module PuduLangSmf
+
+import Std.Html.Build as H
+import Std.Html as Html
+import PuduLangSmf.Core.Epoch as Epoch
+import PuduLangSmf.Di.Injector as Injector
+import PuduLangSmf.Di.Token as Token
+import PuduLangSmf.Forms.SignalForm as SignalForm
+import PuduLangSmf.Resource.Resource as Resource
+import PuduLangSmf.Signals.Binding as Binding
+import PuduLangSmf.Signals.Computed as Computed
+import PuduLangSmf.Signals.Effect as Effect
+import PuduLangSmf.Signals.Linked as Linked
+import PuduLangSmf.Signals.Signal as Signal
+import PuduLangSmf.Store.Entities as Entities
+import PuduLangSmf.Store.SignalStore as SignalStore
+import PuduLangSmf.Web.AppLayout as AppLayout
+import PuduLangSmf.Web.Component as Component
+import PuduLangSmf.Web.Hydration as Hydration
+import PuduLangSmf.Web.InspectorLayout as Inspector
+import PuduLangValidator.Validator as Validator
+
+/// Creates a root hierarchical `EnvironmentInjector` owning its isolated reactive runtime.
+@since("0.1.0")
+export fn createEnvironment(name: Str, providers: Array[Injector.Provider]) -> Injector.Injector {
+  Injector.createEnvironment(name, providers)
+}
+
+/// Defines a typed `InjectionToken`.
+@since("0.1.0")
+export fn token(id: Str, label: Str) -> Token.InjectionToken { Token.create(id, label) }
+
+/// Creates a generic writable reactive signal inside `env`'s reactive runtime.
+@since("0.1.0")
+export fn signal[T](env: &Injector.Injector, initial: T) -> Signal.WritableSignal[T] { Signal.create(&env.rt, initial) }
+
+/// Creates a lazy memoized computed signal with automatic dependency tracking.
+@since("0.1.0")
+export fn computed[T](env: &Injector.Injector, derive: fn() -> T) -> Computed.Computed[T] { Computed.create(&env.rt, derive) }
+
+/// Creates a writable linked signal that automatically resets whenever `source` changes.
+@since("0.1.0")
+export fn linkedSignal[S, T](
+  env: &Injector.Injector,
+  source: Signal.Signal[S],
+  compute: fn(S, Option[Linked.Previous[S, T]]) -> T
+) -> Linked.LinkedSignal[S, T] {
+  Linked.create(&env.rt, source, compute)
+}
+
+/// Creates a reactive side-effect observer automatically tied to `env`'s `DestroyRef`.
+@since("0.1.0")
+export fn effect(env: &Injector.Injector, runner: fn(fn(fn() -> ()) -> ()) -> ()) -> Effect.EffectRef {
+  Effect.createIn(&env.rt, &env.destroyHandle, runner)
+}
+
+/// Executes `action` without recording any signal reads as reactive dependencies.
+@since("0.1.0")
+export fn untracked[T](env: &Injector.Injector, action: fn() -> T) -> T { Epoch.untracked(&env.rt, action) }
+
+/// Declares an optional reactive component input with a default value.
+@since("0.1.0")
+export fn input[T](env: &Injector.Injector, name: Str, defaultValue: T) -> Binding.InputSignal[T] {
+  Binding.input(&env.rt, name, defaultValue)
+}
+
+/// Declares a typed reactive component output emitter.
+@since("0.1.0")
+export fn output[T](name: Str) -> Binding.OutputEmitter[T] { Binding.output(name) }
+
+/// Declares a two-way reactive component model binding.
+@since("0.1.0")
+export fn model[T](env: &Injector.Injector, name: Str, initial: T) -> Binding.ModelSignal[T] {
+  Binding.model(&env.rt, name, initial)
+}
+
+/// Creates a declarative 6-state reactive `ResourceRef[T]`.
+@since("0.1.0")
+export fn resource[T](env: &Injector.Injector, name: Str) -> Resource.ResourceRef[T] { Resource.create(&env.rt, name) }
+
+/// Creates a composable `SignalStore[S]`.
+@since("0.1.0")
+export fn store[S](env: &Injector.Injector, name: Str, initial: S) -> SignalStore.SignalStore[S] {
+  SignalStore.create(&env.rt, name, initial)
+}
+
+/// Creates an empty normalized O(1) `EntityCollection[T]`.
+@since("0.1.0")
+export fn entities[T]() -> Entities.EntityCollection[T] { Entities.empty() }
+
+/// Creates a schema-driven `SignalForm[T]` backed by `PuduLangValidator`.
+@since("0.1.0")
+@unstable("signal-forms")
+export fn form[T](modelSignal: Signal.WritableSignal[T], validator: Validator.Validator[T]) -> SignalForm.SignalForm[T] {
+  SignalForm.create(modelSignal, validator)
+}
+
+/// Mounts a declarative component with its own host Injector, DestroyRef, and projected content slots.
+@since("0.1.0")
+export fn mountComponent(parent: &Injector.Injector, spec: &Component.Spec, slots: Map[Str, H.Node]) -> Component.ComponentRef {
+  Component.mount(parent, spec, slots)
+}
+
+/// Renders a standard document page using the reusable `AppLayout` shell.
+@since("0.1.0")
+export fn appPage(
+  cfg: &AppLayout.AppShell,
+  title: Str,
+  description: Str,
+  activePath: Str,
+  env: &Injector.Injector,
+  entries: &Array[Hydration.SignalEntry],
+  content: H.Node
+) -> Str {
+  Html.render(&AppLayout.page(cfg, title, description, activePath, env, entries, content))
+}
+
+/// Renders a full-window workspace page using the reusable `AppLayout` shell.
+@since("0.1.0")
+export fn appWorkspace(
+  cfg: &AppLayout.AppShell,
+  title: Str,
+  description: Str,
+  activePath: Str,
+  env: &Injector.Injector,
+  entries: &Array[Hydration.SignalEntry],
+  content: H.Node
+) -> Str {
+  Html.render(&AppLayout.workspace(cfg, title, description, activePath, env, entries, content))
+}
+
+/// Renders the standalone interactive Reactive State & DI Inspector HTML document.
+@since("0.1.0")
+@unstable("inspector")
+export fn inspectorPage(title: Str, lead: Str, inj: &Injector.Injector, entries: &Array[Hydration.SignalEntry]) -> Str {
+  Html.render(&Inspector.page(title, lead, inj, entries))
+}

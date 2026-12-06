@@ -1,0 +1,43 @@
+/** @Tools.LayersTest.Suite — verifies layer enforcement and cycle detection */
+module LayersTest
+
+import Std.Io as Io
+import Std.Test as Test
+import Layers.Catalog as Catalog
+import Layers.Graph as Graph
+
+/// Runs the layer gate test suite.
+fn main() -> Int {
+  let cleanUnits = [
+    Graph.Unit{name: "PuduLangSmf.Constants.Limits", imports: []},
+    Graph.Unit{name: "PuduLangSmf.Core.Epoch", imports: ["PuduLangSmf.Constants.Limits"]},
+    Graph.Unit{name: "PuduLangSmf.Signals.Signal", imports: ["PuduLangSmf.Core.Epoch"]},
+    Graph.Unit{name: "PuduLangSmf.Di.Injector", imports: ["PuduLangSmf.Signals.Signal"]}
+  ]
+  let cleanReport = Graph.analyze(&cleanUnits, Catalog.judge)
+  let cyclicUnits = [
+    Graph.Unit{name: "PuduLangSmf.Signals.A", imports: ["PuduLangSmf.Signals.B"]},
+    Graph.Unit{name: "PuduLangSmf.Signals.B", imports: ["PuduLangSmf.Signals.A"]}
+  ]
+  let cyclicReport = Graph.analyze(&cyclicUnits, Catalog.judge)
+  let invertedUnits = [
+    Graph.Unit{name: "PuduLangSmf.Constants.Bad", imports: ["PuduLangSmf.Store.SignalStore"]},
+    Graph.Unit{name: "PuduLangSmf.Store.SignalStore", imports: []}
+  ]
+  let invertedReport = Graph.analyze(&invertedUnits, Catalog.judge)
+  let impureUnits = [Graph.Unit{name: "PuduLangSmf.Signals.Impure", imports: ["Std.Io"]}]
+  let impureReport = Graph.analyze(&impureUnits, Catalog.judge)
+  let checks = Test.suite("Layers", &[
+      Test.that("a clean layered graph passes", Graph.passed(&cleanReport)),
+      Test.that("a cycle is detected and refused", !Graph.passed(&cyclicReport) && cyclicReport.cycles.length() == 1),
+      Test.that("an upward layer import is refused", !Graph.passed(&invertedReport) && invertedReport.violations.length() == 1),
+      Test.that("an effectful Std import in a pure layer is refused", !Graph.passed(&impureReport) && impureReport.violations.length() == 1)
+    ])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}

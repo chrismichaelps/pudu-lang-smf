@@ -1,0 +1,153 @@
+/** @Smf.Forms.SignalForm — schema-driven reactive SignalForms backed by PuduLangValidator */
+@since("0.1.0")
+@unstable("signal-forms")
+module PuduLangSmf.Forms.SignalForm
+
+import Std.Set as Set
+import PuduLangSmf.Signals.Computed as Computed
+import PuduLangSmf.Signals.Signal as Signal
+import PuduLangValidator.Result as Validation
+import PuduLangValidator.Validator as Validator
+
+/** @Smf.Forms.SignalForm.FieldState — snapshot of one field's reactive validation and interaction state */
+@since("0.1.0")
+@unstable("signal-forms")
+export type FieldState = {
+  property: Str,
+  valid: Bool,
+  invalid: Bool,
+  errors: Array[Str],
+  touched: Bool,
+  dirty: Bool,
+  disabled: Bool,
+  readonly: Bool,
+  hidden: Bool
+}
+
+/** @Smf.Forms.SignalForm.SignalForm — schema-driven reactive form binding a model WritableSignal[T] to a Validator[T] */
+@since("0.1.0")
+@unstable("signal-forms")
+export type SignalForm[T] = {
+  model: Signal.WritableSignal[T],
+  initial: T,
+  validation: Computed.Computed[Validation.ValidationResult],
+  touchedFields: Signal.WritableSignal[Set[Str]],
+  dirtyFields: Signal.WritableSignal[Set[Str]],
+  disabledFields: Signal.WritableSignal[Set[Str]],
+  readonlyFields: Signal.WritableSignal[Set[Str]],
+  hiddenFields: Signal.WritableSignal[Set[Str]]
+}
+
+/// Creates a schema-driven `SignalForm[T]` that reactively validates `model` using `validator`.
+@since("0.1.0")
+@unstable("signal-forms")
+export fn create[T](model: Signal.WritableSignal[T], validator: Validator.Validator[T]) -> SignalForm[T] {
+  let rt = model.rt
+  let initial = Signal.peek(&model)
+  let sig = model
+  let val = validator
+  let validation = Computed.createWith(
+      &rt,
+    fn() -> Validation.ValidationResult {
+      let current = Signal.get(&sig)
+
+      Validator.validate(&val, current)
+    },
+    fn(a: &Validation.ValidationResult, b: &Validation.ValidationResult) -> Bool {
+      a.isValid == b.isValid && a.errors.length() == b.errors.length()
+    }
+  )
+
+  SignalForm {
+    model: model,
+    initial: initial,
+    validation: validation,
+    touchedFields: Signal.create(&rt, setOf([])),
+    dirtyFields: Signal.create(&rt, setOf([])),
+    disabledFields: Signal.create(&rt, setOf([])),
+    readonlyFields: Signal.create(&rt, setOf([])),
+    hiddenFields: Signal.create(&rt, setOf([]))
+  }
+}
+
+/// Updates the form's model signal and marks `property` dirty.
+@since("0.1.0")
+@unstable("signal-forms")
+export fn updateField[T](form: &SignalForm[T], property: Str, transform: fn(T) -> T) -> () {
+  Signal.update(&form.model, transform)
+  Signal.update(&form.dirtyFields, |s: Set[Str]| s.insert(property))
+}
+
+/// Marks a field as touched (e.g. after blur).
+@since("0.1.0")
+@unstable("signal-forms")
+export fn markTouched[T](form: &SignalForm[T], property: Str) -> () {
+  Signal.update(&form.touchedFields, |s: Set[Str]| s.insert(property))
+}
+
+/// Enables or disables a field reactively.
+@since("0.1.0")
+@unstable("signal-forms")
+export fn setDisabled[T](form: &SignalForm[T], property: Str, flag: Bool) -> () {
+  Signal.update(&form.disabledFields, |s: Set[Str]| if flag { s.insert(property) } else { s.remove(property) })
+}
+
+/// Marks a field readonly or editable reactively.
+@since("0.1.0")
+@unstable("signal-forms")
+export fn setReadonly[T](form: &SignalForm[T], property: Str, flag: Bool) -> () {
+  Signal.update(&form.readonlyFields, |s: Set[Str]| if flag { s.insert(property) } else { s.remove(property) })
+}
+
+/// Marks a field hidden or visible reactively.
+@since("0.1.0")
+@unstable("signal-forms")
+export fn setHidden[T](form: &SignalForm[T], property: Str, flag: Bool) -> () {
+  Signal.update(&form.hiddenFields, |s: Set[Str]| if flag { s.insert(property) } else { s.remove(property) })
+}
+
+/// Resets the form model back to its initial value and clears dirty/touched flags.
+@since("0.1.0")
+@unstable("signal-forms")
+export fn reset[T](form: &SignalForm[T]) -> () {
+  Signal.set(&form.model, form.initial)
+  Signal.set(&form.touchedFields, setOf([]))
+  Signal.set(&form.dirtyFields, setOf([]))
+}
+
+/// Reads the current `FieldState` for `property` with full reactive dependency tracking.
+@since("0.1.0")
+@unstable("signal-forms")
+export fn field[T](form: &SignalForm[T], property: Str) -> FieldState {
+  let result = Computed.get(&form.validation)
+  let errs = Validation.forProperty(&result, property).map(|f: Validation.Failure| f.errorMessage)
+  let touched = property in Signal.get(&form.touchedFields)
+  let dirty = property in Signal.get(&form.dirtyFields)
+  let disabled = property in Signal.get(&form.disabledFields)
+  let readonly = property in Signal.get(&form.readonlyFields)
+  let hidden = property in Signal.get(&form.hiddenFields)
+
+  FieldState {
+    property: property,
+    valid: errs.isEmpty(),
+    invalid: !errs.isEmpty(),
+    errors: errs,
+    touched: touched,
+    dirty: dirty,
+    disabled: disabled,
+    readonly: readonly,
+    hidden: hidden
+  }
+}
+
+/// Whether the entire form passes its `PuduLangValidator` schema.
+@since("0.1.0")
+@unstable("signal-forms")
+export fn isValid[T](form: &SignalForm[T]) -> Bool { Computed.get(&form.validation).isValid }
+
+/// All validation error messages across the form.
+@since("0.1.0")
+@unstable("signal-forms")
+export fn errors[T](form: &SignalForm[T]) -> Array[Str] {
+  Computed.get(&form.validation).errors.map(|f: Validation.Failure| f.propertyName + ": " + f.errorMessage)
+}

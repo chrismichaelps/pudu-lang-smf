@@ -1,0 +1,55 @@
+/** @Smf.Core.DestroyRef — scoped lifecycle teardown registry for injectors, effects, and resources */
+@since("0.1.0")
+module PuduLangSmf.Core.DestroyRef
+
+import Std.Result as Result
+import Std.Sync as Sync
+
+/** @Smf.Core.DestroyRef.DestroyState — internal state of a DestroyRef registry */
+type DestroyState = { destroyed: Bool, hooks: Array[fn() -> ()] }
+
+/** @Smf.Core.DestroyRef.DestroyRef — handle that runs registered cleanup hooks once upon destruction */
+@since("0.1.0")
+export type DestroyRef = { state: Sync.Cell[DestroyState] }
+
+/// Creates a live `DestroyRef` lifecycle registry.
+@since("0.1.0")
+export fn create() -> DestroyRef {
+  DestroyRef{state: Sync.cell(DestroyState{destroyed: false, hooks: []})}
+}
+
+/// Registers a teardown hook; if already destroyed, runs `cleanup` immediately.
+@since("0.1.0")
+export fn onDestroy(ref: &DestroyRef, cleanup: fn() -> ()) -> () {
+  let cur = Result.unwrapOr(Sync.get(&ref.state), DestroyState{destroyed: true, hooks: []})
+
+  if cur.destroyed {
+    cleanup()
+  } else {
+    let _ = Sync.set(&ref.state, DestroyState{..cur, hooks: cur.hooks.push(cleanup)})
+  }
+}
+
+/// Marks the registry destroyed and runs every registered cleanup hook once in reverse order.
+@since("0.1.0")
+export fn destroy(ref: &DestroyRef) -> () {
+  let cur = Result.unwrapOr(Sync.get(&ref.state), DestroyState{destroyed: true, hooks: []})
+
+  if cur.destroyed { return () }
+
+  let _ = Sync.set(&ref.state, DestroyState{destroyed: true, hooks: []})
+  var idx = cur.hooks.length() - 1
+
+  while idx >= 0 {
+    let hook = cur.hooks[idx]
+
+    hook()
+    idx = idx - 1
+  }
+}
+
+/// Whether `destroy` has already been called on `ref`.
+@since("0.1.0")
+export fn isDestroyed(ref: &DestroyRef) -> Bool {
+  Result.unwrapOr(Sync.get(&ref.state), DestroyState{destroyed: true, hooks: []}).destroyed
+}

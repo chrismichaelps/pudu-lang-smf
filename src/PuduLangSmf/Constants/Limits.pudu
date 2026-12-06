@@ -1,0 +1,35 @@
+/** @Smf.Constants.Limits — fixed runtime limits, hydration attributes, and inspector constants */
+@since("0.1.0")
+module PuduLangSmf.Constants.Limits
+
+/// Default capacity for bounded time-travel history buffers.
+@since("0.1.0")
+export const DEFAULT_HISTORY_LIMIT: Int = 64
+
+/// Maximum alias resolution depth inside an injector before aborting.
+@since("0.1.0")
+export const MAX_ALIAS_DEPTH: Int = 16
+
+/// HTML data attribute carrying the serialized hydration state script tag.
+@since("0.1.0")
+export const ATTR_STATE_SCRIPT: Str = "data-smf-state"
+
+/// HTML data attribute binding an element's text content to a reactive signal key.
+@since("0.1.0")
+export const ATTR_BIND_TEXT: Str = "data-smf-text"
+
+/// HTML data attribute binding an input's value to a reactive signal key.
+@since("0.1.0")
+export const ATTR_BIND_VALUE: Str = "data-smf-value"
+
+/// HTML data attribute binding a click action name to a reactive bridge handler.
+@since("0.1.0")
+export const ATTR_BIND_ACTION: Str = "data-smf-action"
+
+/// HTML data attribute marking the root container of the state inspector.
+@since("0.1.0")
+export const ATTR_INSPECTOR: Str = "data-smf-inspector"
+
+/// Default title for the interactive state inspector workspace.
+@since("0.1.0")
+export const INSPECTOR_TITLE: Str = "SMF Reactive State Inspector"

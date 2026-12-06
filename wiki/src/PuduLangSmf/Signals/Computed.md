@@ -1,0 +1,46 @@
+---
+type: module
+path: "@root/src/PuduLangSmf/Signals/Computed.pudu"
+fidelity: Active
+grammar: "[[grammar/pudu]]"
+tags: [module]
+aliases: [PuduLangSmf.Signals.Computed]
+---
+
+# PuduLangSmf.Signals.Computed
+
+## Purpose
+
+lazy memoized derived signals with automatic dependency tracking
+
+## Interface
+
+### Signatures
+
+```pudu
+export type Computed[T]
+export fn create[T](rt: &Epoch.Runtime, derive: fn() -> T) -> Computed[T]
+export fn createWith[T](rt: &Epoch.Runtime, derive: fn() -> T, equal: fn(&T, &T) -> Bool) -> Computed[T]
+export fn peek[T](comp: &Computed[T]) -> T
+export fn version[T](comp: &Computed[T]) -> Int
+export fn get[T](comp: &Computed[T]) -> T
+export fn asSignal[T](comp: &Computed[T]) -> Signal.Signal[T]
+```
+
+## Algorithm
+
+Implements `PuduLangSmf.Signals.Computed` within its assigned pure dependency layer, preserving typed contracts, lifecycle attributes, and zero upward dependencies.
+
+## Negative Logic (Prohibited Paths)
+
+- Never import effectful `Std.*` modules; every shipped layer is pure.
+- Never violate the layer catalog in `tools/Layers/Catalog.pudu`.
+
+## Grill Log
+
+- **Q:** Why keep `PuduLangSmf.Signals.Computed` isolated in its own pure layer module?
+  **A:** Separating `PuduLangSmf.Signals.Computed` preserves acyclic dependency layers, keeps every module well below 500 lines, and makes root-cause analysis immediate. _Rejected:_ collapsing unrelated concerns into monolithic files.
+
+## Referenced by
+
+[[src/PuduLangSmf/Signals/_MOC]]

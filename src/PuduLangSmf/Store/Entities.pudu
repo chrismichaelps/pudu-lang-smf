@@ -1,0 +1,91 @@
+/** @Smf.Store.Entities — normalized O(1) entity collection preserving insertion order */
+@since("0.1.0")
+module PuduLangSmf.Store.Entities
+
+import Std.Map as Map
+
+/** @Smf.Store.Entities.EntityCollection — ordered IDs paired with an O(1) lookup map */
+@since("0.1.0")
+export type EntityCollection[T] = { ids: Array[Str], byId: Map[Str, T] }
+
+/// Creates an empty normalized entity collection.
+@since("0.1.0")
+export fn empty[T]() -> EntityCollection[T] { EntityCollection{ids: [], byId: Map.empty()} }
+
+/// Number of entities stored.
+@since("0.1.0")
+export fn count[T](col: &EntityCollection[T]) -> Int { col.ids.length() }
+
+/// Whether `id` exists in `col`.
+@since("0.1.0")
+export fn has[T](col: &EntityCollection[T], id: Str) -> Bool {
+  match col.byId.get(id) {
+    case Some(_) => true
+    case None => false
+  }
+}
+
+/// O(1) entity lookup by `id`.
+@since("0.1.0")
+export fn get[T](col: &EntityCollection[T], id: Str) -> Option[T] { col.byId.get(id) }
+
+/// Inserts a new entity or replaces an existing one while preserving ID order.
+@since("0.1.0")
+export fn upsert[T](col: &EntityCollection[T], id: Str, item: T) -> EntityCollection[T] {
+  let nextIds = if has(col, id) { col.ids } else { col.ids.push(id) }
+
+  EntityCollection{ids: nextIds, byId: Map.insert(&col.byId, id, item)}
+}
+
+/// Inserts or replaces a batch of `(id, entity)` pairs in order.
+@since("0.1.0")
+export fn upsertMany[T](col: &EntityCollection[T], entries: &Array[(Str, T)]) -> EntityCollection[T] {
+  var next = *col
+
+  for entry in *entries { next = upsert(&next, entry[0], entry[1]) }
+
+  next
+}
+
+/// Transforms an existing entity by `id`; no-op when absent.
+@since("0.1.0")
+export fn patch[T](col: &EntityCollection[T], id: Str, transform: fn(T) -> T) -> EntityCollection[T] {
+  match col.byId.get(id) {
+    case Some(cur) => EntityCollection{..*col, byId: Map.insert(&col.byId, id, transform(cur))}
+    case None => *col
+  }
+}
+
+/// Removes an entity by `id`; no-op when absent.
+@since("0.1.0")
+export fn remove[T](col: &EntityCollection[T], id: Str) -> EntityCollection[T] {
+  if !has(col, id) { return *col }
+
+  EntityCollection{ids: col.ids.filter(|k: Str| k != id), byId: Map.remove(&col.byId, id)}
+}
+
+/// Returns all entities in insertion order.
+@since("0.1.0")
+export fn all[T](col: &EntityCollection[T]) -> Array[T] {
+  var out: Array[T] = []
+
+  for id in col.ids {
+    if let Some(item) = col.byId.get(id) { out = out.push(item) }
+  }
+
+  out
+}
+
+/// Filters entities in insertion order.
+@since("0.1.0")
+export fn filter[T](col: &EntityCollection[T], predicate: fn(&T) -> Bool) -> Array[T] {
+  var out: Array[T] = []
+
+  for id in col.ids {
+    if let Some(item) = col.byId.get(id) {
+      if predicate(&item) { out = out.push(item) }
+    }
+  }
+
+  out
+}

@@ -1,0 +1,60 @@
+/** @Smf.Web.Hydration — SSR-to-client JSON signal hydration and reactive DOM bindings */
+@since("0.1.0")
+module PuduLangSmf.Web.Hydration
+
+import Std.Html.Build as H
+import Std.Json as Json
+import PuduLangSmf.Constants.Limits as Limits
+import PuduLangSmf.Core.Epoch as Epoch
+import PuduLangSmf.Signals.Signal as Signal
+
+/** @Smf.Web.Hydration.SignalEntry — one named read-only signal exported for SSR hydration and inspection */
+@since("0.1.0")
+export type SignalEntry = { name: Str, kind: Str, signal: Signal.Signal[Str] }
+
+/// Constructs a `SignalEntry` for hydration and inspector rendering.
+@since("0.1.0")
+export fn entry(name: Str, kind: Str, sig: Signal.Signal[Str]) -> SignalEntry {
+  SignalEntry{name: name, kind: kind, signal: sig}
+}
+
+/// Encodes one signal entry as a JSON object.
+fn encodeEntry(item: &SignalEntry) -> Json.Json {
+  Json.Object([
+      ("name", Json.Text(item.name)),
+      ("kind", Json.Text(item.kind)),
+      ("value", Json.Text(Signal.peekSignal(&item.signal))),
+      ("version", Json.Number(Signal.signalVersion(&item.signal)))
+    ])
+}
+
+/// Serializes `entries` and the current reactive epoch to deterministic JSON.
+@since("0.1.0")
+export fn encodeSnapshot(rt: &Epoch.Runtime, entries: &Array[SignalEntry]) -> Str {
+  let payload = Json.Object([
+      ("epoch", Json.Number(Epoch.current(rt))),
+      ("signals", Json.List(entries.map(|item: SignalEntry| encodeEntry(&item))))
+    ])
+
+  Json.encode(&payload)
+}
+
+/// Renders an XSS-safe `<script type="application/json" data-smf-state="true">` element holding the snapshot.
+@since("0.1.0")
+export fn stateScript(rt: &Epoch.Runtime, entries: &Array[SignalEntry]) -> H.Node {
+  let safeJson = encodeSnapshot(rt, entries).replace("</", "\\u003c/").replace("<!--", "\\u003c!--")
+
+  H.script().at("type", "application/json").at(Limits.ATTR_STATE_SCRIPT, "true").raw(safeJson)
+}
+
+/// Attaches a `data-smf-text` reactive binding attribute to an HTML node.
+@since("0.1.0")
+export fn bindText(node: H.Node, signalName: Str) -> H.Node { node.at(Limits.ATTR_BIND_TEXT, signalName) }
+
+/// Attaches a `data-smf-value` reactive input binding attribute to an HTML node.
+@since("0.1.0")
+export fn bindValue(node: H.Node, signalName: Str) -> H.Node { node.at(Limits.ATTR_BIND_VALUE, signalName) }
+
+/// Attaches a `data-smf-action` click action binding attribute to an HTML node.
+@since("0.1.0")
+export fn bindAction(node: H.Node, actionName: Str) -> H.Node { node.at(Limits.ATTR_BIND_ACTION, actionName) }

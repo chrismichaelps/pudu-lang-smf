@@ -1,0 +1,14 @@
+---
+type: moc
+tags: [moc]
+---
+
+# Core
+
+- [[src/PuduLangSmf/Core/DestroyRef]] — scoped lifecycle teardown registry for injectors, effects, and resources
+- [[src/PuduLangSmf/Core/Epoch]] — isolated lock-free reactive runtime holding epoch, node IDs, and dependency capture stack
+- [[src/PuduLangSmf/Core/Kind]] — closed Kind sum types and const factory tables across SMF
+
+## Referenced by
+
+[[src/_MOC]]

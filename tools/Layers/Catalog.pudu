@@ -1,0 +1,97 @@
+/** @Tools.Layers.Catalog — dependency layers, ranks, and allowed imports for PuduLangSmf */
+module Layers.Catalog
+
+import Std.Option as Option
+import Std.Set as Set
+
+/// The package whose modules this catalog judges.
+const ROOT: Str = "PuduLangSmf"
+
+/// The folder of the package's root module.
+const ROOT_FOLDER: Str = "Root"
+
+/// External Pudu ecosystem package roots allowed in integration layers.
+const ECOSYSTEM: Array[Str] = [
+  "PuduLangValidator",
+  "PuduLangLog",
+  "PuduLangResilience",
+  "PuduLangMediator",
+  "PuduLangHttpClient"
+]
+
+/// Each folder's layer rank, lowest first.
+export const RANKS: Map[Str, Int] = mapOf([
+    ("Constants", 0),
+    ("Core", 1),
+    ("Signals", 2),
+    ("Di", 3),
+    ("Resource", 4),
+    ("Store", 5),
+    ("Forms", 5),
+    ("Web", 6),
+    ("Root", 7)
+  ])
+
+/// The folders each layer may import, its own included.
+export const ALLOWED: Map[Str, Set[Str]] = mapOf([
+    ("Constants", #{"Constants"}),
+    ("Core", #{"Constants", "Core"}),
+    ("Signals", #{"Constants", "Core", "Signals"}),
+    ("Di", #{"Constants", "Core", "Signals", "Di"}),
+    ("Resource", #{"Constants", "Core", "Signals", "Di", "Resource"}),
+    ("Store", #{"Constants", "Core", "Signals", "Di", "Resource", "Store"}),
+    ("Forms", #{"Constants", "Core", "Signals", "Di", "Forms"}),
+    ("Web", #{"Constants", "Core", "Signals", "Di", "Resource", "Store", "Forms", "Web"}),
+    ("Root", #{"Constants", "Core", "Signals", "Di", "Resource", "Store", "Forms", "Web"})
+  ])
+
+/// Layers that may not import effectful standard modules.
+export const PURE: Set[Str] = #{"Constants", "Core", "Signals", "Di", "Resource", "Store", "Forms", "Web", "Root"}
+
+/// Standard module prefixes that reach outside the program.
+export const EFFECTFUL: Array[Str] = ["Std.Fs", "Std.Io", "Std.Net", "Std.Http", "Std.Process", "Std.Env", "Std.Db", "Std.Random"]
+
+/// Whether `target` belongs to a declared Pudu ecosystem dependency package.
+fn isEcosystem(target: Str) -> Bool {
+  for pkg in ECOSYSTEM {
+    if target == pkg || target.startsWith(pkg + ".") { return true }
+  }
+
+  false
+}
+
+/// The folder a module belongs to.
+export fn folderOf(name: Str) -> Str {
+  if name == ROOT { return ROOT_FOLDER }
+  if !name.startsWith(ROOT + ".") { return name }
+
+  let pieces = name.drop(ROOT.length() + 1).split(".")
+
+  pieces[0]
+}
+
+/// Why an import is refused, or `None` when the catalog allows it.
+export fn judge(from: Str, target: Str, known: &Set[Str]) -> Option[Str] {
+  let folder = folderOf(from)
+
+  if RANKS.get(folder) == None { return Some("uncatalogued folder " + folder) }
+  if target.startsWith("Std.") { return judgeStandard(folder, target) }
+  if isEcosystem(target) { return None }
+  if !(target in *known) { return Some("missing module") }
+
+  let into = folderOf(target)
+  let permitted = Option.unwrapOr(ALLOWED.get(folder), setOf([]))
+
+  if into in permitted { None } else { Some(folder + " may not import " + into) }
+}
+
+/// Why a standard import is refused, or `None`.
+fn judgeStandard(folder: Str, target: Str) -> Option[Str] {
+  if !(folder in PURE) { return None }
+
+  for prefix in EFFECTFUL {
+    if target == prefix || target.startsWith(prefix + ".") { return Some(folder + " is pure and may not import " + target) }
+  }
+
+  None
+}

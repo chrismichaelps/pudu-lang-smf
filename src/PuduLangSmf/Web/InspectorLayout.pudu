@@ -1,0 +1,130 @@
+/** @Smf.Web.InspectorLayout — HTML document layout for the SMF Reactive State & DI Inspector */
+@since("0.1.0")
+module PuduLangSmf.Web.InspectorLayout
+
+import Std.Html.Build as H
+import Std.Html as Html
+import PuduLangSmf.Constants.Limits as Limits
+import PuduLangSmf.Core.Epoch as Epoch
+import PuduLangSmf.Di.Injector as Injector
+import PuduLangSmf.Signals.Signal as Signal
+import PuduLangSmf.Web.BridgeScript as Bridge
+import PuduLangSmf.Web.Hydration as Hydration
+import PuduLangSmf.Web.InspectorStyles as Styles
+
+/// Pre-rendered footer markup shared across inspector pages.
+const FOOTER_MARKUP: Str = Html.render(&footer().html())
+
+/// Renders the inspector page footer.
+fn footer() -> H.Node {
+  H.footer().class("footer").holding([
+      H.div().class("masthead-inner").holding([
+          H.small().says("Pudu State Management Foundation (pudu-lang-smf)"),
+          H.small().says("Hierarchical DI + Generic Reactive Signals")
+        ])
+    ])
+}
+
+/// Renders the inspector masthead with active injector name and reactive epoch.
+fn masthead(injectorName: Str, epoch: Int) -> H.Node {
+  H.header().class("masthead").holding([
+      H.div().class("masthead-inner").holding([
+          H.a().class("brand").href("#content").says(Limits.INSPECTOR_TITLE),
+          H.div().holding([
+              H.span().class("smf-badge").says("Injector: " + injectorName),
+              H.span().class("smf-badge smf-mono").says("Epoch " + show(epoch))
+            ])
+        ])
+    ])
+}
+
+/// Renders a page banner following the `Layout` composition pattern.
+@since("0.1.0")
+export fn banner(label: Str, title: Str, lead: Str, extra: Array[H.Node]) -> H.Node {
+  H.header().class("hero-banner").holding([
+      H.span().class("hero-banner-label").says(label),
+      H.h1().says(title),
+      if lead.isEmpty() { H.nothing() } else { H.p().says(lead) }
+    ].concat(extra))
+}
+
+/// Renders one metric summary card.
+fn statCard(label: Str, value: Str) -> H.Node {
+  H.div().class("smf-card").holding([
+      H.span().class("smf-stat-val").says(value),
+      H.span().class("smf-stat-lbl").says(label)
+    ])
+}
+
+/// Renders the live signal inspection table.
+fn signalTable(entries: &Array[Hydration.SignalEntry]) -> H.Node {
+  var rows: Array[H.Node] = []
+
+  for item in *entries {
+    let val = Signal.peekSignal(&item.signal)
+    let ver = Signal.signalVersion(&item.signal)
+
+    rows = rows.push(H.tr().at("data-smf-signal-row", "true").holding([
+          H.td().class("smf-mono").says(item.name),
+          H.td().holding([H.span().class("smf-badge").says(item.kind)]),
+          H.td().class("smf-mono").says("v" + show(ver)),
+          Hydration.bindText(H.td().class("smf-mono").says(val), item.name)
+        ]))
+  }
+
+  H.table().class("smf-table").holding([
+      H.thead().holding([
+          H.tr().holding([
+              H.th().says("Signal"),
+              H.th().says("Kind"),
+              H.th().says("Version"),
+              H.th().says("Value")
+            ])
+        ]),
+      H.tbody().holding(rows)
+    ])
+}
+
+/// Shared HTML document wrapper following the `Layout.pudu` composition pattern.
+fn document(title: Str, stateTag: H.Node, parts: Array[H.Node]) -> Html.Html {
+  H.html().lang("en").holding([
+      H.head().holding([
+          H.meta().at("charset", "utf-8"),
+          H.meta().name("viewport").at("content", "width=device-width, initial-scale=1"),
+          H.tag("title").says(title),
+          Styles.styleNode()
+        ]),
+      H.body().at(Limits.ATTR_INSPECTOR, "true").holding(parts.concat([stateTag, Bridge.scriptNode()]))
+    ]).html()
+}
+
+/// Renders a complete standalone Reactive State & DI Inspector HTML page.
+@since("0.1.0")
+@unstable("inspector")
+export fn page(title: Str, lead: Str, inj: &Injector.Injector, entries: &Array[Hydration.SignalEntry]) -> Html.Html {
+  let epoch = Epoch.current(&inj.rt)
+  let stateTag = Hydration.stateScript(&inj.rt, entries)
+  let metrics = H.section().class("smf-stats").holding([
+      statCard("Epoch", show(epoch)),
+      statCard("Signals", show(entries.length())),
+      statCard("Injector", inj.name),
+      statCard("DI Depth", show(inj.layers.length()))
+    ])
+  let toolbar = H.div().class("smf-toolbar").holding([
+      H.input().class("smf-filter").at("type", "search").at("data-smf-filter", "true").at("placeholder", "Filter signals by name, kind, or value..."),
+      H.span().class("smf-badge").says(show(entries.length()) + " tracked signals")
+    ])
+  let content = H.main().id("content").class("shell").holding([
+      banner("Pudu SMF", title, lead, []),
+      metrics,
+      toolbar,
+      signalTable(entries)
+    ])
+
+  document(title, stateTag, [
+      H.a().class("skip").href("#content").says("Skip to content"),
+      masthead(inj.name, epoch),
+      content,
+      H.nothing().raw(FOOTER_MARKUP)
+    ])
+}

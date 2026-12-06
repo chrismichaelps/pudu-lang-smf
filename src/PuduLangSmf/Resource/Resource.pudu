@@ -1,0 +1,134 @@
+/** @Smf.Resource.Resource — declarative 6-state reactive ResourceRef[T] with resilience and stale guards */
+@since("0.1.0")
+module PuduLangSmf.Resource.Resource
+
+import Std.Result as Result
+import Std.Sync as Sync
+import PuduLangResilience.Context as ResilienceContext
+import PuduLangResilience.Pipeline as ResiliencePipeline
+import PuduLangResilience as Resilience
+import PuduLangSmf.Core.Epoch as Epoch
+import PuduLangSmf.Core.Kind as Kind
+import PuduLangSmf.Signals.Signal as Signal
+
+/** @Smf.Resource.Resource.Snapshot — immutable snapshot held inside a ResourceRef's signal */
+@since("0.1.0")
+export type Snapshot[T] = {
+  status: Kind.ResourceStatus,
+  generation: Int,
+  value: Option[T],
+  error: Option[Str]
+}
+
+/** @Smf.Resource.Resource.ResourceRef — reactive async resource with Idle/Loading/Reloading/Resolved/Failed/Local states */
+@since("0.1.0")
+export type ResourceRef[T] = {
+  name: Str,
+  state: Signal.WritableSignal[Snapshot[T]],
+  gen: Sync.AtomicInt
+}
+
+/// Equality check comparing resource status, generation, and error.
+fn snapEqual[T](left: &Snapshot[T], right: &Snapshot[T]) -> Bool {
+  left.status == right.status && left.generation == right.generation && left.error == right.error
+}
+
+/// Creates a declarative reactive resource starting in the `Idle` state.
+@since("0.1.0")
+export fn create[T](rt: &Epoch.Runtime, name: Str) -> ResourceRef[T] {
+  let init: Snapshot[T] = Snapshot{status: Kind.Idle, generation: 0, value: None, error: None}
+
+  ResourceRef{name: name, state: Signal.createWith(rt, init, snapEqual), gen: Sync.atomicInt(0)}
+}
+
+/// Advances generation and transitions to `Loading` (or `Reloading`, keeping the previous value).
+@since("0.1.0")
+export fn beginLoad[T](res: &ResourceRef[T]) -> Int {
+  let cur = Signal.peek(&res.state)
+  let nextGen = Result.unwrapOr(Sync.atomicIntLoad(&res.gen), 0) + 1
+  let _ = Sync.atomicIntStore(&res.gen, nextGen)
+  let nextStatus = match cur.value {
+    case Some(_) => Kind.Reloading
+    case None => Kind.Loading
+  }
+
+  Signal.set(&res.state, Snapshot{status: nextStatus, generation: nextGen, value: cur.value, error: None})
+  nextGen
+}
+
+/// Commits a resolved value if `tokenGen` matches the active generation; stale responses are ignored.
+@since("0.1.0")
+export fn resolve[T](res: &ResourceRef[T], tokenGen: Int, data: T) -> Bool {
+  let active = Result.unwrapOr(Sync.atomicIntLoad(&res.gen), 0)
+
+  if tokenGen != active { return false }
+
+  Signal.set(&res.state, Snapshot{status: Kind.Resolved, generation: tokenGen, value: Some(data), error: None})
+  true
+}
+
+/// Commits an error if `tokenGen` matches the active generation; stale errors are ignored.
+@since("0.1.0")
+export fn fail[T](res: &ResourceRef[T], tokenGen: Int, message: Str) -> Bool {
+  let active = Result.unwrapOr(Sync.atomicIntLoad(&res.gen), 0)
+
+  if tokenGen != active { return false }
+
+  Signal.set(&res.state, Snapshot{status: Kind.Failed, generation: tokenGen, value: None, error: Some(message)})
+  true
+}
+
+/// Executes a loader function directly into `res` with stale-generation protection.
+@since("0.1.0")
+export fn load[T](res: &ResourceRef[T], loader: fn() -> Result[T, Str]) -> () {
+  let g = beginLoad(res)
+
+  match loader() {
+    case Ok(data) => { let _ = resolve(res, g, data) }
+    case Err(msg) => { let _ = fail(res, g, msg) }
+  }
+}
+
+/// Executes a loader function through a `PuduLangResilience.Pipeline` (retry, timeout, fallback, circuit breaker).
+@since("0.1.0")
+export fn loadResilient[T](
+  res: &ResourceRef[T],
+  pipeline: &ResiliencePipeline.Pipeline[T, Str],
+  loader: fn(ResilienceContext.Context) -> Result[T, Str]
+) -> () {
+  let g = beginLoad(res)
+
+  match ResiliencePipeline.run(pipeline, loader) {
+    case Ok(data) => { let _ = resolve(res, g, data) }
+    case Err(failure) => { let _ = fail(res, g, Resilience.describe(&failure)) }
+  }
+}
+
+/// Optimistically sets a local value, transitioning the resource to `Local` and invalidating in-flight loads.
+@since("0.1.0")
+export fn setLocal[T](res: &ResourceRef[T], nextVal: T) -> () {
+  let nextGen = Result.unwrapOr(Sync.atomicIntLoad(&res.gen), 0) + 1
+  let _ = Sync.atomicIntStore(&res.gen, nextGen)
+
+  Signal.set(&res.state, Snapshot{status: Kind.Local, generation: nextGen, value: Some(nextVal), error: None})
+}
+
+/// Reads the current resource value with reactive dependency tracking.
+@since("0.1.0")
+export fn value[T](res: &ResourceRef[T]) -> Option[T] { Signal.get(&res.state).value }
+
+/// Reads the current `ResourceStatus` with reactive dependency tracking.
+@since("0.1.0")
+export fn status[T](res: &ResourceRef[T]) -> Kind.ResourceStatus { Signal.get(&res.state).status }
+
+/// Reads the current error message (if in `Failed` state) with reactive dependency tracking.
+@since("0.1.0")
+export fn error[T](res: &ResourceRef[T]) -> Option[Str] { Signal.get(&res.state).error }
+
+/// Whether the resource currently holds a readable value (`Resolved`, `Reloading`, or `Local`).
+@since("0.1.0")
+export fn hasValue[T](res: &ResourceRef[T]) -> Bool { Kind.resourceSpec(status(res)).hasValue }
+
+/// Whether the resource is currently `Loading` or `Reloading`.
+@since("0.1.0")
+export fn isLoading[T](res: &ResourceRef[T]) -> Bool { Kind.resourceSpec(status(res)).busy }

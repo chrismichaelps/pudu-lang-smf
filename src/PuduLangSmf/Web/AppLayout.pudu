@@ -1,0 +1,138 @@
+/** @Smf.Web.AppLayout — reusable application layout shell following the Layout.pudu composition pattern */
+@since("0.1.0")
+module PuduLangSmf.Web.AppLayout
+
+import Std.Html.Build as H
+import Std.Html as Html
+import Std.Web.Style as S
+import PuduLangSmf.Constants.Limits as Limits
+import PuduLangSmf.Di.Injector as Injector
+import PuduLangSmf.Web.BridgeScript as Bridge
+import PuduLangSmf.Web.Hydration as Hydration
+import PuduLangSmf.Web.InspectorStyles as Styles
+
+/** @Smf.Web.AppLayout.NavItem — one navigation link in the application masthead */
+@since("0.1.0")
+export type NavItem = { href: Str, label: Str }
+
+/** @Smf.Web.AppLayout.AppShell — application-wide layout configuration */
+@since("0.1.0")
+export type AppShell = {
+  appName: Str,
+  brandHref: Str,
+  nav: Array[NavItem],
+  extraStyles: Option[S.Sheet],
+  footerText: Str
+}
+
+/// Creates an `AppShell` configuration with navigation links and optional extra `Std.Web.Style` sheet.
+@since("0.1.0")
+export fn shell(appName: Str, brandHref: Str, nav: Array[NavItem], footerText: Str) -> AppShell {
+  AppShell{appName: appName, brandHref: brandHref, nav: nav, extraStyles: None, footerText: footerText}
+}
+
+/// Renders a page or hero banner with label, h1 title, lead paragraph, and optional extra controls.
+@since("0.1.0")
+export fn banner(variant: Str, label: Str, title: Str, lead: Str, extra: Array[H.Node]) -> H.Node {
+  let classes = if variant.isEmpty() { "hero-banner" } else { "hero-banner " + variant }
+
+  H.header().class(classes).holding([
+      H.span().class("hero-banner-label").says(label),
+      H.h1().says(title),
+      if lead.isEmpty() { H.nothing() } else { H.p().says(lead) }
+    ].concat(extra))
+}
+
+/// Renders the application masthead with `aria-current="page"` on the active navigation link.
+fn masthead(cfg: &AppShell, activePath: Str) -> H.Node {
+  var links: Array[H.Node] = []
+
+  for item in cfg.nav {
+    let base = H.a().href(item.href).says(item.label)
+    let linked = if item.href == activePath { base.at("aria-current", "page") } else { base }
+
+    links = links.push(linked)
+  }
+
+  H.header().class("masthead").holding([
+      H.div().class("masthead-inner").holding([
+          H.a().class("brand").href(cfg.brandHref).says(cfg.appName),
+          H.nav().class("top-nav").at("aria-label", "Main navigation").holding(links)
+        ])
+    ])
+}
+
+/// Renders the shared application footer.
+fn footer(cfg: &AppShell) -> H.Node {
+  H.footer().class("footer").holding([
+      H.div().class("masthead-inner").holding([H.small().says(cfg.footerText)])
+    ])
+}
+
+/// Shared HTML document wrapper with skip link, styles, SSR hydration payload, and reactive bridge script.
+fn document(
+  cfg: &AppShell,
+  title: Str,
+  description: Str,
+  env: &Injector.Injector,
+  entries: &Array[Hydration.SignalEntry],
+  bodyClass: Str,
+  parts: Array[H.Node]
+) -> Html.Html {
+  let extraStyle = match cfg.extraStyles {
+    case Some(sh) => H.style().raw(S.render(&sh))
+    case None => H.nothing()
+  }
+  let stateTag = Hydration.stateScript(&env.rt, entries)
+  let baseBody = H.body().at(Limits.ATTR_INSPECTOR, "true")
+  let body = if bodyClass.isEmpty() { baseBody } else { baseBody.class(bodyClass) }
+
+  H.html().lang("en").holding([
+      H.head().holding([
+          H.meta().at("charset", "utf-8"),
+          H.meta().name("viewport").at("content", "width=device-width, initial-scale=1"),
+          H.meta().name("description").at("content", description),
+          H.tag("title").says(title),
+          Styles.styleNode(),
+          extraStyle
+        ]),
+      body.holding(parts.concat([stateTag, Bridge.scriptNode()]))
+    ]).html()
+}
+
+/// Renders a standard document page: skip link, masthead, `<main id="content" class="shell">`, and footer.
+@since("0.1.0")
+export fn page(
+  cfg: &AppShell,
+  title: Str,
+  description: Str,
+  activePath: Str,
+  env: &Injector.Injector,
+  entries: &Array[Hydration.SignalEntry],
+  content: H.Node
+) -> Html.Html {
+  document(cfg, title, description, env, entries, "", [
+      H.a().class("skip").href("#content").says("Skip to content"),
+      masthead(cfg, activePath),
+      H.main().id("content").class("shell").holding([content]),
+      footer(cfg)
+    ])
+}
+
+/// Renders a full-window workspace/tool page: skip link, masthead, and `<main id="content" class="workspace-shell">` without a footer.
+@since("0.1.0")
+export fn workspace(
+  cfg: &AppShell,
+  title: Str,
+  description: Str,
+  activePath: Str,
+  env: &Injector.Injector,
+  entries: &Array[Hydration.SignalEntry],
+  content: H.Node
+) -> Html.Html {
+  document(cfg, title, description, env, entries, "workspace-page", [
+      H.a().class("skip").href("#content").says("Skip to content"),
+      masthead(cfg, activePath),
+      H.main().id("content").class("workspace-shell").holding([content])
+    ])
+}

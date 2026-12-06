@@ -1,0 +1,106 @@
+/** @Smf.Web.Component — declarative component model with scoped DI, lifecycle hooks, host bindings, and content projection */
+@since("0.1.0")
+module PuduLangSmf.Web.Component
+
+import Std.Html.Build as H
+import Std.Html as Html
+import Std.Map as Map
+import Std.Web.Style as S
+import PuduLangSmf.Core.DestroyRef as DestroyRef
+import PuduLangSmf.Di.Injector as Injector
+
+/** @Smf.Web.Component.Context — active injection context and projected content slots passed to a component template */
+@since("0.1.0")
+export type Context = {
+  injector: Injector.Injector,
+  destroyRef: DestroyRef.DestroyRef,
+  slots: Map[Str, H.Node]
+}
+
+/** @Smf.Web.Component.Spec — declarative component definition with providers, host bindings, styles, and lifecycle hooks */
+@since("0.1.0")
+export type Spec = {
+  selector: Str,
+  providers: Array[Injector.Provider],
+  hostAttrs: Array[(Str, Str)],
+  styles: Option[S.Sheet],
+  onInit: fn(&Context) -> (),
+  afterRender: fn(&Context) -> (),
+  onDestroy: fn() -> (),
+  template: fn(&Context) -> H.Node
+}
+
+/** @Smf.Web.Component.ComponentRef — mounted component instance owning its host Injector, DestroyRef, and rendered node */
+@since("0.1.0")
+export type ComponentRef = {
+  selector: Str,
+  injector: Injector.Injector,
+  destroyHandle: DestroyRef.DestroyRef,
+  node: H.Node
+}
+
+/// Default no-op lifecycle hook.
+fn noopCtx(_ctx: &Context) -> () { () }
+
+/// Default no-op teardown hook.
+fn noopDestroy() -> () { () }
+
+/// Creates a minimal component `Spec` with `selector` and `template`; override providers, styles, or hooks via record spread.
+@since("0.1.0")
+export fn define(selector: Str, template: fn(&Context) -> H.Node) -> Spec {
+  Spec {
+    selector: selector,
+    providers: [],
+    hostAttrs: [],
+    styles: None,
+    onInit: noopCtx,
+    afterRender: noopCtx,
+    onDestroy: noopDestroy,
+    template: template
+  }
+}
+
+/// Projects a named content slot from `ctx.slots`, falling back to `fallback` when absent.
+@since("0.1.0")
+export fn project(ctx: &Context, slotName: Str, fallback: H.Node) -> H.Node {
+  match ctx.slots.get(slotName) {
+    case Some(node) => node
+    case None => fallback
+  }
+}
+
+/// Mounts `spec` inside `parent` with projected `slots`, running `onInit` -> `template` -> `afterRender` and wiring `onDestroy`.
+@since("0.1.0")
+export fn mount(parent: &Injector.Injector, spec: &Spec, slots: Map[Str, H.Node]) -> ComponentRef {
+  let hostInj = Injector.createHost(parent, spec.selector, spec.providers)
+  let dRef = Injector.destroyRef(&hostInj)
+
+  DestroyRef.onDestroy(&dRef, spec.onDestroy)
+  let ctx = Context{injector: hostInj, destroyRef: dRef, slots: slots}
+  let initFn = spec.onInit
+
+  initFn(&ctx)
+  let renderFn = spec.template
+  let body = renderFn(&ctx)
+  let styleTag = match spec.styles {
+    case Some(sh) => H.style().raw(S.render(&sh))
+    case None => H.nothing()
+  }
+  var host = H.tag(spec.selector).at("data-smf-component", spec.selector)
+
+  for attr in spec.hostAttrs { host = host.at(attr[0], attr[1]) }
+
+  let rendered = host.holding([styleTag, body])
+  let afterFn = spec.afterRender
+
+  afterFn(&ctx)
+  ComponentRef{selector: spec.selector, injector: hostInj, destroyHandle: dRef, node: rendered}
+}
+
+/// Renders a mounted component's HTML text.
+@since("0.1.0")
+export fn html(comp: &ComponentRef) -> Str { Html.render(&comp.node.html()) }
+
+/// Destroys a mounted component, firing its `onDestroy` hook and cascading to child injectors and effects.
+@since("0.1.0")
+export fn destroy(comp: &ComponentRef) -> () { Injector.destroy(&comp.injector) }

@@ -1,0 +1,48 @@
+---
+type: module
+path: "@root/src/PuduLangSmf/Core/Epoch.pudu"
+fidelity: Active
+grammar: "[[grammar/pudu]]"
+tags: [module]
+aliases: [PuduLangSmf.Core.Epoch]
+---
+
+# PuduLangSmf.Core.Epoch
+
+## Purpose
+
+isolated lock-free reactive runtime holding epoch, node IDs, and dependency capture stack
+
+## Interface
+
+### Signatures
+
+```pudu
+export type ProducerRef
+export type Runtime
+export fn create() -> Runtime
+export fn current(rt: &Runtime) -> Int
+export fn bump(rt: &Runtime) -> Int
+export fn allocId(rt: &Runtime) -> Int
+export fn recordRead(rt: &Runtime, producer: ProducerRef) -> ()
+export fn capture[T](rt: &Runtime, action: fn() -> T) -> (T, Array[ProducerRef])
+export fn untracked[T](rt: &Runtime, action: fn() -> T) -> T
+```
+
+## Algorithm
+
+Implements `PuduLangSmf.Core.Epoch` within its assigned pure dependency layer, preserving typed contracts, lifecycle attributes, and zero upward dependencies.
+
+## Negative Logic (Prohibited Paths)
+
+- Never import effectful `Std.*` modules; every shipped layer is pure.
+- Never violate the layer catalog in `tools/Layers/Catalog.pudu`.
+
+## Grill Log
+
+- **Q:** Why keep `PuduLangSmf.Core.Epoch` isolated in its own pure layer module?
+  **A:** Separating `PuduLangSmf.Core.Epoch` preserves acyclic dependency layers, keeps every module well below 500 lines, and makes root-cause analysis immediate. _Rejected:_ collapsing unrelated concerns into monolithic files.
+
+## Referenced by
+
+[[src/PuduLangSmf/Core/_MOC]]

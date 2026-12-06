@@ -1,0 +1,270 @@
+/** @Smf.Di.Injector — hierarchical dependency injection with multi-providers, modifiers, and isolated runtime */
+@since("0.1.0")
+module PuduLangSmf.Di.Injector
+
+import Std.Map as Map
+import Std.Result as Result
+import Std.Sync as Sync
+import PuduLangSmf.Constants.Limits as Limits
+import PuduLangSmf.Core.DestroyRef as DestroyRef
+import PuduLangSmf.Core.Epoch as Epoch
+import PuduLangSmf.Core.Kind as Kind
+import PuduLangSmf.Di.Token as Token
+
+/** @Smf.Di.Injector.DiError — structured dependency injection resolution error */
+@since("0.1.0")
+export type DiError
+  = NotFound(Str)
+  | AliasCycle(Str)
+  | MultiMismatch(Str)
+
+/** @Smf.Di.Injector.Provider — binding entry dispatched by Core.Kind.ProviderKind */
+@since("0.1.0")
+export type Provider = {
+  kind: Kind.ProviderKind,
+  tokenId: Str,
+  value: Str,
+  factory: fn(&Injector) -> Str,
+  aliasTarget: Str,
+  multi: Bool
+}
+
+/** @Smf.Di.Injector.Layer — one node in an injector's ancestor chain */
+type Layer = {
+  name: Str,
+  isHost: Bool,
+  singles: Map[Str, Provider],
+  multis: Map[Str, Array[Provider]],
+  cache: Sync.Cell[Map[Str, Str]]
+}
+
+/** @Smf.Di.Injector.Injector — hierarchical DI container owning an isolated reactive Runtime and DestroyRef */
+@since("0.1.0")
+export type Injector = {
+  name: Str,
+  rt: Epoch.Runtime,
+  layers: Array[Layer],
+  destroyHandle: DestroyRef.DestroyRef
+}
+
+/// Default empty factory for value/alias providers.
+fn noFactory(_inj: &Injector) -> Str { "" }
+
+/// Binds a constant value to `tok`.
+@since("0.1.0")
+export fn useValue(tok: &Token.InjectionToken, value: Str) -> Provider {
+  Provider{kind: Kind.UseValue, tokenId: tok.id, value: value, factory: noFactory, aliasTarget: "", multi: false}
+}
+
+/// Binds a factory function to `tok`, memoized per injector layer.
+@since("0.1.0")
+export fn useFactory(tok: &Token.InjectionToken, make: fn(&Injector) -> Str) -> Provider {
+  Provider{kind: Kind.UseFactory, tokenId: tok.id, value: "", factory: make, aliasTarget: "", multi: false}
+}
+
+/// Aliases `tok` to resolve through `target`.
+@since("0.1.0")
+export fn useExisting(tok: &Token.InjectionToken, target: &Token.InjectionToken) -> Provider {
+  Provider{kind: Kind.UseExisting, tokenId: tok.id, value: "", factory: noFactory, aliasTarget: target.id, multi: false}
+}
+
+/// Appends a value to a multi-provider extension-point token.
+@since("0.1.0")
+export fn useMultiValue(tok: &Token.InjectionToken, value: Str) -> Provider {
+  Provider{kind: Kind.Multi, tokenId: tok.id, value: value, factory: noFactory, aliasTarget: "", multi: true}
+}
+
+/// Appends a factory entry to a multi-provider extension-point token.
+@since("0.1.0")
+export fn useMultiFactory(tok: &Token.InjectionToken, make: fn(&Injector) -> Str) -> Provider {
+  Provider{kind: Kind.Multi, tokenId: tok.id, value: "", factory: make, aliasTarget: "", multi: true}
+}
+
+/// Builds one injector layer from a list of providers.
+fn buildLayer(name: Str, isHost: Bool, providers: Array[Provider]) -> Layer {
+  var singles: Map[Str, Provider] = Map.empty()
+  var multis: Map[Str, Array[Provider]] = Map.empty()
+
+  for prov in providers {
+    if prov.multi || prov.kind == Kind.Multi {
+      let existing = Map.getOr(&multis, prov.tokenId, [])
+
+      multis = Map.insert(&multis, prov.tokenId, existing.push(prov))
+    } else {
+      singles = Map.insert(&singles, prov.tokenId, prov)
+    }
+  }
+
+  Layer{name: name, isHost: isHost, singles: singles, multis: multis, cache: Sync.cell(Map.empty())}
+}
+
+/// Creates a root `EnvironmentInjector` owning its own isolated reactive `Runtime` and `DestroyRef`.
+@since("0.1.0")
+export fn createEnvironment(name: Str, providers: Array[Provider]) -> Injector {
+  Injector {
+    name: name,
+    rt: Epoch.create(),
+    layers: [buildLayer(name, true, providers)],
+    destroyHandle: DestroyRef.create()
+  }
+}
+
+/// Creates a child injector inheriting its parent's reactive runtime and ancestor layers.
+@since("0.1.0")
+export fn createChild(parent: &Injector, name: Str, providers: Array[Provider]) -> Injector {
+  let local = buildLayer(name, false, providers)
+  let childRef = DestroyRef.create()
+  let childCopy = childRef
+
+  DestroyRef.onDestroy(&parent.destroyHandle, fn() -> () { DestroyRef.destroy(&childCopy) })
+  Injector{name: name, rt: parent.rt, layers: [local].concat(parent.layers), destroyHandle: childRef}
+}
+
+/// Creates a host-boundary child injector (stops `hostOnly` resolution).
+@since("0.1.0")
+export fn createHost(parent: &Injector, name: Str, providers: Array[Provider]) -> Injector {
+  let local = buildLayer(name, true, providers)
+  let childRef = DestroyRef.create()
+  let childCopy = childRef
+
+  DestroyRef.onDestroy(&parent.destroyHandle, fn() -> () { DestroyRef.destroy(&childCopy) })
+  Injector{name: name, rt: parent.rt, layers: [local].concat(parent.layers), destroyHandle: childRef}
+}
+
+/// Evaluates one provider using the `ProviderKind` factory dispatch table.
+fn providerEval() -> Map[Kind.ProviderKind, fn(&Injector, &Layer, &Provider, Int) -> Result[Str, DiError]] {
+  mapOf([
+      (Kind.UseValue, fn(_inj: &Injector, _layer: &Layer, prov: &Provider, _d: Int) -> Result[Str, DiError] { Ok(prov.value) }),
+      (Kind.UseFactory, fn(inj: &Injector, layer: &Layer, prov: &Provider, _d: Int) -> Result[Str, DiError] {
+          let cached = Result.unwrapOr(Sync.get(&layer.cache), Map.empty())
+
+          match cached.get(prov.tokenId) {
+            case Some(v) => Ok(v)
+            case None => {
+              let make = prov.factory
+              let built = make(inj)
+              let _ = Sync.set(&layer.cache, Map.insert(&cached, prov.tokenId, built))
+
+              Ok(built)
+            }
+          }
+        }),
+      (Kind.UseExisting, fn(inj: &Injector, _layer: &Layer, prov: &Provider, depth: Int) -> Result[Str, DiError] {
+          resolveById(inj, prov.aliasTarget, Token.defaultOptions(), depth + 1)
+        }),
+      (Kind.Multi, fn(inj: &Injector, _layer: &Layer, prov: &Provider, _d: Int) -> Result[Str, DiError] {
+          if !prov.value.isEmpty() { Ok(prov.value) } else {
+            let make = prov.factory
+
+            Ok(make(inj))
+          }
+        })
+    ])
+}
+
+/// Resolves a single-provider token ID across the injector's layers honoring `InjectOptions`.
+fn resolveById(inj: &Injector, id: Str, opts: Token.InjectOptions, depth: Int) -> Result[Str, DiError] {
+  if depth > Limits.MAX_ALIAS_DEPTH { return Err(AliasCycle(id)) }
+
+  let start = if opts.skipSelf { 1 } else { 0 }
+  var idx = start
+
+  while idx < inj.layers.length() {
+    let layer = inj.layers[idx]
+
+    if let Some(prov) = layer.singles.get(id) {
+      let table = providerEval()
+
+      return match table.get(prov.kind) {
+        case Some(eval) => eval(inj, &layer, &prov, depth)
+        case None => Err(NotFound(id))
+      }
+    }
+
+    if opts.self { return Err(NotFound(id)) }
+    if opts.host && layer.isHost { return Err(NotFound(id)) }
+
+    idx = idx + 1
+  }
+
+  Err(NotFound(id))
+}
+
+/// Resolves `tok` in `inj` using explicit `InjectOptions`.
+@since("0.1.0")
+export fn injectWith(inj: &Injector, tok: &Token.InjectionToken, opts: Token.InjectOptions) -> Result[Option[Str], DiError] {
+  if tok.multi { return Err(MultiMismatch(tok.id)) }
+
+  match resolveById(inj, tok.id, opts, 0) {
+    case Ok(found) => Ok(Some(found))
+    case Err(NotFound(_)) => match tok.factory {
+      case Some(make) => if opts.self || opts.host {
+        if opts.optional { Ok(None) } else { Err(NotFound(tok.id)) }
+      } else {
+        Ok(Some(make()))
+      }
+      case None => if opts.optional { Ok(None) } else { Err(NotFound(tok.id)) }
+    }
+    case Err(other) => Err(other)
+  }
+}
+
+/// Resolves a required token `tok` in `inj`.
+@since("0.1.0")
+export fn inject(inj: &Injector, tok: &Token.InjectionToken) -> Result[Str, DiError] {
+  let found = injectWith(inj, tok, Token.defaultOptions()) ?
+
+  match found {
+    case Some(v) => Ok(v)
+    case None => Err(NotFound(tok.id))
+  }
+}
+
+/// Resolves an optional token `tok` in `inj`, returning `None` when unbound.
+@since("0.1.0")
+export fn injectOptional(inj: &Injector, tok: &Token.InjectionToken) -> Option[Str] {
+  match injectWith(inj, tok, Token.optional()) {
+    case Ok(found) => found
+    case Err(_) => None
+  }
+}
+
+/// Collects all multi-provider values registered for `tok` from root down to local injector.
+@since("0.1.0")
+export fn injectMulti(inj: &Injector, tok: &Token.InjectionToken) -> Array[Str] {
+  var collected: Array[Str] = []
+  var idx = inj.layers.length() - 1
+
+  while idx >= 0 {
+    let layer = inj.layers[idx]
+
+    let table = providerEval()
+
+    for prov in Map.getOr(&layer.multis, tok.id, []) {
+      match table.get(prov.kind) {
+        case Some(eval) => if let Ok(v) = eval(inj, &layer, &prov, 0) { collected = collected.push(v) }
+        case None => {}
+      }
+    }
+
+    idx = idx - 1
+  }
+
+  collected
+}
+
+/// Executes `action` with `inj` passed as the active injection context.
+@since("0.1.0")
+export fn runInInjectionContext[T](inj: &Injector, action: fn(&Injector) -> T) -> T { action(inj) }
+
+/// Returns the isolated reactive `Runtime` owned by `inj`.
+@since("0.1.0")
+export fn runtime(inj: &Injector) -> Epoch.Runtime { inj.rt }
+
+/// Returns the injector's `DestroyRef` for registering teardown hooks.
+@since("0.1.0")
+export fn destroyRef(inj: &Injector) -> DestroyRef.DestroyRef { inj.destroyHandle }
+
+/// Destroys the injector and cascades destruction to all child injectors and registered hooks.
+@since("0.1.0")
+export fn destroy(inj: &Injector) -> () { DestroyRef.destroy(&inj.destroyHandle) }

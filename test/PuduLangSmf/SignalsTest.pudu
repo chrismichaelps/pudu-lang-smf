@@ -1,0 +1,126 @@
+/** @Test.Signals.Suite — verifies generic Signal, lazy Computed, LinkedSignal, Effect, Binding, untracked, and Track */
+module PuduLangSmf.SignalsTest
+
+import Std.Io as Io
+import Std.Result as Result
+import Std.Sync as Sync
+import Std.Test as Test
+import PuduLangSmf.Di.Injector as Injector
+import PuduLangSmf.Signals.Binding as Binding
+import PuduLangSmf.Signals.Computed as Computed
+import PuduLangSmf.Signals.Effect as Effect
+import PuduLangSmf.Signals.Linked as Linked
+import PuduLangSmf.Signals.Signal as Signal
+import PuduLangSmf.Signals.Track as Track
+import PuduLangSmf as Smf
+
+/// Verifies lazy diamond computed signals with automatic dependency tracking and equality short-circuiting.
+fn checkComputedDiamond() -> Bool {
+  let env = Smf.createEnvironment("sig-test", [])
+  let evals = Sync.counter(0)
+  let base = Smf.signal(&env, 2)
+  let left = Smf.computed(&env, fn() -> Int { Signal.get(&base) * 10 })
+  let right = Smf.computed(&env, fn() -> Int { Signal.get(&base) + 1 })
+  let total = Smf.computed(&env, fn() -> Int {
+      let _ = Sync.increment(&evals, 1)
+
+      Computed.get(&left) + Computed.get(&right)
+    })
+  let v1 = Computed.get(&total)
+  let v1Cached = Computed.get(&total)
+  Signal.set(&base, 2)
+  let v1Same = Computed.get(&total)
+  Signal.set(&base, 5)
+  let v2 = Computed.get(&total)
+  let count = Result.unwrapOr(Sync.count(&evals), 0)
+
+  v1 == 23 && v1Cached == 23 && v1Same == 23 && v2 == 56 && count == 2
+}
+
+/// Verifies LinkedSignal supports local override and automatically resets when source changes.
+fn checkLinkedSignal() -> Bool {
+  let env = Smf.createEnvironment("linked-test", [])
+  let options = Smf.signal(&env, ["Standard", "Express"])
+  let selected = Smf.linkedSignal(&env, Signal.asReadonly(&options), fn(opts: Array[Str], _prev: Option[Linked.Previous[Array[Str], Str]]) -> Str {
+      opts[0]
+    })
+  let first = Linked.get(&selected)
+  Linked.set(&selected, "Express")
+  let manual = Linked.get(&selected)
+  Signal.set(&options, ["Overnight", "Priority"])
+  let reset = Linked.get(&selected)
+
+  first == "Standard" && manual == "Express" && reset == "Overnight"
+}
+
+/// Verifies Effect with cleanup hooks, untracked reads, and automatic DestroyRef cascade.
+fn checkEffectAndDestroy() -> Bool {
+  let env = Smf.createEnvironment("eff-test", [])
+  let count = Smf.signal(&env, 1)
+  let ignored = Smf.signal(&env, 100)
+  let cleanups = Sync.counter(0)
+  let eff = Smf.effect(&env, fn(onCleanup: fn(fn() -> ()) -> ()) -> () {
+      let _ = Signal.get(&count)
+      let _ = Smf.untracked(&env, fn() -> Int { Signal.get(&ignored) })
+
+      onCleanup(fn() -> () { let _ = Sync.increment(&cleanups, 1) })
+    })
+  Signal.set(&ignored, 200)
+  let didRunIgnored = Effect.sync(&eff)
+  Signal.set(&count, 2)
+  let didRunTracked = Effect.sync(&eff)
+  Injector.destroy(&env)
+  let cleanCount = Result.unwrapOr(Sync.count(&cleanups), 0)
+
+  !didRunIgnored && didRunTracked && Effect.runCount(&eff) == 2 && Effect.isDestroyed(&eff) && cleanCount == 2
+}
+
+/// Verifies component InputSignal, OutputEmitter, and two-way ModelSignal.
+fn checkBindings() -> Bool {
+  let env = Smf.createEnvironment("bind-test", [])
+  let title = Smf.input(&env, "title", "Default")
+  let req: Binding.InputSignal[Int] = Binding.inputRequired(&env.rt, "id")
+  let beforeBind = Binding.readInput(&req)
+  Binding.bindInput(&req, 42)
+  let afterBind = Binding.readInput(&req)
+  let emitted: Sync.Cell[Str] = Sync.cell("")
+  let out: Binding.OutputEmitter[Str] = Smf.output("saved")
+  Binding.subscribe(&out, fn(msg: Str) -> () { let _ = Sync.set(&emitted, msg) })
+  Binding.emit(&out, "ok")
+  let checked = Smf.model(&env, "checked", false)
+  let modelLog: Sync.Cell[Bool] = Sync.cell(false)
+  Binding.subscribe(&checked.changed, fn(v: Bool) -> () { let _ = Sync.set(&modelLog, v) })
+  Binding.setModel(&checked, true)
+
+  Binding.readInput(&title) == Ok("Default")
+    && beforeBind != Ok(42)
+    && afterBind == Ok(42)
+    && Result.unwrapOr(Sync.get(&emitted), "") == "ok"
+    && Binding.getModel(&checked)
+    && Result.unwrapOr(Sync.get(&modelLog), false)
+}
+
+/// Verifies O(N) keyed Track.diff reconciliation.
+fn checkTrack() -> Bool {
+  let d = Track.diff(&["a", "b", "c"], &["b", "d", "a"], |s: &Str| *s)
+
+  d.added == ["d"] && d.removed == ["c"] && d.retained == ["b", "a"] && d.moved == ["b", "a"]
+}
+
+/// Runs the signals test suite.
+fn main() -> Int {
+  let checks = Test.suite("Signals", &[
+      Test.that("lazy diamond computed tracks dependencies automatically and short-circuits equal writes", checkComputedDiamond()),
+      Test.that("LinkedSignal supports local writes and resets when source signal changes", checkLinkedSignal()),
+      Test.that("Effect tracks dependencies, honors untracked, runs cleanups, and cascades on Injector.destroy", checkEffectAndDestroy()),
+      Test.that("component InputSignal, OutputEmitter, and two-way ModelSignal work reactively", checkBindings()),
+      Test.that("Track.diff computes minimal keyed list reconciliation", checkTrack())
+    ])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}

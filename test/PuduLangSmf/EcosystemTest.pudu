@@ -1,0 +1,119 @@
+/** @Test.Ecosystem.Suite — verifies Resource (with Resilience), SignalStore (with Mediator), Entities, and SignalForm (with Validator) */
+module PuduLangSmf.EcosystemTest
+
+import Std.Io as Io
+import Std.Result as Result
+import Std.Sync as Sync
+import Std.Test as Test
+import PuduLangMediator as Messaging
+import PuduLangResilience.Context as ResilienceContext
+import PuduLangResilience.Pipeline as ResiliencePipeline
+import PuduLangResilience.Retry as Retry
+import PuduLangSmf.Core.Kind as Kind
+import PuduLangSmf.Forms.SignalForm as SignalForm
+import PuduLangSmf.Resource.Resource as Resource
+import PuduLangSmf.Signals.Computed as Computed
+import PuduLangSmf as Smf
+import PuduLangSmf.Store.Entities as Entities
+import PuduLangSmf.Store.SignalStore as SignalStore
+import PuduLangValidator.Rule as Rule
+import PuduLangValidator.Rules.Text as TextRules
+import PuduLangValidator.Validator as Validator
+
+/** @Test.Ecosystem.Profile — sample model validated by PuduLangValidator inside SignalForm */
+type Profile = { email: Str, name: Str }
+
+/// Verifies 6-state Resource with stale-generation guard, Local optimistic override, and PuduLangResilience retry.
+fn checkResource() -> Bool {
+  let env = Smf.createEnvironment("res-test", [])
+  let res: Resource.ResourceRef[Str] = Smf.resource(&env, "user")
+  let g1 = Resource.beginLoad(&res)
+  let g2 = Resource.beginLoad(&res)
+  let staleAccepted = Resource.resolve(&res, g1, "stale")
+  let freshAccepted = Resource.resolve(&res, g2, "fresh")
+  let g3 = Resource.beginLoad(&res)
+  let reloadingKept = Resource.status(&res) == Kind.Reloading && Resource.value(&res) == Some("fresh")
+  let _ = Resource.fail(&res, g3, "offline")
+  let wasError = Resource.status(&res) == Kind.Failed && Resource.error(&res) == Some("offline")
+  Resource.setLocal(&res, "optimistic")
+  let wasLocal = Resource.status(&res) == Kind.Local && Resource.value(&res) == Some("optimistic")
+  let builtPipe = ResiliencePipeline.build([Retry.strategy(Retry.Options{..Retry.defaults(), maxRetryAttempts: 2, delay: 1})])
+  let attempts = Sync.counter(0)
+  let retried = match builtPipe {
+    case Ok(pipe) => {
+      Resource.loadResilient(&res, &pipe, fn(_ctx: ResilienceContext.Context) -> Result[Str, Str] {
+          let n = Result.unwrapOr(Sync.increment(&attempts, 1), 0)
+
+          if n < 2 { Err("transient") } else { Ok("recovered") }
+        })
+      Resource.status(&res) == Kind.Resolved && Resource.value(&res) == Some("recovered")
+    }
+    case Err(_) => false
+  }
+
+  !staleAccepted && freshAccepted && reloadingKept && wasError && wasLocal && retried
+}
+
+/// Verifies SignalStore selectors, Mediator outcomes, EntityCollection, and time-travel undo/redo.
+fn checkStoreAndEntities() -> Bool {
+  let env = Smf.createEnvironment("store-test", [])
+  let st = Smf.store(&env, "counter", 0)
+  let doubled = SignalStore.select(&st, |n: &Int| *n * 2)
+  SignalStore.patchState(&st, "inc", |n: Int| n + 1)
+  let okRes = SignalStore.dispatchOutcome(&st, "add-4", |n: &Int| Messaging.succeed(*n + 4))
+  let badRes: Messaging.Outcome[Int, Str] = SignalStore.dispatchOutcome(&st, "deny", |_n: &Int| Messaging.refuse("forbidden"))
+  let vBeforeUndo = Computed.get(&doubled)
+  let didUndo = SignalStore.undo(&st)
+  let vAfterUndo = Computed.get(&doubled)
+  let didRedo = SignalStore.redo(&st)
+  let vAfterRedo = Computed.get(&doubled)
+  let col0: Entities.EntityCollection[Str] = Smf.entities()
+  let col1 = Entities.upsertMany(&col0, &[("u1", "Ada"), ("u2", "Grace")])
+  let col2 = Entities.patch(&col1, "u2", |s: Str| s + " Hopper")
+  let col3 = Entities.remove(&col2, "u1")
+
+  okRes == Ok(5)
+    && badRes == Err(Messaging.Refused("forbidden"))
+    && vBeforeUndo == 10
+    && didUndo
+    && vAfterUndo == 2
+    && didRedo
+    && vAfterRedo == 10
+    && SignalStore.actionLog(&st) == ["inc", "add-4"]
+    && Entities.count(&col3) == 1
+    && Entities.get(&col3, "u2") == Some("Grace Hopper")
+}
+
+/// Verifies schema-driven SignalForm powered by PuduLangValidator.
+fn checkSignalForm() -> Bool {
+  let env = Smf.createEnvironment("form-test", [])
+  let emailRule = Rule.build(TextRules.emailAddress(TextRules.notEmpty(Rule.ruleFor("email", |p: Profile| p.email))))
+  let nameRule = Rule.build(TextRules.minimumLength(TextRules.notEmpty(Rule.ruleFor("name", |p: Profile| p.name)), 2))
+  let schema = Validator.add(Validator.add(Validator.create(), emailRule), nameRule)
+  let model = Smf.signal(&env, Profile{email: "", name: "A"})
+  let form = Smf.form(model, schema)
+  let badInitial = !SignalForm.isValid(&form) && SignalForm.field(&form, "email").invalid
+  SignalForm.updateField(&form, "email", |p: Profile| Profile{..p, email: "ada@pudu.org"})
+  SignalForm.updateField(&form, "name", |p: Profile| Profile{..p, name: "Ada"})
+  SignalForm.markTouched(&form, "email")
+  let emailState = SignalForm.field(&form, "email")
+  let goodAfter = SignalForm.isValid(&form) && emailState.valid && emailState.dirty && emailState.touched
+
+  badInitial && goodAfter
+}
+
+/// Runs the ecosystem integration test suite.
+fn main() -> Int {
+  let checks = Test.suite("Ecosystem", &[
+      Test.that("Resource manages 6 states, stale guards, Local override, and PuduLangResilience retry", checkResource()),
+      Test.that("SignalStore composes selectors, PuduLangMediator outcomes, Entities, and time-travel", checkStoreAndEntities()),
+      Test.that("SignalForm reactively validates model signals through PuduLangValidator", checkSignalForm())
+    ])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}

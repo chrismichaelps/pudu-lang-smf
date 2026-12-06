@@ -1,0 +1,50 @@
+/** @Smf.Web.Defer — deferred view blocks and incremental hydration triggers */
+@since("0.1.0")
+module PuduLangSmf.Web.Defer
+
+import Std.Html.Build as H
+import Std.Option as Option
+
+/** @Smf.Web.Defer.TriggerKind — declarative trigger controlling when a deferred block loads or hydrates */
+@since("0.1.0")
+export type TriggerKind = OnIdle | OnViewport | OnInteraction | OnHover | OnImmediate | When
+
+/** @Smf.Web.Defer.DeferSpec — typed slots for a deferred view block */
+@since("0.1.0")
+export type DeferSpec = {
+  id: Str,
+  trigger: TriggerKind,
+  hydrateOn: TriggerKind,
+  ready: Bool,
+  placeholder: H.Node,
+  loading: H.Node,
+  content: H.Node
+}
+
+/// Factory table mapping each `TriggerKind` to its serialized HTML attribute value.
+@since("0.1.0")
+export const TRIGGER_ATTRS: Map[TriggerKind, Str] = mapOf([
+    (OnIdle, "idle"),
+    (OnViewport, "viewport"),
+    (OnInteraction, "interaction"),
+    (OnHover, "hover"),
+    (OnImmediate, "immediate"),
+    (When, "when")
+  ])
+
+/// Returns the factory-dispatched attribute value for `trigger`.
+@since("0.1.0")
+export fn triggerAttr(trigger: TriggerKind) -> Str { Option.unwrapOr(TRIGGER_ATTRS.get(trigger), "idle") }
+
+/// Renders a deferred view block with incremental hydration metadata attributes.
+@since("0.1.0")
+export fn render(spec: &DeferSpec) -> H.Node {
+  let body = if spec.ready { spec.content } else { spec.placeholder }
+
+  H.div()
+    .at("data-smf-defer", spec.id)
+    .at("data-smf-trigger", triggerAttr(spec.trigger))
+    .at("data-smf-hydrate", triggerAttr(spec.hydrateOn))
+    .at("data-smf-ready", if spec.ready { "true" } else { "false" })
+    .holding([body])
+}

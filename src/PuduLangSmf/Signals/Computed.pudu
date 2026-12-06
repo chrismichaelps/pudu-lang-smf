@@ -1,0 +1,151 @@
+/** @Smf.Signals.Computed — lazy memoized derived signals with automatic dependency tracking */
+@since("0.1.0")
+module PuduLangSmf.Signals.Computed
+
+import Std.Sync as Sync
+import PuduLangSmf.Core.Epoch as Epoch
+import PuduLangSmf.Signals.Signal as Signal
+
+/** @Smf.Signals.Computed.Cache — internal memoization state of a Computed[T] */
+type Cache[T] = {
+  initialized: Bool,
+  computing: Bool,
+  value: Option[T],
+  version: Int,
+  lastCleanEpoch: Int,
+  deps: Array[(Epoch.ProducerRef, Int)]
+}
+
+/** @Smf.Signals.Computed.Computed — lazy read-only derived signal with glitch-free pull validation */
+@since("0.1.0")
+export type Computed[T] = {
+  id: Int,
+  rt: Epoch.Runtime,
+  cache: Sync.Cell[Cache[T]],
+  derive: fn() -> T,
+  equal: fn(&T, &T) -> Bool
+}
+
+/// Default structural equality comparator.
+fn defaultEqual[T](left: &T, right: &T) -> Bool { *left == *right }
+
+/// Creates a lazy memoized computed signal with automatic dependency tracking and structural equality.
+@since("0.1.0")
+export fn create[T](rt: &Epoch.Runtime, derive: fn() -> T) -> Computed[T] {
+  createWith(rt, derive, defaultEqual)
+}
+
+/// Creates a lazy memoized computed signal with a custom equality comparator.
+@since("0.1.0")
+export fn createWith[T](rt: &Epoch.Runtime, derive: fn() -> T, equal: fn(&T, &T) -> Bool) -> Computed[T] {
+  let init: Cache[T] = Cache {
+    initialized: false,
+    computing: false,
+    value: None,
+    version: 0,
+    lastCleanEpoch: 0,
+    deps: []
+  }
+
+  Computed{id: Epoch.allocId(rt), rt: *rt, cache: Sync.cell(init), derive: derive, equal: equal}
+}
+
+/// Checks whether any recorded producer dependency has advanced past its last seen version.
+fn needsRecompute[T](rt: &Epoch.Runtime, cache: &Cache[T]) -> Bool {
+  if !cache.initialized { return true }
+
+  let globalEpoch = Epoch.current(rt)
+
+  if cache.lastCleanEpoch == globalEpoch { return false }
+
+  for entry in cache.deps {
+    let probe = entry[0].readVersion
+
+    if probe() != entry[1] { return true }
+  }
+
+  false
+}
+
+/// Evaluates or returns the memoized value of `comp` without recording a dependency in an outer consumer.
+@since("0.1.0")
+export fn peek[T](comp: &Computed[T]) -> T {
+  let cur = match Sync.get(&comp.cache) {
+    case Ok(c) => c
+    case Err(_) => panic("PuduLangSmf.Signals.Computed: computed cache was disposed")
+  }
+
+  if cur.computing { panic("PuduLangSmf.Signals.Computed: cyclic dependency detected in computed signal") }
+
+  if !needsRecompute(&comp.rt, &cur) {
+    let refreshed = Cache{..cur, lastCleanEpoch: Epoch.current(&comp.rt)}
+    let _ = Sync.set(&comp.cache, refreshed)
+
+    if let Some(v) = cur.value { return v }
+  }
+
+  let _ = Sync.set(&comp.cache, Cache{..cur, computing: true})
+  let captured = Epoch.capture(&comp.rt, comp.derive)
+  let nextVal = captured[0]
+  let producers = captured[1]
+  var depStamps: Array[(Epoch.ProducerRef, Int)] = []
+
+  for prod in producers {
+    let rv = prod.readVersion
+
+    depStamps = depStamps.push((prod, rv()))
+  }
+
+  let eq = comp.equal
+  let unchanged = match cur.value {
+    case Some(prevVal) => cur.initialized && eq(&prevVal, &nextVal)
+    case None => false
+  }
+  let nowEpoch = Epoch.current(&comp.rt)
+  let nextVer = if unchanged { cur.version } else { nowEpoch }
+  let stored = Cache {
+    initialized: true,
+    computing: false,
+    value: Some(nextVal),
+    version: nextVer,
+    lastCleanEpoch: nowEpoch,
+    deps: depStamps
+  }
+  let _ = Sync.set(&comp.cache, stored)
+
+  nextVal
+}
+
+/// Returns the current version of `comp`, lazily validating if stale.
+@since("0.1.0")
+export fn version[T](comp: &Computed[T]) -> Int {
+  let _ = peek(comp)
+
+  match Sync.get(&comp.cache) {
+    case Ok(c) => c.version
+    case Err(_) => 0
+  }
+}
+
+/// Reads `comp` lazily and registers it as a producer dependency of any enclosing consumer.
+@since("0.1.0")
+export fn get[T](comp: &Computed[T]) -> T {
+  let val = peek(comp)
+  let copy = *comp
+
+  Epoch.recordRead(&comp.rt, Epoch.ProducerRef{id: copy.id, readVersion: fn() -> Int { version(&copy) }})
+  val
+}
+
+/// Exposes `comp` as a generic read-only `Signal[T]`.
+@since("0.1.0")
+export fn asSignal[T](comp: &Computed[T]) -> Signal.Signal[T] {
+  let copy = *comp
+
+  Signal.Signal {
+    id: copy.id,
+    readValue: fn() -> T { get(&copy) },
+    peekValue: fn() -> T { peek(&copy) },
+    readVersion: fn() -> Int { version(&copy) }
+  }
+}
