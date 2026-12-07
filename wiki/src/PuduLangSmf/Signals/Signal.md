@@ -50,10 +50,17 @@ Implements `PuduLangSmf.Signals.Signal` within its assigned pure dependency laye
   **A:** `update` read the value and wrote the transform result as two steps, so concurrent writers lost updates (eight tasks of 200 increments ended below 1600). `set` and `update` now compare and write under a per-signal `Sync.Mutex`; `update`'s transform runs under the lock and must not write the same signal. _Rejected:_ a runtime-wide lock, which serializes unrelated signals.
 - **Q:** Which operations are safe from any task?
   **A:** Writes (`set`, `update`) and plain reads (`peek`). Dependency-tracked evaluation (`Computed`, `Effect`) uses the runtime's capture stack and stays confined to the task that owns the runtime, matching one runtime per environment or request. _Rejected:_ per-task capture stacks, which the runtime cannot identify.
+- **Q:** Why do `set` and `update` announce changes only after the lock is released?
+  **A:** The effect schedule runs effects, and an effect may read this signal. Running it while the lock is held would block that read and deadlock. `announce` calls `Schedule.changed` once `withLock` returns. An equal write returns `false`, so it does not announce and does not run any effect. _Rejected:_ announcing inside `writeLocked`, which holds the lock across effect execution.
 - **Q:** Why do signatures use the shared Callback types?
   **A:** Signatures use the shared Callback types so each function-typed parameter reads by its role.
+
+## Related
+
+- [[src/PuduLangSmf/Core/Schedule]] — `changed` runs the effects after a value-changing write.
 
 ## Referenced by
 
 [[src/PuduLangSmf/Signals/_MOC]]
+[[src/PuduLangSmf/Core/Schedule]]
 

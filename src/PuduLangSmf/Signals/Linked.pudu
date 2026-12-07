@@ -5,6 +5,7 @@ module PuduLangSmf.Signals.Linked
 import Std.Sync as Sync
 import PuduLangSmf.Core.Callback {Equality, Transform}
 import PuduLangSmf.Core.Epoch as Epoch
+import PuduLangSmf.Core.Schedule as Schedule
 import PuduLangSmf.Signals.Signal as Signal
 
 /** @Smf.Signals.Linked.Previous — previous source and derived values passed to a LinkedSignal computation
@@ -184,6 +185,8 @@ export fn set[S, T](linked: &LinkedSignal[S, T], next: T) -> () {
   let nextEpoch = Epoch.bump(&linked.rt)
   let updated = State{..cur, value: Some(next), version: nextEpoch}
   let _ = Sync.set(&linked.state, updated)
+
+  Schedule.changed(&linked.rt)
 }
 
 /// Transforms the current value of `linked` locally until `source` changes again.

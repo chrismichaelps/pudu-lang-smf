@@ -31,6 +31,7 @@ export fn signal[T](env: &Injector.Injector, initial: T) -> Signal.WritableSigna
 export fn computed[T](env: &Injector.Injector, derive: Thunk[T]) -> Computed.Computed[T]
 export fn linkedSignal[S, T](env: &Injector.Injector, source: Signal.Signal[S], compute: Linked.Compute[S, T]) -> Linked.LinkedSignal[S, T]
 export fn effect(env: &Injector.Injector, runner: CallbackOf[CallbackOf[Callback]]) -> Effect.EffectRef
+export fn batch[T](env: &Injector.Injector, action: Thunk[T]) -> T
 export fn untracked[T](env: &Injector.Injector, action: Thunk[T]) -> T
 export fn input[T](env: &Injector.Injector, name: Str, defaultValue: T) -> Binding.InputSignal[T]
 export fn output[T](name: Str) -> Binding.OutputEmitter[T]
@@ -56,7 +57,7 @@ export fn validateDefer(spec: &Defer.DeferSpec) -> Validation.ValidationResult
 
 ## Algorithm
 
-Implements `PuduLangSmf` within its assigned pure dependency layer, preserving typed contracts, lifecycle attributes, and zero upward dependencies. `validateRoutes` delegates to `Web.RouteCheck.validateRoutes`, so the facade and the module report the same codes.
+Implements `PuduLangSmf` within its assigned pure dependency layer, preserving typed contracts, lifecycle attributes, and zero upward dependencies. `effect` registers with the runtime schedule, so it re-runs after each write to a signal it read; `batch` groups several writes into one settle. `validateRoutes` delegates to `Web.RouteCheck.validateRoutes`, so the facade and the module report the same codes.
 
 ## Negative Logic (Prohibited Paths)
 
@@ -82,10 +83,12 @@ Implements `PuduLangSmf` within its assigned pure dependency layer, preserving t
 - [[src/PuduLangSmf/Core/Security]] — `inspectSecurity`.
 - [[src/PuduLangSmf/Store/SignalStore]] — `store` builds this store.
 - [[src/PuduLangSmf/Di/Injector]] — environments and layers.
+- [[src/PuduLangSmf/Core/Schedule]] — `batch` groups writes and settles effects once.
 
 ## Referenced by
 
 [[src/PuduLangSmf/Core/Callback]]
+[[src/PuduLangSmf/Core/Schedule]]
 [[src/PuduLangSmf/Core/Security]]
 [[src/PuduLangSmf/Di/Injector]]
 [[src/PuduLangSmf/Resource/Resource]]

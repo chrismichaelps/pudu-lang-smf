@@ -3,6 +3,7 @@
 module PuduLangSmf.Testing.TestBed
 
 import Std.Html.Build as H
+import PuduLangSmf.Core.Schedule as Schedule
 import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Di.Token as Token
 import PuduLangSmf.Signals.Effect as Effect
@@ -20,14 +21,17 @@ export type TestBed = {
   effects: Array[Effect.EffectRef]
 }
 
-/// Configures a fresh isolated `TestBed` with the given DI providers.
+/// Configures a fresh isolated `TestBed` with the given DI providers; its effects wait for `flush`.
 ///
 /// @param name      test bed name used in the isolated environment label
 /// @param providers provider bindings available inside the test bed
 /// @returns a test bed with no tracked effects
 @since("0.1.0")
 export fn configure(name: Str, providers: Array[Injector.Provider]) -> TestBed {
-  TestBed{env: Injector.createEnvironment("test:" + name, providers), effects: []}
+  let env = Injector.createEnvironment("test:" + name, providers)
+
+  Schedule.hold(&env.rt)
+  TestBed{env: env, effects: []}
 }
 
 /// Creates a child test bed overriding `tok` with `value` without mutating the parent environment.

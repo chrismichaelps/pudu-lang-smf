@@ -47,6 +47,7 @@ export const RANK_STATIC: Int
 export const RANK_END: Int
 export const RANK_REST: Int
 export const MAX_ROUTE_DEPTH: Int
+export const MAX_EFFECT_PASSES: Int
 ```
 
 ## Algorithm
@@ -54,6 +55,8 @@ export const MAX_ROUTE_DEPTH: Int
 Implements `PuduLangSmf.Constants.Limits` within its assigned pure dependency layer, preserving typed contracts, lifecycle attributes, and zero upward dependencies. The three cancel reasons are the strings a stop token carries: `CANCEL_SUPERSEDED` when a newer load or navigation replaces the work, `CANCEL_ABORTED` when an explicit abort or cancel stops it, and `CANCEL_DEACTIVATED` when a route is left or disposed. `MAX_QUERY_PAIRS` bounds query parsing in `Web.RoutePath`, and `MAX_REDIRECTS` bounds redirect chains in `Web.Router`.
 
 Route pattern constants sit here so the parser, the ranking, and the validator agree. `REST_SEGMENT` (`"**"`) is both the trailing pattern segment and the parameter key that holds the remaining URL segments. The ranks order segments from most to least specific: `RANK_STATIC` (4) for static text, which sits above every typed parameter kind; `RANK_END` (-1) where a pattern has no more segments, so an exact end outranks a trailing `**`; and `RANK_REST` (-2) for the trailing `**` itself. `MAX_ROUTE_DEPTH` (16) bounds nesting: matching returns no match below it, and `Web.RouteCheck` rejects an eager tree that exceeds it.
+
+`MAX_EFFECT_PASSES` (100) bounds how many passes `Core.Schedule` runs for one settle. A pass runs every watched effect; the bound stops an effect that writes a signal it reads from looping forever, and the drain resumes on the next write.
 
 ## Negative Logic (Prohibited Paths)
 
@@ -73,6 +76,8 @@ Route pattern constants sit here so the parser, the ranking, and the validator a
   **A:** Both bound work per navigation for URLs that come from outside the application. Legitimate routes use a handful of query keys and a redirect chain of one or two hops, so the limits do not constrain real use.
 - **Q:** Why is the rank of a trailing `**` below the end of a pattern?
   **A:** A pattern that ends exactly at a URL is more specific than one that swallows the rest of it. Ranking the trailing `**` at -2 and the exact end at -1 makes an exact route win over a catch-all at the same position, whatever the declaration order. _Rejected:_ giving the catch-all no rank, which would make ties depend on declaration order.
+- **Q:** Why is the effect pass bound 100?
+  **A:** An effect that writes a signal it also reads re-dirties the schedule on every pass. A hundred passes is far beyond any chain of effects that settle in a few steps, and the bound keeps such a loop from stalling the write that triggered it. _Rejected:_ no bound, which makes a self-writing effect hang the caller.
 - **Q:** Why is the route depth bound 16?
   **A:** Route trees come from application code, but the matcher walks them once per navigation. Sixteen levels is far beyond a real layout and keeps a mistaken recursive table from stalling a navigation. Validation reports a deeper eager tree before it mounts.
 
@@ -83,10 +88,12 @@ Route pattern constants sit here so the parser, the ranking, and the validator a
 - [[src/PuduLangSmf/Web/RouteCheck]] — uses `REST_SEGMENT` and `MAX_ROUTE_DEPTH` to validate a route tree.
 - [[src/PuduLangSmf/Resource/Resource]] — uses the cancel reasons for superseded and aborted loads.
 - [[src/PuduLangSmf/Di/Injector]] — uses `MAX_ALIAS_DEPTH`.
+- [[src/PuduLangSmf/Core/Schedule]] — uses `MAX_EFFECT_PASSES`.
 
 ## Referenced by
 
 [[src/PuduLangSmf/Constants/_MOC]]
+[[src/PuduLangSmf/Core/Schedule]]
 [[src/PuduLangSmf/Di/Injector]]
 [[src/PuduLangSmf/Resource/Resource]]
 [[src/PuduLangSmf/Web/RoutePath]]

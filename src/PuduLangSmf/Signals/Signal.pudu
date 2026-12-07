@@ -6,6 +6,7 @@ import Std.Result as Result
 import Std.Sync as Sync
 import PuduLangSmf.Core.Callback {Equality, Thunk, Transform}
 import PuduLangSmf.Core.Epoch as Epoch
+import PuduLangSmf.Core.Schedule as Schedule
 
 /** @Smf.Signals.Signal.Signal — read-only reactive value view exposing read, peek, and version
  *
@@ -109,14 +110,20 @@ export fn get[T](sig: &WritableSignal[T]) -> T {
 }
 
 /// Writes `next` and advances the version unless equal to the held value; the caller holds `sig.lock`.
-fn writeLocked[T](sig: &WritableSignal[T], next: T) -> () {
+fn writeLocked[T](sig: &WritableSignal[T], next: T) -> Bool {
   let current = peek(sig)
   let eq = sig.equal
 
-  if eq(&current, &next) { return () }
+  if eq(&current, &next) { return false }
 
   let _ = Sync.set(&sig.cell, next)
   let _ = Sync.atomicIntStore(&sig.ver, Epoch.bump(&sig.rt))
+  true
+}
+
+/// Runs the runtime's effects after a write that changed the value; called once the lock is released.
+fn announce[T](sig: &WritableSignal[T], wrote: Result[Bool, Sync.SyncError]) -> () {
+  if Result.unwrapOr(wrote, false) { Schedule.changed(&sig.rt) }
 }
 
 /// Replaces the value of `sig` and advances the runtime epoch unless equal by `sig.equal`.
@@ -125,7 +132,7 @@ fn writeLocked[T](sig: &WritableSignal[T], next: T) -> () {
 /// @param next new signal value
 @since("0.1.0")
 export fn set[T](sig: &WritableSignal[T], next: T) -> () {
-  let _ = Sync.withLock(&sig.lock, fn() -> () { writeLocked(sig, next) })
+  announce(sig, Sync.withLock(&sig.lock, fn() -> Bool { writeLocked(sig, next) }))
 }
 
 /// Transforms the current value of `sig` with `transform` and writes the result as one atomic step.
@@ -136,7 +143,7 @@ export fn set[T](sig: &WritableSignal[T], next: T) -> () {
 /// @param transform pure transform applied to the current value
 @since("0.1.0")
 export fn update[T](sig: &WritableSignal[T], transform: Transform[T]) -> () {
-  let _ = Sync.withLock(&sig.lock, fn() -> () { writeLocked(sig, transform(peek(sig))) })
+  announce(sig, Sync.withLock(&sig.lock, fn() -> Bool { writeLocked(sig, transform(peek(sig))) }))
 }
 
 /// Exposes a read-only `Signal[T]` view of `sig` so services can keep writes encapsulated.

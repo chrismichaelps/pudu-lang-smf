@@ -44,16 +44,20 @@ Implements `PuduLangSmf.Signals.Linked` within its assigned pure dependency laye
 
 - **Q:** Why keep `PuduLangSmf.Signals.Linked` isolated in its own pure layer module?
   **A:** Separating `PuduLangSmf.Signals.Linked` preserves acyclic dependency layers, keeps every module well below 500 lines, and makes root-cause analysis immediate. _Rejected:_ collapsing unrelated concerns into monolithic files.
+- **Q:** Why does `set` announce a change?
+  **A:** A linked signal is a writable signal, so a value-changing `set` must run the effects that read it, the same as `Signal.set`. `update` delegates to `set` and inherits the announcement. An equal result returns before the write and does not announce. _Rejected:_ a separate notification path for linked writes.
 - **Q:** Why do signatures use the shared Callback types?
   **A:** Signatures use the shared Callback types so each function-typed parameter reads by its role.
 
 ## Related
 
+- [[src/PuduLangSmf/Core/Schedule]] — `set` calls `changed` after a value-changing write.
 - [[src/PuduLangSmf/Core/Callback]] — `Equality` and `Transform` aliases.
 - [[src/PuduLangSmf]] — the facade's `linkedSignal` takes `Linked.Compute`.
 
 ## Referenced by
 
 [[src/PuduLangSmf/Core/Callback]]
+[[src/PuduLangSmf/Core/Schedule]]
 [[src/PuduLangSmf/Signals/_MOC]]
 [[src/PuduLangSmf]]

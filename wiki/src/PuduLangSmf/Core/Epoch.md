@@ -41,6 +41,9 @@ Implements `PuduLangSmf.Core.Epoch` within its assigned pure dependency layer, p
 
 ## Grill Log
 
+- **Q:** What do the schedule fields on `Runtime` hold?
+  **A:** `watchers` maps each effect id to its check thunk, guarded by `watchLock`. `holds` counts open batches and manual holds; the schedule runs only when it is zero. `flushing` is set to `1` while one caller drains the schedule, and `dirty` is set to `1` by every write until a drain pass clears it. The drain logic lives in `Core.Schedule`, so this module only stores the state. _Rejected:_ a separate schedule object, which would need its own handle and lifetime.
+
 - **Q:** Why keep `PuduLangSmf.Core.Epoch` isolated in its own pure layer module?
   **A:** Separating `PuduLangSmf.Core.Epoch` preserves acyclic dependency layers, keeps every module well below 500 lines, and makes root-cause analysis immediate. _Rejected:_ collapsing unrelated concerns into monolithic files.
 - **Q:** Why are `bump` and `allocId` single atomic adds?
@@ -52,6 +55,10 @@ Implements `PuduLangSmf.Core.Epoch` within its assigned pure dependency layer, p
 - **Q:** Why do signatures use the shared Callback types?
   **A:** Signatures use the shared Callback types so each function-typed parameter reads by its role.
 
+## Related
+
+- [[src/PuduLangSmf/Core/Schedule]] — drives the `watchers`, `holds`, `flushing`, and `dirty` fields.
+
 ## Referenced by
 
-[[src/PuduLangSmf/Core/_MOC]] · [[src/PuduLangSmf/Signals/Computed]]
+[[src/PuduLangSmf/Core/_MOC]] · [[src/PuduLangSmf/Core/Schedule]] · [[src/PuduLangSmf/Signals/Computed]]
