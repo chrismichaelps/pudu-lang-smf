@@ -26,7 +26,7 @@ Declare `@chrismichaelps/pudu-lang-smf` in your project's `pudu.toml`:
 Then fetch and lock dependencies:
 
 ```bash
-pudu pkg install
+pudu install
 ```
 
 ## Bootstrap an EnvironmentInjector

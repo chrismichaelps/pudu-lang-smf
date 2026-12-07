@@ -32,7 +32,7 @@ jobs:
           echo "$RUNNER_TEMP/pudu-${PUDU_VERSION}-linux-amd64/bin" >> "$GITHUB_PATH"
       - run: pudu version
       - name: Install package dependencies
-        run: pudu pkg install
+        run: pudu install --locked
       - name: Check
         run: pudu check $(find src test tools examples -name '*.pudu')
       - name: Format

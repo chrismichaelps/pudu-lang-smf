@@ -22,7 +22,7 @@ pudu version
 Update the `@chrismichaelps/pudu-lang-smf` constraint in `pudu.toml` and refresh locked packages:
 
 ```bash
-pudu pkg install
+pudu install
 ```
 
 ## 3. Run Static Checks & Tests

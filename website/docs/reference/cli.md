@@ -13,7 +13,7 @@ description: Everyday Pudu CLI and SMF repository commands for building, checkin
 
 | Command | Purpose |
 | --- | --- |
-| `pudu pkg install` | Resolves and installs all dependencies declared in `pudu.toml`. |
+| `pudu install` | Resolves and installs all dependencies declared in `pudu.toml`. |
 | `pudu check <files...>` | Type-checks modules, attributes, derives, and trait bounds without executing code. |
 | `pudu fmt --check <dirs...>` | Verifies canonical formatting across source, test, tool, and example files. |
 | `pudu lint <dirs...>` | Runs compiler lint checks including unused bindings, dropped values, and unstable feature usage. |

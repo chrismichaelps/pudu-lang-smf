@@ -63,7 +63,7 @@ fn main() -> Int {
 Add `@chrismichaelps/pudu-lang-smf` to `pudu.toml` and install:
 
 ```bash
-pudu pkg install
+pudu install
 ```
 
 It needs [Pudu 0.1.4 or later](https://www.pudu-lang.org/download).
