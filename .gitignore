@@ -9,6 +9,9 @@ deps/
 fmcf.md
 .probe/
 
+# Local Claude agent workspace; never committed.
+.claude/
+
 # Generated documentation site and docgen build cache.
 website/_site/
 website/.cache/
