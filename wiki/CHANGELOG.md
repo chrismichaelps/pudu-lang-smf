@@ -11,6 +11,7 @@ tags: [changelog]
 - The site renders release notes under /releases/, with a navbar entry and a shared banner.
 - The footer API reference link is fixed.
 - Site URLs move to https://pudu-lang-smf.dev.
+- The canonical host is `https://www.pudu-lang-smf.dev/`, the address Vercel serves; the bare domain redirects to it.
 
 ## 2026-12-07 — Documentation Website
 

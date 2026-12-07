@@ -79,12 +79,12 @@
       ],
       "_appFaviconPath": "favicon.png",
       "_appLogoPath": "logo.png",
-      "_baseUrl": "https://pudu-lang-smf.dev/",
+      "_baseUrl": "https://www.pudu-lang-smf.dev/",
       "_appOgImagePath": "social.png",
       "_appTouchIconPath": "logo.png"
     },
     "sitemap": {
-      "baseUrl": "https://pudu-lang-smf.dev/",
+      "baseUrl": "https://www.pudu-lang-smf.dev/",
       "priority": "0.5",
       "changefreq": "weekly",
       "fileOptions": {
