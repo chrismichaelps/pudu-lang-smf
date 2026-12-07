@@ -43,7 +43,7 @@ fn main() -> Int {
           case Ok(t) => t
           case Err(_) => "Cart"
         }
-        H.section().has([
+        H.section().with([
           H.h2().says(heading),
           H.p().says("Total: $" + show(Computed.get(&total)))
         ])
