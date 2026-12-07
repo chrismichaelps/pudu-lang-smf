@@ -5,6 +5,7 @@ module PuduLangSmf.Core.Epoch
 import Std.Result as Result
 import Std.Set as Set
 import Std.Sync as Sync
+import PuduLangSmf.Core.Callback {Thunk}
 
 /** @Smf.Core.Epoch.ProducerRef — lightweight version probe captured by active consumers
  *
@@ -13,7 +14,7 @@ import Std.Sync as Sync
  */
 
 @since("0.1.0")
-export type ProducerRef = { id: Int, readVersion: fn() -> Int }
+export type ProducerRef = { id: Int, readVersion: Thunk[Int] }
 
 /** @Smf.Core.Epoch.CaptureFrame — deduplicated producer capture bucket */
 type CaptureFrame = { seen: Set[Int], list: Array[ProducerRef] }
@@ -102,7 +103,7 @@ export fn recordRead(rt: &Runtime, producer: ProducerRef) -> () {
 /// @param action computation whose signal reads are captured
 /// @returns the action result paired with its deduplicated producers
 @since("0.1.0")
-export fn capture[T](rt: &Runtime, action: fn() -> T) -> (T, Array[ProducerRef]) {
+export fn capture[T](rt: &Runtime, action: Thunk[T]) -> (T, Array[ProducerRef]) {
   let before = Result.unwrapOr(Sync.get(&rt.captureStack), [])
   let emptyFrame = CaptureFrame{seen: setOf([]), list: []}
   let _ = Sync.set(&rt.captureStack, before.push(Some(emptyFrame)))
@@ -128,7 +129,7 @@ export fn capture[T](rt: &Runtime, action: fn() -> T) -> (T, Array[ProducerRef])
 /// @param action computation to run with capture suspended
 /// @returns the value produced by `action`
 @since("0.1.0")
-export fn untracked[T](rt: &Runtime, action: fn() -> T) -> T {
+export fn untracked[T](rt: &Runtime, action: Thunk[T]) -> T {
   let before = Result.unwrapOr(Sync.get(&rt.captureStack), [])
   let _ = Sync.set(&rt.captureStack, before.push(None))
   let outcome = action()

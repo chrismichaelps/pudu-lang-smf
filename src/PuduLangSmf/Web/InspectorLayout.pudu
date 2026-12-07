@@ -70,7 +70,7 @@ fn signalTable(entries: &Array[Hydration.SignalEntry]) -> H.Node {
     let val = Signal.peekSignal(&item.signal)
     let ver = Signal.signalVersion(&item.signal)
 
-    rows = rows.push(H.tr().at("data-smf-signal-row", "true").holding([
+    rows = rows.push(H.tr().at(Limits.ATTR_SIGNAL_ROW, "true").holding([
           H.td().class("smf-mono").says(item.name),
           H.td().holding([H.span().class("smf-badge").says(item.kind)]),
           H.td().class("smf-mono").says("v" + show(ver)),
@@ -123,7 +123,7 @@ export fn page(title: Str, lead: Str, inj: &Injector.Injector, entries: &Array[H
       statCard("DI Depth", show(inj.layers.length()))
     ])
   let toolbar = H.div().class("smf-toolbar").holding([
-      H.input().class("smf-filter").at("type", "search").at("data-smf-filter", "true").at("placeholder", "Filter signals by name, kind, or value..."),
+      H.input().class("smf-filter").at("type", "search").at(Limits.ATTR_FILTER, "true").at("placeholder", "Filter signals by name, kind, or value..."),
       H.span().class("smf-badge").says(show(entries.length()) + " tracked signals")
     ])
   let content = H.main().id("content").class("shell").holding([

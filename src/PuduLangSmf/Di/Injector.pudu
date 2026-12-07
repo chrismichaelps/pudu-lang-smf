@@ -7,6 +7,7 @@ import Std.Option as Option
 import Std.Result as Result
 import Std.Sync as Sync
 import PuduLangSmf.Constants.Limits as Limits
+import PuduLangSmf.Core.Callback {Thunk}
 import PuduLangSmf.Core.DestroyRef as DestroyRef
 import PuduLangSmf.Core.Epoch as Epoch
 import PuduLangSmf.Core.Kind as Kind
@@ -17,6 +18,10 @@ import PuduLangSmf.Di.Token as Token
 export type DiError
   = NotFound(Str)
   | AliasCycle(Str)
+
+/** @Smf.Di.Injector.Factory — builds a service value from the injector view of the layer it is bound at */
+@since("0.1.0")
+export type Factory[T] = fn(&Injector) -> T
 
 /** @Smf.Di.Injector.Binding — one provider instantiated in one layer; writes its value into the token hand-off
  *
@@ -29,7 +34,6 @@ type Binding = { deliver: fn(&Injector, Str, Int) -> Result[(), DiError] }
  *
  * @field kind    instantiation strategy for this provider
  * @field tokenId identifier of the token being bound
- * @field multi   whether the provider appends to a multi extension point
  * @field bind    creates a fresh binding, with its own factory memo, for each layer that holds the provider
  */
 
@@ -37,8 +41,7 @@ type Binding = { deliver: fn(&Injector, Str, Int) -> Result[(), DiError] }
 export type Provider = {
   kind: Kind.ProviderKind,
   tokenId: Str,
-  multi: Bool,
-  bind: fn() -> Binding
+  bind: Thunk[Binding]
 }
 
 /** @Smf.Di.Injector.Layer — one node in an injector's ancestor chain */
@@ -74,7 +77,7 @@ fn requestKey(inj: &Injector) -> Str { show(Epoch.identity(&inj.rt)) + ":" + sho
 fn viewFrom(inj: &Injector, idx: Int) -> Injector { Injector{..*inj, layers: inj.layers.slice(idx, inj.layers.length())} }
 
 /// A binding that builds its value once with `make` and serves the memoized value afterwards.
-fn memoBinding[T](slots: Token.Slots[T], make: fn(&Injector) -> T) -> Binding {
+fn memoBinding[T](slots: Token.Slots[T], make: Factory[T]) -> Binding {
   let memo: Sync.Cell[Option[T]] = Sync.cell(None)
 
   Binding {
@@ -107,7 +110,6 @@ export fn useValue[T](tok: &Token.InjectionToken[T], value: T) -> Provider {
   Provider {
     kind: Kind.UseValue,
     tokenId: tok.id,
-    multi: false,
     bind: fn() -> Binding {
       Binding {
         deliver: fn(_view: &Injector, key: Str, _depth: Int) -> Result[(), DiError] {
@@ -125,10 +127,10 @@ export fn useValue[T](tok: &Token.InjectionToken[T], value: T) -> Provider {
 /// @param make factory invoked once per layer and memoized
 /// @returns a factory provider for `tok`
 @since("0.1.0")
-export fn useFactory[T](tok: &Token.InjectionToken[T], make: fn(&Injector) -> T) -> Provider {
+export fn useFactory[T](tok: &Token.InjectionToken[T], make: Factory[T]) -> Provider {
   let slots = tok.slots
 
-  Provider{kind: Kind.UseFactory, tokenId: tok.id, multi: false, bind: fn() -> Binding { memoBinding(slots, make) }}
+  Provider{kind: Kind.UseFactory, tokenId: tok.id, bind: fn() -> Binding { memoBinding(slots, make) }}
 }
 
 /// Aliases `tok` to resolve through `target`, which must carry the same value type.
@@ -144,7 +146,6 @@ export fn useExisting[T](tok: &Token.InjectionToken[T], target: &Token.Injection
   Provider {
     kind: Kind.UseExisting,
     tokenId: tok.id,
-    multi: false,
     bind: fn() -> Binding {
       Binding {
         deliver: fn(view: &Injector, key: Str, depth: Int) -> Result[(), DiError] {
@@ -159,7 +160,7 @@ export fn useExisting[T](tok: &Token.InjectionToken[T], target: &Token.Injection
 }
 
 /// Appends a binding that adds one entry to the request's collected array.
-fn appendBinding[T](slots: Token.Slots[Array[T]], make: fn(&Injector) -> T) -> Binding {
+fn appendBinding[T](slots: Token.Slots[Array[T]], make: Factory[T]) -> Binding {
   Binding {
     deliver: fn(view: &Injector, key: Str, _depth: Int) -> Result[(), DiError] {
       let entry = make(view)
@@ -180,7 +181,7 @@ fn appendBinding[T](slots: Token.Slots[Array[T]], make: fn(&Injector) -> T) -> B
 export fn useMultiValue[T](tok: &Token.MultiToken[T], value: T) -> Provider {
   let slots = tok.slots
 
-  Provider{kind: Kind.Multi, tokenId: tok.id, multi: true, bind: fn() -> Binding { appendBinding(slots, fn(_view: &Injector) -> T { value }) }}
+  Provider{kind: Kind.Multi, tokenId: tok.id, bind: fn() -> Binding { appendBinding(slots, fn(_view: &Injector) -> T { value }) }}
 }
 
 /// Appends a factory entry to a multi-provider extension-point token; the factory runs on every collection.
@@ -189,10 +190,10 @@ export fn useMultiValue[T](tok: &Token.MultiToken[T], value: T) -> Provider {
 /// @param make factory producing the appended value
 /// @returns a multi-factory provider for `tok`
 @since("0.1.0")
-export fn useMultiFactory[T](tok: &Token.MultiToken[T], make: fn(&Injector) -> T) -> Provider {
+export fn useMultiFactory[T](tok: &Token.MultiToken[T], make: Factory[T]) -> Provider {
   let slots = tok.slots
 
-  Provider{kind: Kind.Multi, tokenId: tok.id, multi: true, bind: fn() -> Binding { appendBinding(slots, make) }}
+  Provider{kind: Kind.Multi, tokenId: tok.id, bind: fn() -> Binding { appendBinding(slots, make) }}
 }
 
 /// Builds one injector layer, instantiating a fresh binding for every provider.
@@ -203,7 +204,7 @@ fn buildLayer(name: Str, isHost: Bool, isEnvironment: Bool, providers: Array[Pro
   for prov in providers {
     let make = prov.bind
 
-    if prov.multi {
+    if prov.kind == Kind.Multi {
       multis = multis.insert(prov.tokenId, Map.getOr(&multis, prov.tokenId, []).push(make()))
     } else {
       singles = singles.insert(prov.tokenId, make())
@@ -262,6 +263,9 @@ export fn createHost(parent: &Injector, name: Str, providers: Array[Provider]) -
   attach(parent, buildLayer(name, true, false, providers))
 }
 
+/** @Smf.Di.Injector.ScopeAnchor — picks the layer index that memoizes a default factory, or `None` to rebuild */
+type ScopeAnchor = fn(&Injector) -> Option[Int]
+
 /// Index of the nearest environment layer, falling back to the root.
 fn nearestEnvironment(inj: &Injector) -> Option[Int] {
   var idx = 0
@@ -276,7 +280,7 @@ fn nearestEnvironment(inj: &Injector) -> Option[Int] {
 }
 
 /// `ProvidedIn` scope to the layer index memoizing a token's default factory; `None` builds on every request.
-const SCOPE_ANCHORS: Map[Kind.ProvidedIn, fn(&Injector) -> Option[Int]] = mapOf([
+const SCOPE_ANCHORS: Map[Kind.ProvidedIn, ScopeAnchor] = mapOf([
     (Kind.Root, fn(inj: &Injector) -> Option[Int] { Some(inj.layers.length() - 1) }),
     (Kind.Environment, nearestEnvironment),
     (Kind.Feature, fn(_inj: &Injector) -> Option[Int] { Some(0) }),
@@ -319,7 +323,7 @@ fn deliverFrom[T](inj: &Injector, tok: &Token.InjectionToken[T], idx: Int, bindi
 }
 
 /// Resolves `tok` through the token's default factory, memoized in the layer its `providedIn` scope names.
-fn resolveDefault[T](inj: &Injector, tok: &Token.InjectionToken[T], make: fn() -> T, depth: Int) -> Result[T, DiError] {
+fn resolveDefault[T](inj: &Injector, tok: &Token.InjectionToken[T], make: Thunk[T], depth: Int) -> Result[T, DiError] {
   let anchor = match SCOPE_ANCHORS.get(tok.providedIn) {
     case Some(pick) => pick(inj)
     case None => None
@@ -425,7 +429,7 @@ export fn injectMulti[T](inj: &Injector, tok: &Token.MultiToken[T]) -> Array[T] 
 /// @param action computation receiving the active injector
 /// @returns the value produced by `action`
 @since("0.1.0")
-export fn runInInjectionContext[T](inj: &Injector, action: fn(&Injector) -> T) -> T { action(inj) }
+export fn runInInjectionContext[T](inj: &Injector, action: Factory[T]) -> T { action(inj) }
 
 /// Returns the isolated reactive `Runtime` owned by `inj`.
 ///

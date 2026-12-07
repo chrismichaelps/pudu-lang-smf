@@ -6,6 +6,7 @@ import Std.Html.Build as H
 import Std.Html as Html
 import Std.Map as Map
 import Std.Web.Style as S
+import PuduLangSmf.Constants.Limits as Limits
 import PuduLangSmf.Core.Callback {Callback, CallbackOf}
 import PuduLangSmf.Core.DestroyRef as DestroyRef
 import PuduLangSmf.Core.Security as Security
@@ -129,7 +130,7 @@ export fn mount(parent: &Injector.Injector, spec: &Spec, slots: Map[Str, H.Node]
     case None => H.nothing()
   }
   let safeSelector = Security.sanitizeSelector(spec.selector)
-  var host = H.tag(safeSelector).at("data-smf-component", safeSelector)
+  var host = H.tag(safeSelector).at(Limits.ATTR_COMPONENT, safeSelector)
 
   for attr in spec.hostAttrs {
     if Security.isSafeHostAttr(attr[0], attr[1]) {

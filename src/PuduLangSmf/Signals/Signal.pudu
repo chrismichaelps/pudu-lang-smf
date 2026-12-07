@@ -4,6 +4,7 @@ module PuduLangSmf.Signals.Signal
 
 import Std.Result as Result
 import Std.Sync as Sync
+import PuduLangSmf.Core.Callback {Equality, Thunk, Transform}
 import PuduLangSmf.Core.Epoch as Epoch
 
 /** @Smf.Signals.Signal.Signal — read-only reactive value view exposing read, peek, and version
@@ -17,9 +18,9 @@ import PuduLangSmf.Core.Epoch as Epoch
 @since("0.1.0")
 export type Signal[T] = {
   id: Int,
-  readValue: fn() -> T,
-  peekValue: fn() -> T,
-  readVersion: fn() -> Int
+  readValue: Thunk[T],
+  peekValue: Thunk[T],
+  readVersion: Thunk[Int]
 }
 
 /** @Smf.Signals.Signal.WritableSignal — generic writable reactive signal with equality short-circuiting
@@ -38,7 +39,7 @@ export type WritableSignal[T] = {
   rt: Epoch.Runtime,
   cell: Sync.Cell[T],
   ver: Sync.AtomicInt,
-  equal: fn(&T, &T) -> Bool,
+  equal: Equality[T],
   lock: Sync.Mutex
 }
 
@@ -62,7 +63,7 @@ export fn create[T](rt: &Epoch.Runtime, initial: T) -> WritableSignal[T] {
 /// @param equal   comparator short-circuiting equal writes
 /// @returns a writable signal using `equal`
 @since("0.1.0")
-export fn createWith[T](rt: &Epoch.Runtime, initial: T, equal: fn(&T, &T) -> Bool) -> WritableSignal[T] {
+export fn createWith[T](rt: &Epoch.Runtime, initial: T, equal: Equality[T]) -> WritableSignal[T] {
   WritableSignal {
     id: Epoch.allocId(rt),
     rt: *rt,
@@ -134,7 +135,7 @@ export fn set[T](sig: &WritableSignal[T], next: T) -> () {
 /// @param sig       writable signal to update
 /// @param transform pure transform applied to the current value
 @since("0.1.0")
-export fn update[T](sig: &WritableSignal[T], transform: fn(T) -> T) -> () {
+export fn update[T](sig: &WritableSignal[T], transform: Transform[T]) -> () {
   let _ = Sync.withLock(&sig.lock, fn() -> () { writeLocked(sig, transform(peek(sig))) })
 }
 

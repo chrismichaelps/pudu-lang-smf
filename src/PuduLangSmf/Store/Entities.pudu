@@ -3,6 +3,7 @@
 module PuduLangSmf.Store.Entities
 
 import Std.Map as Map
+import PuduLangSmf.Core.Callback {Predicate, Transform}
 
 /** @Smf.Store.Entities.EntityCollection — ordered IDs paired with an indexed lookup map
  *
@@ -81,7 +82,7 @@ export fn upsertMany[T](col: &EntityCollection[T], entries: &Array[(Str, T)]) ->
 /// @param transform pure transform applied to the stored entity
 /// @returns a new collection with the patched entity
 @since("0.1.0")
-export fn patch[T](col: &EntityCollection[T], id: Str, transform: fn(T) -> T) -> EntityCollection[T] {
+export fn patch[T](col: &EntityCollection[T], id: Str, transform: Transform[T]) -> EntityCollection[T] {
   match col.byId.get(id) {
     case Some(cur) => EntityCollection{..*col, byId: Map.insert(&col.byId, id, transform(cur))}
     case None => *col
@@ -121,7 +122,7 @@ export fn all[T](col: &EntityCollection[T]) -> Array[T] {
 /// @param predicate test applied to each stored entity
 /// @returns matching entities in insertion order
 @since("0.1.0")
-export fn filter[T](col: &EntityCollection[T], predicate: fn(&T) -> Bool) -> Array[T] {
+export fn filter[T](col: &EntityCollection[T], predicate: Predicate[T]) -> Array[T] {
   var out: Array[T] = []
 
   for id in col.ids {

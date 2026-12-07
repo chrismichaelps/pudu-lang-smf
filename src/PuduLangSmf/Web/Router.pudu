@@ -7,12 +7,18 @@ import Std.Map as Map
 import Std.Result as Result
 import Std.Set as Set
 import Std.Sync as Sync
+import PuduLangSmf.Constants.Limits as Limits
+import PuduLangSmf.Core.Callback {Predicate}
 import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Signals.Computed as Computed
 import PuduLangSmf.Signals.Signal as Signal
 import PuduLangValidator.Result as Validation
 import PuduLangValidator.Validator as Validator
+
+/** @Smf.Web.Router.Params — string map of path parameters, query parameters, or resolved route data */
+@since("0.1.0")
+export type Params = Map[Str, Str]
 
 /** @Smf.Web.Router.RouteContext — matched route parameters, query map, resolved data, and route-scoped Injector
  *
@@ -26,11 +32,15 @@ import PuduLangValidator.Validator as Validator
 @since("0.1.0")
 export type RouteContext = {
   path: Str,
-  params: Map[Str, Str],
-  query: Map[Str, Str],
-  data: Map[Str, Str],
+  params: Params,
+  query: Params,
+  data: Params,
   injector: Injector.Injector
 }
+
+/** @Smf.Web.Router.Resolver — loads one named value for `RouteContext.data` before the route activates */
+@since("0.1.0")
+export type Resolver = fn(&RouteContext) -> Str
 
 /** @Smf.Web.Router.Route — declarative route definition with guards, data resolvers, providers, and renderer
  *
@@ -50,9 +60,9 @@ export type Route = {
   title: Str,
   redirectTo: Option[Str],
   providers: Array[Injector.Provider],
-  canActivate: Array[fn(&RouteContext) -> Bool],
-  canDeactivate: Array[fn(&RouteContext) -> Bool],
-  resolvers: Array[(Str, fn(&RouteContext) -> Str)],
+  canActivate: Array[Predicate[RouteContext]],
+  canDeactivate: Array[Predicate[RouteContext]],
+  resolvers: Array[(Str, Resolver)],
   render: fn(&RouteContext) -> H.Node
 }
 
@@ -78,8 +88,8 @@ export type Router = {
   env: Injector.Injector,
   routes: Array[Route],
   currentPath: Signal.WritableSignal[Str],
-  activeData: Signal.WritableSignal[Map[Str, Str]],
-  activeParams: Signal.WritableSignal[Map[Str, Str]],
+  activeData: Signal.WritableSignal[Params],
+  activeParams: Signal.WritableSignal[Params],
   active: Sync.Cell[Option[ActiveRoute]]
 }
 
@@ -117,10 +127,10 @@ export fn redirect(path: Str, target: Str) -> Route {
 }
 
 /// Splits a URL into `(cleanPath, queryMap)`.
-fn splitQuery(raw: Str) -> (Str, Map[Str, Str]) {
+fn splitQuery(raw: Str) -> (Str, Params) {
   let parts = raw.split("?")
   let clean = parts[0]
-  var query: Map[Str, Str] = Map.empty()
+  var query: Params = Map.empty()
 
   if parts.length() > 1 {
     var count = 0
@@ -141,7 +151,7 @@ fn splitQuery(raw: Str) -> (Str, Map[Str, Str]) {
 }
 
 /// Matches a route pattern (supporting `:param` segments and `**` wildcard) against `path`.
-fn matchPattern(pattern: Str, path: Str) -> Option[Map[Str, Str]] {
+fn matchPattern(pattern: Str, path: Str) -> Option[Params] {
   if pattern == "**" { return Some(Map.empty()) }
 
   let pSegs = pattern.split("/").filter(|s: Str| !s.isEmpty())
@@ -149,7 +159,7 @@ fn matchPattern(pattern: Str, path: Str) -> Option[Map[Str, Str]] {
 
   if pSegs.length() != uSegs.length() { return None }
 
-  var params: Map[Str, Str] = Map.empty()
+  var params: Params = Map.empty()
   var idx = 0
 
   while idx < pSegs.length() {
@@ -168,7 +178,7 @@ fn matchPattern(pattern: Str, path: Str) -> Option[Map[Str, Str]] {
 }
 
 /// Finds the first matching route and its extracted params for `cleanPath`.
-fn findRoute(routes: &Array[Route], cleanPath: Str) -> Option[(Route, Map[Str, Str])] {
+fn findRoute(routes: &Array[Route], cleanPath: Str) -> Option[(Route, Params)] {
   for r in *routes {
     if let Some(params) = matchPattern(r.path, cleanPath) { return Some((r, params)) }
   }
@@ -261,7 +271,7 @@ fn navigateInternal(router: &Router, targetUrl: Str, skipDeactivate: Bool, depth
         }
       }
 
-      var resolved: Map[Str, Str] = Map.empty()
+      var resolved: Params = Map.empty()
 
       for res in matched.resolvers {
         let run = res[1]
@@ -372,12 +382,12 @@ export fn outlet(router: &Router) -> H.Node {
   let path = splitQuery(Signal.get(&router.currentPath))[0]
 
   match activeRoute(router) {
-    case None => H.div().at("data-smf-outlet", "not-found").says("Not found: " + path)
+    case None => H.div().at(Limits.ATTR_OUTLET, "not-found").says("Not found: " + path)
     case Some(cur) => {
       let ctx = liveContext(router, &cur, true)
       let renderFn = cur.route.render
 
-      H.div().at("data-smf-outlet", cur.route.path).holding([renderFn(&ctx)])
+      H.div().at(Limits.ATTR_OUTLET, cur.route.path).holding([renderFn(&ctx)])
     }
   }
 }

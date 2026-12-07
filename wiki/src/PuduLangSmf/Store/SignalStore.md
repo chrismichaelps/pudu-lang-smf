@@ -24,8 +24,8 @@ export fn withLogger[S](store: &SignalStore[S], logger: Logger.Logger) -> Signal
 export fn state[S](store: &SignalStore[S]) -> S
 export fn asReadonly[S](store: &SignalStore[S]) -> Signal.Signal[S]
 export fn select[S, R](store: &SignalStore[S], project: fn(&S) -> R) -> Computed.Computed[R]
-export fn patchState[S](store: &SignalStore[S], actionLabel: Str, updater: fn(S) -> S) -> ()
-export fn dispatchOutcome[S, E](
+export fn patchState[S](store: &SignalStore[S], actionLabel: Str, updater: Transform[S]) -> ()
+export fn dispatchOutcome[S, E](store: &SignalStore[S], actionLabel: Str, command: fn(&S) -> Messaging.Outcome[S, E]) -> Messaging.Outcome[S, E]
 export fn actionLog[S](store: &SignalStore[S]) -> Array[Str]
 export fn undo[S](store: &SignalStore[S]) -> Bool
 export fn redo[S](store: &SignalStore[S]) -> Bool
@@ -45,7 +45,10 @@ Implements `PuduLangSmf.Store.SignalStore` within its assigned pure dependency l
 
 - **Q:** Why keep `PuduLangSmf.Store.SignalStore` isolated in its own pure layer module?
   **A:** Separating `PuduLangSmf.Store.SignalStore` preserves acyclic dependency layers, keeps every module well below 500 lines, and makes root-cause analysis immediate. _Rejected:_ collapsing unrelated concerns into monolithic files.
+- **Q:** Why do signatures use the shared Callback types?
+  **A:** Signatures use the shared Callback types so each function-typed parameter reads by its role.
 
 ## Referenced by
 
 [[src/PuduLangSmf/Store/_MOC]]
+

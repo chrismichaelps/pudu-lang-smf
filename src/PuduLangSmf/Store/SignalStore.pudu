@@ -9,6 +9,7 @@ import PuduLangLog.Logger as Logger
 import PuduLangLog.Value as LogValue
 import PuduLangMediator as Messaging
 import PuduLangSmf.Constants.Limits as Limits
+import PuduLangSmf.Core.Callback {Transform}
 import PuduLangSmf.Core.Epoch as Epoch
 import PuduLangSmf.Signals.Computed as Computed
 import PuduLangSmf.Signals.Signal as Signal
@@ -94,7 +95,7 @@ export fn select[S, R](store: &SignalStore[S], project: fn(&S) -> R) -> Computed
 /// @param actionLabel action name recorded in history and logs
 /// @param updater     pure state transform applied to the current state
 @since("0.1.0")
-export fn patchState[S](store: &SignalStore[S], actionLabel: Str, updater: fn(S) -> S) -> () {
+export fn patchState[S](store: &SignalStore[S], actionLabel: Str, updater: Transform[S]) -> () {
   let prev = Signal.peek(&store.state)
   let next = updater(prev)
   let beforeVer = Signal.version(&store.state)

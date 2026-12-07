@@ -9,6 +9,7 @@ import Std.Result as Result
 import Std.Sync as Sync
 import Std.Test as Test
 import PuduLangSmf.Core.DestroyRef as DestroyRef
+import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Di.Token as Token
 import PuduLangSmf.Signals.Computed as Computed
@@ -19,6 +20,103 @@ import PuduLangSmf.Web.Component as Component
 import PuduLangSmf.Web.Directive as Directive
 import PuduLangSmf.Web.Router as Router
 import PuduLangSmf.Web.Template as Template
+import PuduLangValidator.Validator as Validator
+
+/** @Test.RoutingTemplate.RouterFacts — titles, navigation outcomes, and outlet markup across a guarded redirect */
+type RouterFacts = { initialTitle: Str, blocked: Router.NavOutcome, redirect: Router.NavOutcome, redirectedTitle: Str, outlet: Str }
+
+/** @Test.RoutingTemplate.LifecycleFacts — route injector reuse, navigation outcomes, and destroy hook counts */
+type LifecycleFacts = {
+  first: Str,
+  second: Str,
+  left: Router.NavOutcome,
+  back: Router.NavOutcome,
+  away: Router.NavOutcome,
+  hooksWhileActive: Int,
+  hooksAfterNavigation: Int,
+  hooksAfterDispose: Int
+}
+
+/** @Test.RoutingTemplate.RejectedFacts — outlet markup and hook count after a rejected entry */
+type RejectedFacts = { outlet: Str, hooks: Int }
+
+/** @Test.RoutingTemplate.UnregisterFacts — hook IDs and the total of hooks that ran */
+type UnregisterFacts = { removed: Int, kept: Int, late: Int, total: Int }
+
+/** @Test.RoutingTemplate.TemplateFacts — class string and rendered host markup */
+type TemplateFacts = { classes: Str, html: Str }
+
+/** @Test.RoutingTemplate.PipeFacts — pipe outputs and the number of real transforms */
+type PipeFacts = { first: Str, repeated: Str, other: Str, runs: Int, signalFormatted: Str, percent: Str }
+
+/// Guards reject, redirects resolve, and the outlet renders params, query, resolver data, and route providers.
+fn routerSchema() -> Validator.Validator[RouterFacts] {
+  Security.schema([
+      Security.check("initialTitle", |f: RouterFacts| f.initialTitle, |t: Str| t == "Home", "InitialTitle", "The initial route must set the title."),
+      Security.check("blocked", |f: RouterFacts| f.blocked, |o: Router.NavOutcome| o == Router.GuardRejected("canActivate:/admin"), "GuardRejected", "A false canActivate must reject navigation."),
+      Security.check("redirect", |f: RouterFacts| f.redirect, |o: Router.NavOutcome| o == Router.Redirected("/users/42?tab=billing"), "Redirected", "A redirect route must report its target."),
+      Security.check("redirectedTitle", |f: RouterFacts| f.redirectedTitle, |t: Str| t == "User Profile", "RedirectedTitle", "The redirect target must set the title."),
+      Security.check("outletRoute", |f: RouterFacts| f.outlet, |html: Str| html.contains("data-smf-outlet=\"/users/:id\""), "OutletRoute", "The outlet must name the active route."),
+      Security.check("outletContent", |f: RouterFacts| f.outlet, |html: Str| html.contains("42:billing:bio-42:member"), "OutletContent", "The outlet must render params, query, resolver data, and route providers.")
+    ])
+}
+
+/// One injector serves each activation and its hooks leave with it.
+fn lifecycleSchema() -> Validator.Validator[LifecycleFacts] {
+  Security.schema([
+      Security.check("first", |f: LifecycleFacts| f.first, |html: Str| html.contains("svc-1"), "FirstRender", "The first render must build the route service."),
+      Security.check("second", |f: LifecycleFacts| f.second, |html: Str| html.contains("svc-1"), "SecondRender", "A second render must reuse the route injector."),
+      Security.check("left", |f: LifecycleFacts| f.left, |o: Router.NavOutcome| o == Router.Navigated("/b"), "LeaveAllowed", "canDeactivate must see the live service and allow leaving."),
+      Security.check("back", |f: LifecycleFacts| f.back, |o: Router.NavOutcome| o == Router.Navigated("/a"), "Reenter", "Returning must activate the route again."),
+      Security.check("away", |f: LifecycleFacts| f.away, |o: Router.NavOutcome| o == Router.GuardRejected("canDeactivate:/a"), "FreshInjector", "A new activation must build a fresh service."),
+      Security.check("hooksWhileActive", |f: LifecycleFacts| f.hooksWhileActive, |n: Int| n == 1, "ActiveHook", "An active route must hold one hook on its parent."),
+      Security.check("hooksAfterNavigation", |f: LifecycleFacts| f.hooksAfterNavigation, |n: Int| n == 1, "NoHookLeak", "Navigation must not accumulate parent hooks."),
+      Security.check("hooksAfterDispose", |f: LifecycleFacts| f.hooksAfterDispose, |n: Int| n == 0, "DisposeHooks", "dispose must release the active route's hook.")
+    ])
+}
+
+/// A rejected entry renders the not-found outlet and keeps no route injector.
+fn rejectedSchema() -> Validator.Validator[RejectedFacts] {
+  Security.schema([
+      Security.check("hidden", |f: RejectedFacts| f.outlet, |html: Str| !html.contains("Secret"), "RejectedHidden", "A rejected route must not render."),
+      Security.check("notFound", |f: RejectedFacts| f.outlet, |html: Str| html.contains("data-smf-outlet=\"not-found\""), "RejectedNotFound", "The outlet must fall back to not-found."),
+      Security.check("hooks", |f: RejectedFacts| f.hooks, |n: Int| n == 0, "RejectedHooks", "A rejected route must leave no hook.")
+    ])
+}
+
+/// Unregistered hooks never run, kept hooks run once, and late registrations run immediately.
+fn unregisterSchema() -> Validator.Validator[UnregisterFacts] {
+  Security.schema([
+      Security.check("distinctIds", |f: UnregisterFacts| f.kept != f.removed, |b: Bool| b, "DistinctIds", "Each registration must get its own ID."),
+      Security.check("late", |f: UnregisterFacts| f.late, |id: Int| id == DestroyRef.RAN_IMMEDIATELY, "LateRuns", "Registering after destroy must run immediately."),
+      Security.check("total", |f: UnregisterFacts| f.total, |n: Int| n == 110, "HookTotal", "Only the kept and late hooks may run.")
+    ])
+}
+
+/// Control flow renders the right branches and keys, and directives decorate the host.
+fn templateSchema() -> Validator.Validator[TemplateFacts] {
+  Security.schema([
+      Security.check("classes", |f: TemplateFacts| f.classes, |c: Str| c == "btn primary", "ClassMap", "classMap must join only active classes."),
+      Security.check("switch", |f: TemplateFacts| f.html, |html: Str| html.contains("Ready"), "SwitchOn", "switchOn must render the matching branch."),
+      Security.check("keyAlpha", |f: TemplateFacts| f.html, |html: Str| html.contains("data-smf-key=\"alpha\""), "KeyAlpha", "each must key every item."),
+      Security.check("keyBeta", |f: TemplateFacts| f.html, |html: Str| html.contains("data-smf-key=\"beta\""), "KeyBeta", "each must key every item."),
+      Security.check("empty", |f: TemplateFacts| f.html, |html: Str| html.contains("Empty"), "EachEmpty", "each must render its empty node for no items."),
+      Security.check("hostAttr", |f: TemplateFacts| f.html, |html: Str| html.contains("data-dir=\"applied\""), "HostAttr", "hostAttr must decorate the host."),
+      Security.check("toggleClass", |f: TemplateFacts| f.html, |html: Str| html.contains("class=\"active\""), "ToggleClass", "toggleClass must add the active class.")
+    ])
+}
+
+/// Pipes memoize repeated inputs and format signal values.
+fn pipeSchema() -> Validator.Validator[PipeFacts] {
+  Security.schema([
+      Security.check("first", |f: PipeFacts| f.first, |v: Str| v == "[hi]", "PipeFirst", "A pipe must transform its input."),
+      Security.check("repeated", |f: PipeFacts| f.repeated, |v: Str| v == "[hi]", "PipeRepeated", "A repeated input must return the same output."),
+      Security.check("other", |f: PipeFacts| f.other, |v: Str| v == "[bye]", "PipeOther", "A new input must transform again."),
+      Security.check("runs", |f: PipeFacts| f.runs, |n: Int| n == 2, "PipeMemo", "A repeated input must not rerun the transform."),
+      Security.check("signalFormatted", |f: PipeFacts| f.signalFormatted, |v: Str| v == "$42", "PipeSignal", "overSignal must format the signal value."),
+      Security.check("percent", |f: PipeFacts| f.percent, |v: Str| v == "99%", "PipePercent", "percent must append a percent sign.")
+    ])
+}
 
 /// Verifies parameterized routes, query params, redirects, guards, resolvers, route DI, and outlet rendering.
 fn checkRouter() -> Bool {
@@ -53,14 +151,10 @@ fn checkRouter() -> Bool {
   let blocked = Router.navigate(&router, "/admin")
   let redir = Router.navigate(&router, "/legacy")
   let t1 = Computed.get(&titleComp)
-  let outHtml = Html.render(&Router.outlet(&router).html())
+  let facts = RouterFacts{initialTitle: t0, blocked: blocked, redirect: redir, redirectedTitle: t1, outlet: Html.render(&Router.outlet(&router).html())}
+  let schema = routerSchema()
 
-  t0 == "Home"
-    && blocked == Router.GuardRejected("canActivate:/admin")
-    && redir == Router.Redirected("/users/42?tab=billing")
-    && t1 == "User Profile"
-    && outHtml.contains("data-smf-outlet=\"/users/:id\"")
-    && outHtml.contains("42:billing:bio-42:member")
+  Validator.validate(&schema, facts).isValid
 }
 
 /// Verifies one route injector per activation: reused by outlet and canDeactivate, disposed on navigation.
@@ -90,14 +184,19 @@ fn checkRouteInjectorLifecycle() -> Bool {
 
   Router.dispose(&router)
 
-  first.contains("svc-1")
-    && second.contains("svc-1")
-    && left == Router.Navigated("/b")
-    && back == Router.Navigated("/a")
-    && away == Router.GuardRejected("canDeactivate:/a")
-    && hooksWhileA == 1
-    && hooksAfter == 1
-    && DestroyRef.hookCount(&env.destroyHandle) == 0
+  let facts = LifecycleFacts {
+    first: first,
+    second: second,
+    left: left,
+    back: back,
+    away: away,
+    hooksWhileActive: hooksWhileA,
+    hooksAfterNavigation: hooksAfter,
+    hooksAfterDispose: DestroyRef.hookCount(&env.destroyHandle)
+  }
+  let schema = lifecycleSchema()
+
+  Validator.validate(&schema, facts).isValid
 }
 
 /// Verifies a guard-rejected initial navigation leaves no active route for the outlet to render.
@@ -110,9 +209,10 @@ fn checkRejectedEntryRendersNothing() -> Bool {
     }
   ]
   let router = Smf.createRouter(&env, routes, "/vault")
-  let html = Html.render(&Router.outlet(&router).html())
+  let facts = RejectedFacts{outlet: Html.render(&Router.outlet(&router).html()), hooks: DestroyRef.hookCount(&env.destroyHandle)}
+  let schema = rejectedSchema()
 
-  !html.contains("Secret") && html.contains("data-smf-outlet=\"not-found\"") && DestroyRef.hookCount(&env.destroyHandle) == 0
+  Validator.validate(&schema, facts).isValid
 }
 
 /// Verifies destroyed children unregister from their parent and parent teardown still cascades.
@@ -128,7 +228,10 @@ fn checkDestroyRefUnregister() -> Bool {
 
   let late = DestroyRef.register(&parent, fn() -> () { let _ = Sync.increment(&runs, 100) })
 
-  kept != id && late == DestroyRef.RAN_IMMEDIATELY && Result.unwrapOr(Sync.count(&runs), 0) == 110
+  let facts = UnregisterFacts{removed: id, kept: kept, late: late, total: Result.unwrapOr(Sync.count(&runs), 0)}
+  let schema = unregisterSchema()
+
+  Validator.validate(&schema, facts).isValid
 }
 
 /// Verifies Template control flow (`when`, `showIf`, keyed `each`, `switchOn`, `classMap`) and Directives.
@@ -151,15 +254,10 @@ fn checkTemplateAndDirectives() -> Bool {
       )
     })
   let comp = Smf.mountComponent(&env, &spec, mapOf([]))
-  let html = Component.html(&comp)
+  let facts = TemplateFacts{classes: cls, html: Component.html(&comp)}
+  let schema = templateSchema()
 
-  cls == "btn primary"
-    && html.contains("Ready")
-    && html.contains("data-smf-key=\"alpha\"")
-    && html.contains("data-smf-key=\"beta\"")
-    && html.contains("Empty")
-    && html.contains("data-dir=\"applied\"")
-    && html.contains("class=\"active\"")
+  Validator.validate(&schema, facts).isValid
 }
 
 /// Verifies pure memoized Pipe caching and signal integration.
@@ -176,14 +274,17 @@ fn checkPipes() -> Bool {
   let a3 = Pipe.apply(&fmt, "bye")
   let price = Smf.signal(&env, 42)
   let formatted = Pipe.overSignal(&price, Pipe.currency("$"))
-  let pct = Pipe.apply(&Pipe.percent(), 99)
+  let facts = PipeFacts {
+    first: a1,
+    repeated: a2,
+    other: a3,
+    runs: Result.unwrapOr(Sync.count(&runs), 0),
+    signalFormatted: Computed.get(&formatted),
+    percent: Pipe.apply(&Pipe.percent(), 99)
+  }
+  let schema = pipeSchema()
 
-  a1 == "[hi]"
-    && a2 == "[hi]"
-    && a3 == "[bye]"
-    && Result.unwrapOr(Sync.count(&runs), 0) == 2
-    && Computed.get(&formatted) == "$42"
-    && pct == "99%"
+  Validator.validate(&schema, facts).isValid
 }
 
 /// Runs the routing, template, directive, and pipe test suite.

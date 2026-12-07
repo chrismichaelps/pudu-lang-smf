@@ -33,7 +33,7 @@ export type LayerNode = {
   requires: Array[Str],
   provider: Injector.Provider,
   onRelease: Option[Callback],
-  reexport: fn(&Injector.Injector) -> Injector.Provider
+  reexport: Injector.Factory[Injector.Provider]
 }
 
 /** @Smf.Di.Layer.ServiceLayer — composable DAG of service providers and their upstream requirements
@@ -84,7 +84,7 @@ export fn succeed[T](tok: &Token.InjectionToken[T], value: T) -> ServiceLayer {
 /// @param factory  builds the service value from the active injector
 /// @returns a single-node layer exposing `tok`
 @since("0.1.0")
-export fn fromFactory[T](tok: &Token.InjectionToken[T], requires: Array[Token.TokenRef], factory: fn(&Injector.Injector) -> T) -> ServiceLayer {
+export fn fromFactory[T](tok: &Token.InjectionToken[T], requires: Array[Token.TokenRef], factory: Injector.Factory[T]) -> ServiceLayer {
   single(tok, requires, Injector.useFactory(tok, factory), None)
 }
 
@@ -99,7 +99,7 @@ export fn fromFactory[T](tok: &Token.InjectionToken[T], requires: Array[Token.To
 export fn scoped[T](
   tok: &Token.InjectionToken[T],
   requires: Array[Token.TokenRef],
-  acquire: fn(&Injector.Injector) -> T,
+  acquire: Injector.Factory[T],
   release: Callback
 ) -> ServiceLayer {
   single(tok, requires, Injector.useFactory(tok, acquire), Some(release))

@@ -39,6 +39,8 @@ Builds one IIFE. Signals live in a null-prototype store; `isSafeKey` refuses `__
   **A:** Deferred blocks insert nodes after boot; per-element wiring at boot would miss them. Delegation also makes `bindAction` live without a per-node pass. _Rejected:_ rescanning after each reveal.
 - **Q:** How is the bridge tested?
   **A:** `tools/BridgeFixture.pudu` renders a page through the public SSR APIs and `tools/bridge/harness.mjs` executes it in a minimal DOM under a script engine in CI, checking hydration, bindings, actions, reveal, hydration gating, and unsafe-key refusal. _Rejected:_ string assertions on the rendered script alone.
+- **Q:** Why do attribute names come from the Limits constants?
+  **A:** Attribute names are read from the Limits attribute constants so renderers and the browser bridge cannot drift.
 
 ## Referenced by
 

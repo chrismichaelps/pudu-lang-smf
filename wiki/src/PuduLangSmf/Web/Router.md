@@ -18,9 +18,11 @@ signal-driven declarative router with parameterized routes, guards, resolvers, a
 ### Signatures
 
 ```pudu
+export type Params = Map[Str, Str]
 export type RouteContext
+export type Resolver = fn(&RouteContext) -> Str
 export type Route
-export type NavOutcome
+export type NavOutcome = Navigated(Str) | Redirected(Str) | GuardRejected(Str) | NotFound(Str)
 export type Router
 export fn route(path: Str, title: Str, render: fn(&RouteContext) -> H.Node) -> Route
 export fn redirect(path: Str, target: Str) -> Route
@@ -50,6 +52,8 @@ The router keeps the activated route and its injector in a `Sync.Cell[Option[Act
   **A:** Creating injectors in `outlet` and `canDeactivate` instantiated route-scoped providers several times per activation, gave guards a different service instance than the rendered view, and never released them. One injector per activation fixes all three. _Rejected:_ caching by route path, which would keep state alive across separate activations.
 - **Q:** Why does the outlet render from the active route rather than `currentPath`?
   **A:** A guard-rejected initial entry still leaves `currentPath` at the requested URL; rendering by path would show a route whose guard refused it. _Rejected:_ resetting `currentPath`, which would lose the requested URL.
+- **Q:** Why are route parameter maps and resolvers named types?
+  **A:** `Params = Map[Str, Str]` names the shape shared by path params, query, and resolved data; `Resolver` names the loader role. Guards are `Array[Predicate[RouteContext]]` and resolvers are `Array[(Str, Resolver)]`, so each function-typed field reads by its role.
 
 ## Referenced by
 

@@ -3,6 +3,7 @@
 module PuduLangSmf.Signals.Linked
 
 import Std.Sync as Sync
+import PuduLangSmf.Core.Callback {Equality, Transform}
 import PuduLangSmf.Core.Epoch as Epoch
 import PuduLangSmf.Signals.Signal as Signal
 
@@ -40,7 +41,7 @@ export type LinkedSignal[S, T] = {
   rt: Epoch.Runtime,
   source: Signal.Signal[S],
   compute: fn(S, Option[Previous[S, T]]) -> T,
-  equal: fn(&T, &T) -> Bool,
+  equal: Equality[T],
   state: Sync.Cell[State[S, T]]
 }
 
@@ -74,7 +75,7 @@ export fn createWith[S, T](
   rt: &Epoch.Runtime,
   source: Signal.Signal[S],
   compute: fn(S, Option[Previous[S, T]]) -> T,
-  equal: fn(&T, &T) -> Bool
+  equal: Equality[T]
 ) -> LinkedSignal[S, T] {
   let init: State[S, T] = State {
     initialized: false,
@@ -186,7 +187,7 @@ export fn set[S, T](linked: &LinkedSignal[S, T], next: T) -> () {
 /// @param linked    linked signal to update
 /// @param transform pure transform applied to the current value
 @since("0.1.0")
-export fn update[S, T](linked: &LinkedSignal[S, T], transform: fn(T) -> T) -> () {
+export fn update[S, T](linked: &LinkedSignal[S, T], transform: Transform[T]) -> () {
   let current = peek(linked)
 
   set(linked, transform(current))

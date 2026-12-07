@@ -57,3 +57,23 @@ export const ATTR_DEFER_HYDRATED: Str = "data-smf-hydrated"
 /// HTML data attribute marking the `<template>` holding a deferred block's content.
 @since("0.1.0")
 export const ATTR_DEFER_CONTENT: Str = "data-smf-defer-content"
+
+/// HTML data attribute naming a mounted component's host element by its selector.
+@since("0.1.0")
+export const ATTR_COMPONENT: Str = "data-smf-component"
+
+/// HTML data attribute marking the router outlet, valued with the active route pattern or `not-found`.
+@since("0.1.0")
+export const ATTR_OUTLET: Str = "data-smf-outlet"
+
+/// HTML data attribute carrying a keyed list item's identity.
+@since("0.1.0")
+export const ATTR_KEY: Str = "data-smf-key"
+
+/// HTML data attribute marking a filterable inspector row.
+@since("0.1.0")
+export const ATTR_SIGNAL_ROW: Str = "data-smf-signal-row"
+
+/// HTML data attribute marking the search input that filters inspector rows.
+@since("0.1.0")
+export const ATTR_FILTER: Str = "data-smf-filter"

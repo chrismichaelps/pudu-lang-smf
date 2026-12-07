@@ -18,16 +18,11 @@ closed Kind sum types and const factory tables across SMF
 ### Signatures
 
 ```pudu
-export type ProvidedIn
-export type ProviderKind
-export type ResourceStatus
-export type ScopeSpec
+export type ProvidedIn = Root | Environment | Feature | Transient
+export type ProviderKind = UseValue | UseFactory | UseExisting | Multi
+export type ResourceStatus = Idle | Loading | Reloading | Resolved | Failed | Local
 export type ResourceSpec
-export const SCOPE_SPECS: Map[ProvidedIn, ScopeSpec]
-export const PROVIDER_LABELS: Map[ProviderKind, Str]
 export const RESOURCE_SPECS: Map[ResourceStatus, ResourceSpec]
-export fn scopeSpec(scopeKind: ProvidedIn) -> ScopeSpec
-export fn providerLabel(kind: ProviderKind) -> Str
 export fn resourceSpec(status: ResourceStatus) -> ResourceSpec
 ```
 
@@ -44,7 +39,10 @@ Implements `PuduLangSmf.Core.Kind` within its assigned pure dependency layer, pr
 
 - **Q:** Why keep `PuduLangSmf.Core.Kind` isolated in its own pure layer module?
   **A:** Separating `PuduLangSmf.Core.Kind` preserves acyclic dependency layers, keeps every module well below 500 lines, and makes root-cause analysis immediate. _Rejected:_ collapsing unrelated concerns into monolithic files.
+- **Q:** Why were ScopeSpec, SCOPE_SPECS, scopeSpec, PROVIDER_LABELS, and providerLabel removed?
+  **A:** They had no callers. Removed unused declarations, so every declaration in Core.Kind is used.
 
 ## Referenced by
 
 [[src/PuduLangSmf/Core/_MOC]]
+

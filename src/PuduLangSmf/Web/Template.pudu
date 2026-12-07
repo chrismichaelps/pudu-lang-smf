@@ -4,6 +4,8 @@ module PuduLangSmf.Web.Template
 
 import Std.Html.Build as H
 import Std.Map as Map
+import PuduLangSmf.Constants.Limits as Limits
+import PuduLangSmf.Core.Callback {KeyOf, Mapper, Thunk}
 import PuduLangSmf.Core.Security as Security
 
 /// Declarative conditional rendering (`when` / `else`), returning `thenNode` or `elseNode`.
@@ -37,7 +39,7 @@ export fn showIf(condition: Bool, node: H.Node) -> H.Node {
 @since("0.1.0")
 export fn each[T](
   items: &Array[T],
-  keyOf: fn(&T) -> Str,
+  keyOf: KeyOf[T],
   renderItem: fn(&T, Int) -> H.Node,
   emptyNode: H.Node
 ) -> Array[H.Node] {
@@ -49,7 +51,7 @@ export fn each[T](
   while idx < items.length() {
     let item = items[idx]
     let k = keyOf(&item)
-    let rendered = renderItem(&item, idx).at("data-smf-key", k)
+    let rendered = renderItem(&item, idx).at(Limits.ATTR_KEY, k)
 
     out = out.push(rendered)
     idx = idx + 1
@@ -58,14 +60,14 @@ export fn each[T](
   out
 }
 
-/// Declarative table-driven branch rendering (`switchOn`) backed by a `Map[Str, fn() -> H.Node]` factory table.
+/// Declarative table-driven branch rendering (`switchOn`) backed by a `Map[Str, Thunk[H.Node]]` factory table.
 ///
 /// @param key      branch key to look up
 /// @param branches table of render functions keyed by branch name
 /// @param fallback render function used when `key` is absent
 /// @returns the selected branch's node
 @since("0.1.0")
-export fn switchOn(key: Str, branches: &Map[Str, fn() -> H.Node], fallback: fn() -> H.Node) -> H.Node {
+export fn switchOn(key: Str, branches: &Map[Str, Thunk[H.Node]], fallback: Thunk[H.Node]) -> H.Node {
   match branches.get(key) {
     case Some(render) => render()
     case None => fallback()
@@ -78,7 +80,7 @@ export fn switchOn(key: Str, branches: &Map[Str, fn() -> H.Node], fallback: fn()
 /// @param render renders the subtree from `value`
 /// @returns the rendered subtree node
 @since("0.1.0")
-export fn letBind[T](value: T, render: fn(T) -> H.Node) -> H.Node { render(value) }
+export fn letBind[T](value: T, render: Mapper[T, H.Node]) -> H.Node { render(value) }
 
 /// Joins all active class names from `(className, active)` pairs into a single space-delimited class string.
 ///

@@ -4,6 +4,7 @@ module PuduLangSmf.Signals.Track
 
 import Std.Map as Map
 import Std.Set as Set
+import PuduLangSmf.Core.Callback {KeyOf}
 
 /** @Smf.Signals.Track.TrackDiff — keyed reconciliation result separating added, removed, moved, and retained items
  *
@@ -28,7 +29,7 @@ export type TrackDiff[T] = {
 /// @param keyOf stable key extractor for each item
 /// @returns added, removed, retained, and moved partitions
 @since("0.1.0")
-export fn diff[T](prev: &Array[T], next: &Array[T], keyOf: fn(&T) -> Str) -> TrackDiff[T] {
+export fn diff[T](prev: &Array[T], next: &Array[T], keyOf: KeyOf[T]) -> TrackDiff[T] {
   var prevIndex: Map[Str, Int] = Map.empty()
   var i = 0
 

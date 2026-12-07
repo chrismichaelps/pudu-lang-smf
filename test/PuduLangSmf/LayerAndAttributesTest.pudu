@@ -2,14 +2,17 @@
 module PuduLangSmf.LayerAndAttributesTest
 
 import Std.Io as Io
+import Std.Option as Option
 import Std.Result as Result
 import Std.Show {Show}
 import Std.Sync as Sync
 import Std.Test as Test
 import PuduLangSmf.Core.Attributes {StateSnapshot}
+import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Di.Layer as Layer
 import PuduLangSmf.Di.Token as Token
+import PuduLangValidator.Validator as Validator
 
 @injectable("root")
 type SessionState = {
@@ -19,14 +22,51 @@ type SessionState = {
   @transient scratch: Int
 } derives StateSnapshot
 
+/** @Test.LayerAndAttributes.SnapshotFacts — derived snapshot pairs and persisted fields */
+type SnapshotFacts = { snapshot: Array[(Str, Str)], persisted: Array[(Str, Str)] }
+
+/** @Test.LayerAndAttributes.GraphFacts — validated build order, the resolved value, and release counts around destroy */
+type GraphFacts = { order: Array[Str], repo: Option[Str], closedBefore: Int, closedAfter: Int }
+
+/** @Test.LayerAndAttributes.ValidationFacts — validation outcomes for a missing requirement and a cycle */
+type ValidationFacts = { missing: Result[Array[Str], Layer.LayerError], cyclic: Result[Array[Str], Layer.LayerError] }
+
+/// Snapshots rename, redact, and skip fields; persistence keeps only marked fields.
+fn snapshotSchema() -> Validator.Validator[SnapshotFacts] {
+  Security.schema([
+      Security.check("snapshot", |f: SnapshotFacts| f.snapshot, |xs: Array[(Str, Str)]| xs == [("user_id", "42"), ("theme", "\"dark\""), ("apiToken", "[redacted]")], "Snapshot", "The snapshot must rename, redact, and skip transient fields."),
+      Security.check("persisted", |f: SnapshotFacts| f.persisted, |xs: Array[(Str, Str)]| xs == [("session.theme", "\"dark\"")], "Persisted", "Only persisted fields may be saved.")
+    ])
+}
+
+/// The graph builds in dependency order and releases scoped values only on destroy.
+fn graphSchema() -> Validator.Validator[GraphFacts] {
+  Security.schema([
+      Security.check("order", |f: GraphFacts| f.order, |xs: Array[Str]| xs == ["cfg.url", "db.pool", "user.repo"], "TopoOrder", "Validation must order dependencies first."),
+      Security.check("repo", |f: GraphFacts| f.repo, |v: Option[Str]| v == Some("repo->pool(postgres://local)"), "GraphValue", "The top layer must read the whole chain."),
+      Security.check("closedBefore", |f: GraphFacts| f.closedBefore, |n: Int| n == 0, "OpenWhileLive", "Scoped values must stay open while the injector lives."),
+      Security.check("closedAfter", |f: GraphFacts| f.closedAfter, |n: Int| n == 1, "ClosedOnDestroy", "Destroy must release the scoped value once.")
+    ])
+}
+
+/// Validation names the missing requirement and detects cycles.
+fn validationSchema() -> Validator.Validator[ValidationFacts] {
+  Security.schema([
+      Security.check("missing", |f: ValidationFacts| f.missing, |r: Result[Array[Str], Layer.LayerError]| r == Err(Layer.MissingRequirement("svc.a", "svc.b")), "MissingRequirement", "A missing requirement must name the service and its requirement."),
+      Security.check("cyclic", |f: ValidationFacts| f.cyclic, |r: Result[Array[Str], Layer.LayerError]| match r {
+          case Err(Layer.CyclicLayer(_)) => true
+          case _ => false
+        }, "CyclicLayer", "Mutually dependent layers must be reported as a cycle.")
+    ])
+}
+
 /// Verifies StateSnapshot derive honors @state_key, @persist, @redact, and @transient at compile time.
 fn checkStateAttributes() -> Bool {
   let state = SessionState{id: 42, theme: "dark", apiToken: "secret-123", scratch: 99}
-  let snap = state.snapshot()
-  let saved = state.persistedFields()
+  let facts = SnapshotFacts{snapshot: state.snapshot(), persisted: state.persistedFields()}
+  let schema = snapshotSchema()
 
-  snap == [("user_id", "42"), ("theme", "\"dark\""), ("apiToken", "[redacted]")]
-    && saved == [("session.theme", "\"dark\"")]
+  Validator.validate(&schema, facts).isValid
 }
 
 /// Verifies Layer.provideMerge wires upstream dependencies, validates topological order, and runs scoped release on destroy.
@@ -46,22 +86,19 @@ fn checkLayerGraphAndScopedRelease() -> Bool {
   let appLayer = Layer.provideMerge(&repoLayer, &infra)
   let order = Result.unwrapOr(Layer.validate(&appLayer), [])
 
-  match Layer.build("app-graph", &appLayer) {
-    case Err(_) => false
-    case Ok(env) => {
-      let repoVal = Result.unwrapOr(Injector.inject(&env, &repoTok), "")
-      let beforeClose = Result.unwrapOr(Sync.count(&closed), 0)
+  let built = Layer.build("app-graph", &appLayer)
+  let repo = Option.andThen(Result.ok(built), |env: Injector.Injector| Injector.injectOptional(&env, &repoTok))
+  let closedBefore = Result.unwrapOr(Sync.count(&closed), 0)
 
-      Injector.destroy(&env)
-
-      let afterClose = Result.unwrapOr(Sync.count(&closed), 0)
-
-      order == ["cfg.url", "db.pool", "user.repo"]
-        && repoVal == "repo->pool(postgres://local)"
-        && beforeClose == 0
-        && afterClose == 1
-    }
+  match built {
+    case Ok(env) => Injector.destroy(&env)
+    case Err(_) => ()
   }
+
+  let facts = GraphFacts{order: order, repo: repo, closedBefore: closedBefore, closedAfter: Result.unwrapOr(Sync.count(&closed), 0)}
+  let schema = graphSchema()
+
+  Validator.validate(&schema, facts).isValid
 }
 
 /// Verifies Layer.validate catches missing requirements and cyclic dependencies before build.
@@ -69,19 +106,13 @@ fn checkLayerValidationErrors() -> Bool {
   let aTok = Token.create[Str]("svc.a", "Service A")
   let bTok = Token.create[Str]("svc.b", "Service B")
   let missingLayer = Layer.fromFactory(&aTok, [Token.ref(&bTok)], fn(_inj: &Injector.Injector) -> Str { "a" })
-  let missingOk = match Layer.validate(&missingLayer) {
-    case Err(Layer.MissingRequirement(svc, req)) => svc == "svc.a" && req == "svc.b"
-    case _ => false
-  }
   let cycleA = Layer.fromFactory(&aTok, [Token.ref(&bTok)], fn(_inj: &Injector.Injector) -> Str { "a" })
   let cycleB = Layer.fromFactory(&bTok, [Token.ref(&aTok)], fn(_inj: &Injector.Injector) -> Str { "b" })
   let cyclic = Layer.merge(&cycleA, &cycleB)
-  let cycleOk = match Layer.validate(&cyclic) {
-    case Err(Layer.CyclicLayer(_)) => true
-    case _ => false
-  }
+  let facts = ValidationFacts{missing: Layer.validate(&missingLayer), cyclic: Layer.validate(&cyclic)}
+  let schema = validationSchema()
 
-  missingOk && cycleOk
+  Validator.validate(&schema, facts).isValid
 }
 
 /// Runs the Layer and Attributes test suite.

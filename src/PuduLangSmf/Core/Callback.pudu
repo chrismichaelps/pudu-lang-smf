@@ -1,4 +1,4 @@
-/** @Smf.Core.Callback — shared callback function types so every hook, listener, and cleanup reads as a callback */
+/** @Smf.Core.Callback — shared function types so every hook, derivation, comparator, and key reads by its role */
 @since("0.1.0")
 module PuduLangSmf.Core.Callback
 
@@ -9,3 +9,27 @@ export type Callback = fn() -> ()
 /** @Smf.Core.Callback.CallbackOf — one-argument callback that receives a value or context and runs for its side effect only */
 @since("0.1.0")
 export type CallbackOf[A] = fn(A) -> ()
+
+/** @Smf.Core.Callback.Thunk — zero-argument function producing a value on demand (derivations, loaders, version probes) */
+@since("0.1.0")
+export type Thunk[T] = fn() -> T
+
+/** @Smf.Core.Callback.Transform — pure function from a value to its next value of the same type */
+@since("0.1.0")
+export type Transform[T] = fn(T) -> T
+
+/** @Smf.Core.Callback.Mapper — pure function converting an input value into an output value */
+@since("0.1.0")
+export type Mapper[I, O] = fn(I) -> O
+
+/** @Smf.Core.Callback.Equality — comparator deciding whether two values are equal */
+@since("0.1.0")
+export type Equality[T] = fn(&T, &T) -> Bool
+
+/** @Smf.Core.Callback.Predicate — test over a borrowed value */
+@since("0.1.0")
+export type Predicate[T] = fn(&T) -> Bool
+
+/** @Smf.Core.Callback.KeyOf — stable identity key extracted from a borrowed value */
+@since("0.1.0")
+export type KeyOf[T] = fn(&T) -> Str

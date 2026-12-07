@@ -13,8 +13,8 @@ fn bridgeProgram() -> Js.Program {
   let stateSel = "script[" + Limits.ATTR_STATE_SCRIPT + "=\"true\"]"
   let textSel = "[" + Limits.ATTR_BIND_TEXT + "]"
   let valueSel = "[" + Limits.ATTR_BIND_VALUE + "]"
-  let filterSel = "[data-smf-filter]"
-  let rowSel = "[data-smf-signal-row]"
+  let filterSel = "[" + Limits.ATTR_FILTER + "]"
+  let rowSel = "[" + Limits.ATTR_SIGNAL_ROW + "]"
   let doc = Js.ident("document")
   let win = Js.ident("window")
   let store = Js.ident("signals")

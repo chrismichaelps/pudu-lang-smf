@@ -3,11 +3,13 @@ module PuduLangSmf.EdgeCasesTest
 
 import Std.Html.Build as H
 import Std.Io as Io
+import Std.Option as Option
 import Std.Result as Result
 import Std.Show {Show}
 import Std.Sync as Sync
 import Std.Test as Test
 import PuduLangSmf.Core.Attributes {StateSnapshot}
+import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Di.Layer as Layer
 import PuduLangSmf.Di.Token as Token
@@ -19,12 +21,79 @@ import PuduLangSmf as Smf
 import PuduLangSmf.Store.SignalStore as SignalStore
 import PuduLangSmf.Web.Hydration as Hydration
 import PuduLangSmf.Web.Router as Router
+import PuduLangValidator.Validator as Validator
 
 type AuthState = {
   @state_key("account_id") id: Int,
   @redact token: Str,
   @transient tempFlag: Bool
 } derives StateSnapshot
+
+/** @Test.EdgeCases.CacheFacts — values and build counts for nested same-layer factories */
+type CacheFacts = { first: Str, dependency: Str, second: Str, outerBuilds: Int, innerBuilds: Int }
+
+/** @Test.EdgeCases.EncapsulationFacts — exposure, resolution, and release observed for a provided layer */
+type EncapsulationFacts = { secretExposed: Bool, repoExposed: Bool, repo: Option[Str], secretHidden: Bool, released: Int }
+
+/** @Test.EdgeCases.GuardFacts — initial resolver data and the outcomes of guarded and looping navigations */
+type GuardFacts = { initialDraft: Option[Str], leave: Router.NavOutcome, redirectLoop: Router.NavOutcome, guardedRedirect: Router.NavOutcome }
+
+/** @Test.EdgeCases.ChainFacts — reactive chain values, store branching, and the encoded hydration snapshot */
+type ChainFacts = { first: Int, afterOverride: Int, afterSourceReset: Int, redoAvailable: Bool, state: Int, json: Str }
+
+/// Whether `outcome` is a guard rejection, whatever its reason.
+fn isRejected(outcome: Router.NavOutcome) -> Bool {
+  match outcome {
+    case Router.GuardRejected(_) => true
+    case _ => false
+  }
+}
+
+/// Nested factories in one layer each build once and keep both cache entries.
+fn cacheSchema() -> Validator.Validator[CacheFacts] {
+  Security.schema([
+      Security.check("first", |f: CacheFacts| f.first, |v: Str| v == "A->B-singleton", "NestedFirst", "The outer factory must read the inner value."),
+      Security.check("dependency", |f: CacheFacts| f.dependency, |v: Str| v == "B-singleton", "NestedInner", "The inner value must stay cached."),
+      Security.check("second", |f: CacheFacts| f.second, |v: Str| v == "A->B-singleton", "NestedSecond", "The outer value must stay cached."),
+      Security.check("outerBuilds", |f: CacheFacts| f.outerBuilds, |n: Int| n == 1, "OuterOnce", "The outer factory must build once."),
+      Security.check("innerBuilds", |f: CacheFacts| f.innerBuilds, |n: Int| n == 1, "InnerOnce", "The inner factory must build once.")
+    ])
+}
+
+/// `provide` hides the dependency from consumers yet still releases it on destroy.
+fn encapsulationSchema() -> Validator.Validator[EncapsulationFacts] {
+  Security.schema([
+      Security.check("secretExposed", |f: EncapsulationFacts| f.secretExposed, |b: Bool| !b, "SecretUnexposed", "The provided dependency must not be exposed."),
+      Security.check("repoExposed", |f: EncapsulationFacts| f.repoExposed, |b: Bool| b, "RepoExposed", "The target layer must be exposed."),
+      Security.check("repo", |f: EncapsulationFacts| f.repo, |v: Option[Str]| v == Some("repo(conn-ok)"), "RepoValue", "The target must read its hidden dependency."),
+      Security.check("secretHidden", |f: EncapsulationFacts| f.secretHidden, |b: Bool| b, "SecretNotFound", "Injecting the hidden token must report NotFound."),
+      Security.check("released", |f: EncapsulationFacts| f.released, |n: Int| n == 1, "HiddenRelease", "Destroy must release the hidden scoped value once.")
+    ])
+}
+
+/// Initial entry resolves data, and leave guards, redirect loops, and guarded redirects all reject.
+fn guardSchema() -> Validator.Validator[GuardFacts] {
+  Security.schema([
+      Security.check("initialDraft", |f: GuardFacts| f.initialDraft, |v: Option[Str]| v == Some("loaded"), "InitialResolve", "The initial entry must run its resolvers."),
+      Security.check("leave", |f: GuardFacts| f.leave, isRejected, "LeaveBlocked", "canDeactivate must block leaving."),
+      Security.check("redirectLoop", |f: GuardFacts| f.redirectLoop, isRejected, "LoopCaught", "A redirect loop must be rejected."),
+      Security.check("guardedRedirect", |f: GuardFacts| f.guardedRedirect, isRejected, "RedirectGuarded", "A redirect into a guarded route must be rejected.")
+    ])
+}
+
+/// The reactive chain follows overrides and source resets, branching clears redo, and the snapshot hides secrets.
+fn chainSchema() -> Validator.Validator[ChainFacts] {
+  Security.schema([
+      Security.check("first", |f: ChainFacts| f.first, |n: Int| n == 21, "ChainFirst", "The effect must see the derived chain."),
+      Security.check("afterOverride", |f: ChainFacts| f.afterOverride, |n: Int| n == 100, "ChainOverride", "A linked override must flow to the effect."),
+      Security.check("afterSourceReset", |f: ChainFacts| f.afterSourceReset, |n: Int| n == 51, "ChainReset", "A source change must reset the override."),
+      Security.check("redoAvailable", |f: ChainFacts| f.redoAvailable, |b: Bool| !b, "RedoCleared", "A new patch after undo must clear redo."),
+      Security.check("state", |f: ChainFacts| f.state, |n: Int| n == 11, "BranchState", "The branch patch must apply to the undone state."),
+      Security.check("stateKey", |f: ChainFacts| f.json, |json: Str| json.contains("account_id"), "StateKey", "The snapshot must use the state key."),
+      Security.check("redacted", |f: ChainFacts| f.json, |json: Str| json.contains("[redacted]") && !json.contains("top-secret"), "Redacted", "Redacted fields must not leak."),
+      Security.check("transient", |f: ChainFacts| f.json, |json: Str| !json.contains("tempFlag"), "Transient", "Transient fields must be skipped.")
+    ])
+}
 
 /// Verifies nested factory injection in the same injector layer preserves both singleton cache entries.
 fn checkNestedFactoryCachePreservation() -> Bool {
@@ -46,13 +115,16 @@ fn checkNestedFactoryCachePreservation() -> Bool {
     ])
   let a1 = Result.unwrapOr(Injector.inject(&env, &tokA), "")
   let b1 = Result.unwrapOr(Injector.inject(&env, &tokB), "")
-  let a2 = Result.unwrapOr(Injector.inject(&env, &tokA), "")
+  let facts = CacheFacts {
+    first: a1,
+    dependency: b1,
+    second: Result.unwrapOr(Injector.inject(&env, &tokA), ""),
+    outerBuilds: Result.unwrapOr(Sync.count(&aRuns), 0),
+    innerBuilds: Result.unwrapOr(Sync.count(&bRuns), 0)
+  }
+  let schema = cacheSchema()
 
-  a1 == "A->B-singleton"
-    && b1 == "B-singleton"
-    && a2 == "A->B-singleton"
-    && Result.unwrapOr(Sync.count(&aRuns), 0) == 1
-    && Result.unwrapOr(Sync.count(&bRuns), 0) == 1
+  Validator.validate(&schema, facts).isValid
 }
 
 /// Verifies Layer.provide encapsulates hidden dependencies while still running their scoped release on destroy.
@@ -67,25 +139,31 @@ fn checkLayerProvideEncapsulation() -> Bool {
       "repo(" + Result.unwrapOr(Injector.inject(inj, &secretTok), "none") + ")"
     })
   let encapsulated = Layer.provide(&repoLayer, &secretLayer)
-
-  match Layer.build("encapsulated-app", &encapsulated) {
-    case Err(_) => false
-    case Ok(env) => {
-      let repoVal = Result.unwrapOr(Injector.inject(&env, &repoTok), "")
-      let secretHidden = match Injector.inject(&env, &secretTok) {
-        case Err(Injector.NotFound(_)) => true
-        case _ => false
-      }
-
-      Injector.destroy(&env)
-
-      !Layer.isExposed(&encapsulated, &secretTok)
-        && Layer.isExposed(&encapsulated, &repoTok)
-        && repoVal == "repo(conn-ok)"
-        && secretHidden
-        && Result.unwrapOr(Sync.count(&released), 0) == 1
+  let built = Layer.build("encapsulated-app", &encapsulated)
+  let repo = Option.andThen(Result.ok(built), |env: Injector.Injector| Injector.injectOptional(&env, &repoTok))
+  let secretHidden = match built {
+    case Ok(env) => match Injector.inject(&env, &secretTok) {
+      case Err(Injector.NotFound(_)) => true
+      case _ => false
     }
+    case Err(_) => false
   }
+
+  match built {
+    case Ok(env) => Injector.destroy(&env)
+    case Err(_) => ()
+  }
+
+  let facts = EncapsulationFacts {
+    secretExposed: Layer.isExposed(&encapsulated, &secretTok),
+    repoExposed: Layer.isExposed(&encapsulated, &repoTok),
+    repo: repo,
+    secretHidden: secretHidden,
+    released: Result.unwrapOr(Sync.count(&released), 0)
+  }
+  let schema = encapsulationSchema()
+
+  Validator.validate(&schema, facts).isValid
 }
 
 /// Verifies Router skips canDeactivate on initial mount, catches redirect loops, and propagates guard failures through redirects.
@@ -107,11 +185,8 @@ fn checkRouterGuardsAndRedirectLoops() -> Bool {
       Router.redirect("/loop-b", "/loop-a"),
       Router.redirect("/old-admin", "/admin")
     ], "/editor")
-  let initialResolved = Signal.peek(&router.activeData).get("draft") == Some("loaded")
-  let blockedLeave = match Router.navigate(&router, "/admin") {
-    case Router.GuardRejected(_) => true
-    case _ => false
-  }
+  let initialDraft = Signal.peek(&router.activeData).get("draft")
+  let leave = Router.navigate(&router, "/admin")
   let openRouter = Router.create(&env, [
       Router.route("/", "Home", fn(_ctx: &Router.RouteContext) -> H.Node { H.p().says("Home") }),
       adminRoute,
@@ -119,16 +194,11 @@ fn checkRouterGuardsAndRedirectLoops() -> Bool {
       Router.redirect("/loop-b", "/loop-a"),
       Router.redirect("/old-admin", "/admin")
     ], "/")
-  let loopCaught = match Router.navigate(&openRouter, "/loop-a") {
-    case Router.GuardRejected(_) => true
-    case _ => false
-  }
-  let redirectGuardPropagated = match Router.navigate(&openRouter, "/old-admin") {
-    case Router.GuardRejected(_) => true
-    case _ => false
-  }
+  let redirectLoop = Router.navigate(&openRouter, "/loop-a")
+  let facts = GuardFacts{initialDraft: initialDraft, leave: leave, redirectLoop: redirectLoop, guardedRedirect: Router.navigate(&openRouter, "/old-admin")}
+  let schema = guardSchema()
 
-  initialResolved && blockedLeave && loopCaught && redirectGuardPropagated
+  Validator.validate(&schema, facts).isValid
 }
 
 /// Verifies chained Signal -> LinkedSignal -> Computed -> Effect synchronization and StateSnapshot -> Hydration bridge.
@@ -161,20 +231,20 @@ fn checkReactiveChainAndHydrationBridge() -> Bool {
 
   SignalStore.patchState(&store, "branch", fn(n: Int) -> Int { n + 10 })
 
-  let redoCleared = !SignalStore.redo(&store)
+  let redoAvailable = SignalStore.redo(&store)
   let auth = AuthState{id: 7, token: "top-secret", tempFlag: true}
   let entries = Hydration.fromPairs(&env.rt, "state", &auth.snapshot())
-  let json = Hydration.encodeSnapshot(&env.rt, &entries)
+  let facts = ChainFacts {
+    first: first,
+    afterOverride: afterOverride,
+    afterSourceReset: afterSourceReset,
+    redoAvailable: redoAvailable,
+    state: SignalStore.state(&store),
+    json: Hydration.encodeSnapshot(&env.rt, &entries)
+  }
+  let schema = chainSchema()
 
-  first == 21
-    && afterOverride == 100
-    && afterSourceReset == 51
-    && redoCleared
-    && SignalStore.state(&store) == 11
-    && json.contains("account_id")
-    && json.contains("[redacted]")
-    && !json.contains("top-secret")
-    && !json.contains("tempFlag")
+  Validator.validate(&schema, facts).isValid
 }
 
 /// Runs the exploratory edge-case suite.

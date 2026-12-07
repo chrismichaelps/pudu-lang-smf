@@ -4,6 +4,7 @@
 module PuduLangSmf.Forms.SignalForm
 
 import Std.Set as Set
+import PuduLangSmf.Core.Callback {Transform}
 import PuduLangSmf.Signals.Computed as Computed
 import PuduLangSmf.Signals.Signal as Signal
 import PuduLangValidator.Result as Validation
@@ -116,7 +117,7 @@ export fn create[T](model: Signal.WritableSignal[T], validator: Validator.Valida
 /// @param transform pure model transform applied to the current value
 @since("0.1.0")
 @unstable("signal-forms")
-export fn updateField[T](form: &SignalForm[T], property: Str, transform: fn(T) -> T) -> () {
+export fn updateField[T](form: &SignalForm[T], property: Str, transform: Transform[T]) -> () {
   if property in Signal.peek(&form.disabledFields) || property in Signal.peek(&form.readonlyFields) {
     return ()
   }

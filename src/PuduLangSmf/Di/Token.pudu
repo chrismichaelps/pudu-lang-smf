@@ -4,6 +4,7 @@ module PuduLangSmf.Di.Token
 
 import Std.Result as Result
 import Std.Sync as Sync
+import PuduLangSmf.Core.Callback {Thunk}
 import PuduLangSmf.Core.Kind as Kind
 
 /** @Smf.Di.Token.Slots — per-request typed hand-off between an erased provider binding and `inject`
@@ -29,7 +30,7 @@ export type InjectionToken[T] = {
   id: Str,
   label: Str,
   providedIn: Kind.ProvidedIn,
-  factory: Option[fn() -> T],
+  factory: Option[Thunk[T]],
   slots: Slots[T]
 }
 
@@ -89,7 +90,7 @@ export fn create[T](id: Str, label: Str) -> InjectionToken[T] {
 /// @param factory    zero-argument default factory used when the token is unbound
 /// @returns a single-value token with a default factory
 @since("0.1.0")
-export fn withFactory[T](id: Str, label: Str, providedIn: Kind.ProvidedIn, factory: fn() -> T) -> InjectionToken[T] {
+export fn withFactory[T](id: Str, label: Str, providedIn: Kind.ProvidedIn, factory: Thunk[T]) -> InjectionToken[T] {
   InjectionToken{id: id, label: label, providedIn: providedIn, factory: Some(factory), slots: emptySlots()}
 }
 

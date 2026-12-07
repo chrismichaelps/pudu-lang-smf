@@ -1,0 +1,323 @@
+/** @Test.Surface.Suite — verifies the public surface no other suite reaches: facade layer builders, read-only views, form flags, HTTP resources, scoped listeners, and template helpers */
+module PuduLangSmf.SurfaceTest
+
+import Std.Html.Build as H
+import Std.Html as Html
+import Std.Http as Http
+import Std.Io as Io
+import Std.Option as Option
+import Std.Result as Result
+import Std.Sync as Sync
+import Std.Test as Test
+import PuduLangHttpClient.Client as HttpClient
+import PuduLangHttpClient.Stub as Stub
+import PuduLangLog.Logger as Logger
+import PuduLangSmf.Core.DestroyRef as DestroyRef
+import PuduLangSmf.Core.Kind as Kind
+import PuduLangSmf.Core.Security as Security
+import PuduLangSmf.Di.Injector as Injector
+import PuduLangSmf.Di.Layer as Layer
+import PuduLangSmf.Di.Token as Token
+import PuduLangSmf.Forms.SignalForm as SignalForm
+import PuduLangSmf.Resource.HttpResource as HttpResource
+import PuduLangSmf.Resource.Resource as Resource
+import PuduLangSmf.Signals.Binding as Binding
+import PuduLangSmf.Signals.Computed as Computed
+import PuduLangSmf.Signals.Signal as Signal
+import PuduLangSmf as Smf
+import PuduLangSmf.Store.SignalStore as SignalStore
+import PuduLangSmf.Web.Component as Component
+import PuduLangSmf.Web.Template as Template
+import PuduLangValidator.Rule as Rule
+import PuduLangValidator.Rules.Text as TextRules
+import PuduLangValidator.Validator as Validator
+
+/** @Test.Surface.Account — sample model for form flag checks */
+type Account = { name: Str }
+
+/** @Test.Surface.LayerFacts — values resolved from layers built through the facade builders */
+type LayerFacts = {
+  url: Option[Str],
+  port: Option[Int],
+  pool: Option[Int],
+  released: Int,
+  narrowedUrl: Option[Str],
+  narrowedPort: Option[Int]
+}
+
+/** @Test.Surface.ChildFacts — outcome of child layer builds with and without their parent tokens */
+type ChildFacts = { viaContext: Option[Str], orphanRejected: Bool }
+
+/** @Test.Surface.ViewFacts — read-only views observed after their sources change */
+type ViewFacts = { doubled: Int, model: Int, changes: Int, depthAfterPatches: Int, depthAfterUndo: Int, state: Int }
+
+/** @Test.Surface.FlagFacts — field state while flagged and after the hidden flag clears */
+type FlagFacts = { flagged: SignalForm.FieldState, cleared: SignalForm.FieldState }
+
+/** @Test.Surface.HttpFacts — HTTP resource states across a load, a new request, and an unsafe URL */
+type HttpFacts = {
+  loadingBefore: Bool,
+  loadedStatus: Kind.ResourceStatus,
+  loadedValue: Option[Str],
+  loadingAfterBegin: Bool,
+  unsafeStatus: Kind.ResourceStatus
+}
+
+/** @Test.Surface.FacadeFacts — facade validator verdicts and rendered template helper output */
+type FacadeFacts = { safeUrl: Bool, unsafeUrl: Bool, goodSpec: Bool, badSpec: Bool, shown: Str, bound: Str }
+
+/// Resolves `tok` from a layer build, or `None` when the build failed or the token is unbound.
+fn resolvedIn[T](built: Result[Injector.Injector, Layer.LayerError], tok: &Token.InjectionToken[T]) -> Option[T] {
+  match built {
+    case Ok(env) => Injector.injectOptional(&env, tok)
+    case Err(_) => None
+  }
+}
+
+/// Reads `greetTok` inside `inj`'s injection context, or an empty string when unbound.
+fn greetingOf(inj: &Injector.Injector, greetTok: &Token.InjectionToken[Str]) -> Str {
+  Injector.runInInjectionContext(inj, fn(ctx: &Injector.Injector) -> Str { Result.unwrapOr(Injector.inject(ctx, greetTok), "") })
+}
+
+/// Facade layers expose merged values, release scoped values on destroy, and `provide` hides the dependency.
+fn layerSchema() -> Validator.Validator[LayerFacts] {
+  Security.schema([
+      Security.check("url", |f: LayerFacts| f.url, |v: Option[Str]| v == Some("localhost:5432"), "LayerUrl", "The factory layer must read its merged dependencies."),
+      Security.check("port", |f: LayerFacts| f.port, |v: Option[Int]| v == Some(5432), "LayerPort", "provideMerge must keep the dependency exposed."),
+      Security.check("pool", |f: LayerFacts| f.pool, |v: Option[Int]| v == Some(8), "LayerPool", "The scoped layer must acquire its value."),
+      Security.check("released", |f: LayerFacts| f.released, |n: Int| n == 1, "LayerRelease", "Destroying the injector must release the scoped value once."),
+      Security.check("narrowedUrl", |f: LayerFacts| f.narrowedUrl, |v: Option[Str]| v == Some("localhost:5432"), "NarrowedUrl", "provide must still feed the target layer."),
+      Security.check("narrowedPort", |f: LayerFacts| f.narrowedPort, |v: Option[Int]| v == None, "NarrowedPort", "provide must hide the dependency layer.")
+    ])
+}
+
+/// Child layers resolve declared parent tokens and refuse undeclared ones.
+fn childSchema() -> Validator.Validator[ChildFacts] {
+  Security.schema([
+      Security.check("viaContext", |f: ChildFacts| f.viaContext, |v: Option[Str]| v == Some("hi pudu"), "ChildContext", "runInInjectionContext must resolve through the child."),
+      Security.check("orphanRejected", |f: ChildFacts| f.orphanRejected, |rejected: Bool| rejected, "ChildOrphan", "A child missing its parent tokens must fail to build.")
+    ])
+}
+
+/// Read-only views follow their sources and the store keeps one history entry per patch.
+fn viewSchema() -> Validator.Validator[ViewFacts] {
+  Security.schema([
+      Security.check("doubled", |f: ViewFacts| f.doubled, |n: Int| n == 10, "ComputedView", "The computed view must follow its source."),
+      Security.check("model", |f: ViewFacts| f.model, |n: Int| n == 11, "ModelView", "The model view must show the updated value."),
+      Security.check("changes", |f: ViewFacts| f.changes, |n: Int| n == 1, "ModelChange", "updateModel must emit one change."),
+      Security.check("depthAfterPatches", |f: ViewFacts| f.depthAfterPatches, |n: Int| n == 2, "HistoryDepth", "Each patch must add one history entry."),
+      Security.check("depthAfterUndo", |f: ViewFacts| f.depthAfterUndo, |n: Int| n == 1, "UndoDepth", "Undo must pop one history entry."),
+      Security.check("state", |f: ViewFacts| f.state, |n: Int| n == 1, "UndoState", "Undo must restore the previous state.")
+    ])
+}
+
+/// Readonly and hidden flags surface on the field state and clear independently.
+fn flagSchema() -> Validator.Validator[FlagFacts] {
+  Security.schema([
+      Security.check("flaggedReadonly", |f: FlagFacts| f.flagged.readonly, |b: Bool| b, "FlaggedReadonly", "setReadonly must mark the field readonly."),
+      Security.check("flaggedHidden", |f: FlagFacts| f.flagged.hidden, |b: Bool| b, "FlaggedHidden", "setHidden must mark the field hidden."),
+      Security.check("clearedReadonly", |f: FlagFacts| f.cleared.readonly, |b: Bool| b, "ClearedReadonly", "Clearing hidden must keep readonly."),
+      Security.check("clearedHidden", |f: FlagFacts| f.cleared.hidden, |b: Bool| !b, "ClearedHidden", "setHidden false must clear the flag.")
+    ])
+}
+
+/// HTTP resources load through their client, report busy states, and fail unsafe URLs.
+fn httpSchema() -> Validator.Validator[HttpFacts] {
+  Security.schema([
+      Security.check("loadingBefore", |f: HttpFacts| f.loadingBefore, |b: Bool| !b, "IdleBefore", "A fresh HTTP resource must not be loading."),
+      Security.check("loadedStatus", |f: HttpFacts| f.loadedStatus, |s: Kind.ResourceStatus| s == Kind.Resolved, "LoadedStatus", "A safe URL must resolve."),
+      Security.check("loadedValue", |f: HttpFacts| f.loadedValue, |v: Option[Str]| v == Some("pudu"), "LoadedValue", "The response body must become the value."),
+      Security.check("loadingAfterBegin", |f: HttpFacts| f.loadingAfterBegin, |b: Bool| b, "Busy", "A started load must report loading."),
+      Security.check("unsafeStatus", |f: HttpFacts| f.unsafeStatus, |s: Kind.ResourceStatus| s == Kind.Failed, "UnsafeRejected", "An unsafe URL must fail without a request.")
+    ])
+}
+
+/// Facade validators agree with their modules and template helpers render only what they should.
+fn facadeSchema() -> Validator.Validator[FacadeFacts] {
+  Security.schema([
+      Security.check("safeUrl", |f: FacadeFacts| f.safeUrl, |b: Bool| b, "SafeUrl", "inspectSecurity must accept a safe URL."),
+      Security.check("unsafeUrl", |f: FacadeFacts| f.unsafeUrl, |b: Bool| !b, "UnsafeUrl", "inspectSecurity must reject a script URL."),
+      Security.check("goodSpec", |f: FacadeFacts| f.goodSpec, |b: Bool| b, "GoodSpec", "validateComponent must accept a safe selector."),
+      Security.check("badSpec", |f: FacadeFacts| f.badSpec, |b: Bool| !b, "BadSpec", "validateComponent must reject a script selector."),
+      Security.check("shown", |f: FacadeFacts| f.shown, |html: Str| html.contains("on") && !html.contains("off"), "ShowIf", "showIf must render only the true branch."),
+      Security.check("bound", |f: FacadeFacts| f.bound, |html: Str| html.contains("42"), "LetBind", "letBind must render with the bound value.")
+    ])
+}
+
+/// Verifies the facade layer builders compose, provide, and build like their `Layer` counterparts.
+fn checkFacadeLayers() -> Bool {
+  let hostTok = Smf.token[Str]("db.host", "Host")
+  let portTok = Smf.token[Int]("db.port", "Port")
+  let urlTok = Smf.token[Str]("db.url", "URL")
+  let poolTok = Smf.token[Int]("db.pool", "Pool")
+  let released = Sync.counter(0)
+  let base = Smf.layerMerge(&Smf.layerSucceed(&hostTok, "localhost"), &Smf.layerSucceed(&portTok, 5432))
+  let url = Smf.layerFrom(&urlTok, [Token.ref(&hostTok), Token.ref(&portTok)], fn(inj: &Injector.Injector) -> Str {
+      Result.unwrapOr(Injector.inject(inj, &hostTok), "?") + ":" + show(Result.unwrapOr(Injector.inject(inj, &portTok), 0))
+    })
+  let pool = Smf.layerScoped(&poolTok, [], fn(_inj: &Injector.Injector) -> Int { 8 }, fn() -> () { let _ = Sync.increment(&released, 1) })
+  let exposed = Layer.build("facade", &Smf.layerProvideMerge(&Smf.layerMerge(&url, &pool), &base))
+  let narrowed = Layer.build("facade-narrow", &Smf.layerProvide(&url, &base))
+  let resolvedUrl = resolvedIn(exposed, &urlTok)
+  let resolvedPort = resolvedIn(exposed, &portTok)
+  let resolvedPool = resolvedIn(exposed, &poolTok)
+
+  match exposed {
+    case Ok(env) => Injector.destroy(&env)
+    case Err(_) => ()
+  }
+
+  let facts = LayerFacts {
+    url: resolvedUrl,
+    port: resolvedPort,
+    pool: resolvedPool,
+    released: Result.unwrapOr(Sync.count(&released), 0),
+    narrowedUrl: resolvedIn(narrowed, &urlTok),
+    narrowedPort: resolvedIn(narrowed, &portTok)
+  }
+  let schema = layerSchema()
+
+  Validator.validate(&schema, facts).isValid
+}
+
+/// Verifies `buildChild` resolves declared parent tokens and `runInInjectionContext` hands the injector to its action.
+fn checkChildLayerAndContext() -> Bool {
+  let nameTok = Token.create[Str]("app.name", "Name")
+  let greetTok = Token.create[Str]("app.greet", "Greeting")
+  let parent = Injector.createEnvironment("parent", [Injector.useValue(&nameTok, "pudu")])
+  let greet = Layer.fromFactory(&greetTok, [Token.ref(&nameTok)], fn(inj: &Injector.Injector) -> Str {
+      "hi " + Result.unwrapOr(Injector.inject(inj, &nameTok), "?")
+    })
+  let orphan = Layer.buildChild(&parent, "orphan", &greet, [])
+  let child = Layer.buildChild(&parent, "child", &greet, [Token.ref(&nameTok)])
+  let facts = ChildFacts {
+    viaContext: Option.map(Result.ok(child), |inj: Injector.Injector| greetingOf(&inj, &greetTok)),
+    orphanRejected: Result.isErr(&orphan)
+  }
+  let schema = childSchema()
+
+  Validator.validate(&schema, facts).isValid
+}
+
+/// Verifies read-only views track their source: computed and model views, and the store's history depth with a logger attached.
+fn checkReadonlyViews() -> Bool {
+  let env = Smf.createEnvironment("views", [])
+  let base = Smf.signal(&env, 2)
+  let doubled = Smf.computed(&env, fn() -> Int { Signal.get(&base) * 2 })
+  let doubledView = Computed.asSignal(&doubled)
+  Signal.set(&base, 5)
+  let mod = Binding.model(&env.rt, "count", 1)
+  let changes = Sync.counter(0)
+  Binding.subscribe(&mod.changed, fn(_n: Int) -> () { let _ = Sync.increment(&changes, 1) })
+  Binding.updateModel(&mod, |n: Int| n + 10)
+  let modelView = Binding.modelReadonly(&mod)
+  let store = SignalStore.withLogger(&Smf.store(&env, "tally", 0), Logger.none())
+  SignalStore.patchState(&store, "add", |n: Int| n + 1)
+  SignalStore.patchState(&store, "add", |n: Int| n + 1)
+  let depthAfterPatches = SignalStore.historyDepth(&store)
+  let _ = SignalStore.undo(&store)
+  let facts = ViewFacts {
+    doubled: Signal.read(&doubledView),
+    model: Signal.read(&modelView),
+    changes: Result.unwrapOr(Sync.count(&changes), 0),
+    depthAfterPatches: depthAfterPatches,
+    depthAfterUndo: SignalStore.historyDepth(&store),
+    state: SignalStore.state(&store)
+  }
+  let schema = viewSchema()
+
+  Validator.validate(&schema, facts).isValid
+}
+
+/// Verifies listeners bound to a `DestroyRef` stop receiving emissions after it is destroyed.
+fn checkScopedListener() -> Bool {
+  let emitter: Binding.OutputEmitter[Int] = Binding.output("saved")
+  let ref = DestroyRef.create()
+  let seen = Sync.counter(0)
+  Binding.subscribeIn(&emitter, &ref, fn(n: Int) -> () { let _ = Sync.increment(&seen, n) })
+  Binding.emit(&emitter, 3)
+  DestroyRef.destroy(&ref)
+  Binding.emit(&emitter, 4)
+
+  Result.unwrapOr(Sync.count(&seen), 0) == 3
+}
+
+/// Verifies readonly and hidden flags surface on the field state and clear again.
+fn checkFormFlags() -> Bool {
+  let env = Smf.createEnvironment("flags", [])
+  let rules = Security.schema([Rule.build(TextRules.notEmpty(Rule.ruleFor("name", |a: Account| a.name)))])
+  let form = Smf.form(Smf.signal(&env, Account{name: "pudu"}), rules)
+  SignalForm.setReadonly(&form, "name", true)
+  SignalForm.setHidden(&form, "name", true)
+  let flagged = SignalForm.field(&form, "name")
+  SignalForm.setHidden(&form, "name", false)
+  let facts = FlagFacts{flagged: flagged, cleared: SignalForm.field(&form, "name")}
+  let schema = flagSchema()
+
+  Validator.validate(&schema, facts).isValid
+}
+
+/// Verifies an HTTP resource loads through its client, rejects unsafe URLs, and reports busy states.
+fn checkHttpResource() -> Bool {
+  let env = Smf.createEnvironment("http", [])
+  let stub = Stub.create()
+  Stub.respond(&stub, Http.Get, "/user", 200, "pudu")
+  let url = Smf.signal(&env, "https://api.example.test/user")
+  let http = HttpResource.create(&env.rt, "user", HttpClient.create(Stub.send(&stub)), Signal.asReadonly(&url))
+  let res = HttpResource.asResource(&http)
+  let loadingBefore = Resource.isLoading(&res)
+  HttpResource.reload(&http)
+  let loadedStatus = Resource.status(&res)
+  let loadedValue = Resource.value(&res)
+  let _ = Resource.beginLoad(&res)
+  let loadingAfterBegin = Resource.isLoading(&res)
+  Signal.set(&url, "javascript:alert(1)")
+  HttpResource.reload(&http)
+  let facts = HttpFacts {
+    loadingBefore: loadingBefore,
+    loadedStatus: loadedStatus,
+    loadedValue: loadedValue,
+    loadingAfterBegin: loadingAfterBegin,
+    unsafeStatus: Resource.status(&res)
+  }
+  let schema = httpSchema()
+
+  Validator.validate(&schema, facts).isValid
+}
+
+/// Verifies the facade security and component validators and the conditional template helpers.
+fn checkFacadeChecksAndTemplates() -> Bool {
+  let good = Component.define("app-ok", fn(_ctx: &Component.Context) -> H.Node { H.p().says("ok") })
+  let bad = Component.define("script", fn(_ctx: &Component.Context) -> H.Node { H.p().says("no") })
+  let facts = FacadeFacts {
+    safeUrl: Smf.inspectSecurity(Security.UrlContext, "https://pudu.dev").isValid,
+    unsafeUrl: Smf.inspectSecurity(Security.UrlContext, "javascript:alert(1)").isValid,
+    goodSpec: Smf.validateComponent(&good).isValid,
+    badSpec: Smf.validateComponent(&bad).isValid,
+    shown: Html.render(&H.div().holding([Template.showIf(true, H.span().says("on")), Template.showIf(false, H.span().says("off"))]).html()),
+    bound: Html.render(&Template.letBind(7, |n: Int| H.span().says(show(n * 6))).html())
+  }
+  let schema = facadeSchema()
+
+  Validator.validate(&schema, facts).isValid
+}
+
+/// Runs the public surface test suite.
+fn main() -> Int {
+  let checks = Test.suite("Surface", &[
+      Test.that("facade layer builders merge, provide, scope, and build", checkFacadeLayers()),
+      Test.that("buildChild resolves parent tokens and runInInjectionContext passes the injector", checkChildLayerAndContext()),
+      Test.that("computed, model, and store views follow their sources", checkReadonlyViews()),
+      Test.that("DestroyRef-scoped listeners stop after destroy", checkScopedListener()),
+      Test.that("readonly and hidden form flags toggle on the field state", checkFormFlags()),
+      Test.that("HTTP resources load, reject unsafe URLs, and report busy states", checkHttpResource()),
+      Test.that("facade validators and conditional template helpers", checkFacadeChecksAndTemplates())
+    ])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}

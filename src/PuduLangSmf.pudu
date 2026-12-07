@@ -4,7 +4,7 @@ module PuduLangSmf
 
 import Std.Html.Build as H
 import Std.Html as Html
-import PuduLangSmf.Core.Callback {Callback, CallbackOf}
+import PuduLangSmf.Core.Callback {Callback, CallbackOf, Mapper, Thunk}
 import PuduLangSmf.Core.Epoch as Epoch
 import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
@@ -60,7 +60,7 @@ export fn layerSucceed[T](tok: &Token.InjectionToken[T], value: T) -> Layer.Serv
 export fn layerFrom[T](
   tok: &Token.InjectionToken[T],
   requires: Array[Token.TokenRef],
-  factory: fn(&Injector.Injector) -> T
+  factory: Injector.Factory[T]
 ) -> Layer.ServiceLayer {
   Layer.fromFactory(tok, requires, factory)
 }
@@ -76,7 +76,7 @@ export fn layerFrom[T](
 export fn layerScoped[T](
   tok: &Token.InjectionToken[T],
   requires: Array[Token.TokenRef],
-  acquire: fn(&Injector.Injector) -> T,
+  acquire: Injector.Factory[T],
   release: Callback
 ) -> Layer.ServiceLayer {
   Layer.scoped(tok, requires, acquire, release)
@@ -144,7 +144,7 @@ export fn signal[T](env: &Injector.Injector, initial: T) -> Signal.WritableSigna
 /// @param derive pure derivation re-evaluated when tracked dependencies change
 /// @returns a lazy read-only computed signal
 @since("0.1.0")
-export fn computed[T](env: &Injector.Injector, derive: fn() -> T) -> Computed.Computed[T] { Computed.create(&env.rt, derive) }
+export fn computed[T](env: &Injector.Injector, derive: Thunk[T]) -> Computed.Computed[T] { Computed.create(&env.rt, derive) }
 
 /// Creates a writable linked signal that automatically resets whenever `source` changes.
 ///
@@ -177,7 +177,7 @@ export fn effect(env: &Injector.Injector, runner: CallbackOf[CallbackOf[Callback
 /// @param action computation to run with dependency capture suspended
 /// @returns the value produced by `action`
 @since("0.1.0")
-export fn untracked[T](env: &Injector.Injector, action: fn() -> T) -> T { Epoch.untracked(&env.rt, action) }
+export fn untracked[T](env: &Injector.Injector, action: Thunk[T]) -> T { Epoch.untracked(&env.rt, action) }
 
 /// Declares an optional reactive component input with a default value.
 ///
@@ -250,7 +250,7 @@ export fn form[T](modelSignal: Signal.WritableSignal[T], validator: Validator.Va
 /// @param transform pure input-to-output transform
 /// @returns a memoized pipe caching its last `(input, output)` pair
 @since("0.1.0")
-export fn pipe[I, O](name: Str, transform: fn(I) -> O) -> Pipe.Pipe[I, O] { Pipe.pure(name, transform) }
+export fn pipe[I, O](name: Str, transform: Mapper[I, O]) -> Pipe.Pipe[I, O] { Pipe.pure(name, transform) }
 
 /// Creates a signal-backed declarative `Router` initialized at `initialPath`.
 ///

@@ -42,7 +42,10 @@ Implements `PuduLangSmf.Web.Component` within its assigned pure dependency layer
 
 - **Q:** Why keep `PuduLangSmf.Web.Component` isolated in its own pure layer module?
   **A:** Separating `PuduLangSmf.Web.Component` preserves acyclic dependency layers, keeps every module well below 500 lines, and makes root-cause analysis immediate. _Rejected:_ collapsing unrelated concerns into monolithic files.
+- **Q:** Why do attribute names come from the Limits constants?
+  **A:** Attribute names are read from the Limits attribute constants so renderers and the browser bridge cannot drift.
 
 ## Referenced by
 
 [[src/PuduLangSmf/Web/_MOC]]
+

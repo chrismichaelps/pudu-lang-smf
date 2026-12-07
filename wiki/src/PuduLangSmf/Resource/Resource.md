@@ -24,8 +24,8 @@ export fn create[T](rt: &Epoch.Runtime, name: Str) -> ResourceRef[T]
 export fn beginLoad[T](res: &ResourceRef[T]) -> Int
 export fn resolve[T](res: &ResourceRef[T], tokenGen: Int, data: T) -> Bool
 export fn fail[T](res: &ResourceRef[T], tokenGen: Int, message: Str) -> Bool
-export fn load[T](res: &ResourceRef[T], loader: fn() -> Result[T, Str]) -> ()
-export fn loadResilient[T](
+export fn load[T](res: &ResourceRef[T], loader: Thunk[Result[T, Str]]) -> ()
+export fn loadResilient[T](res: &ResourceRef[T], pipeline: &ResiliencePipeline.Pipeline[T, Str], loader: Mapper[ResilienceContext.Context, Result[T, Str]]) -> ()
 export fn setLocal[T](res: &ResourceRef[T], nextVal: T) -> ()
 export fn value[T](res: &ResourceRef[T]) -> Option[T]
 export fn status[T](res: &ResourceRef[T]) -> Kind.ResourceStatus
@@ -47,7 +47,10 @@ Implements `PuduLangSmf.Resource.Resource` within its assigned pure dependency l
 
 - **Q:** Why keep `PuduLangSmf.Resource.Resource` isolated in its own pure layer module?
   **A:** Separating `PuduLangSmf.Resource.Resource` preserves acyclic dependency layers, keeps every module well below 500 lines, and makes root-cause analysis immediate. _Rejected:_ collapsing unrelated concerns into monolithic files.
+- **Q:** Why do signatures use the shared Callback types?
+  **A:** Signatures use the shared Callback types so each function-typed parameter reads by its role.
 
 ## Referenced by
 
 [[src/PuduLangSmf/Resource/_MOC]]
+

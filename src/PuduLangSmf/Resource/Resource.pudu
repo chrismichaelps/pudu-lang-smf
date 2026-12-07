@@ -7,6 +7,7 @@ import Std.Sync as Sync
 import PuduLangResilience.Context as ResilienceContext
 import PuduLangResilience.Pipeline as ResiliencePipeline
 import PuduLangResilience as Resilience
+import PuduLangSmf.Core.Callback {Mapper, Thunk}
 import PuduLangSmf.Core.Epoch as Epoch
 import PuduLangSmf.Core.Kind as Kind
 import PuduLangSmf.Signals.Signal as Signal
@@ -113,7 +114,7 @@ export fn fail[T](res: &ResourceRef[T], tokenGen: Int, message: Str) -> Bool {
 /// @param res    resource receiving the load outcome
 /// @param loader synchronous loader returning a value or error message
 @since("0.1.0")
-export fn load[T](res: &ResourceRef[T], loader: fn() -> Result[T, Str]) -> () {
+export fn load[T](res: &ResourceRef[T], loader: Thunk[Result[T, Str]]) -> () {
   let g = beginLoad(res)
 
   match loader() {
@@ -131,7 +132,7 @@ export fn load[T](res: &ResourceRef[T], loader: fn() -> Result[T, Str]) -> () {
 export fn loadResilient[T](
   res: &ResourceRef[T],
   pipeline: &ResiliencePipeline.Pipeline[T, Str],
-  loader: fn(ResilienceContext.Context) -> Result[T, Str]
+  loader: Mapper[ResilienceContext.Context, Result[T, Str]]
 ) -> () {
   let g = beginLoad(res)
 

@@ -26,8 +26,8 @@ export fn bump(rt: &Runtime) -> Int
 export fn allocId(rt: &Runtime) -> Int
 export fn identity(rt: &Runtime) -> Int
 export fn recordRead(rt: &Runtime, producer: ProducerRef) -> ()
-export fn capture[T](rt: &Runtime, action: fn() -> T) -> (T, Array[ProducerRef])
-export fn untracked[T](rt: &Runtime, action: fn() -> T) -> T
+export fn capture[T](rt: &Runtime, action: Thunk[T]) -> (T, Array[ProducerRef])
+export fn untracked[T](rt: &Runtime, action: Thunk[T]) -> T
 ```
 
 ## Algorithm
@@ -49,6 +49,8 @@ Implements `PuduLangSmf.Core.Epoch` within its assigned pure dependency layer, p
   **A:** A panic aborts the task that owns the runtime, and the runtime's capture stack and any `computing` flag are only observed by that task, so no surviving reader sees a stale frame. Sharing one runtime's tracked evaluation across tasks is outside the contract. _Rejected:_ recovering from panics, which the language does not offer.
 - **Q:** What is `identity` for?
   **A:** Keys for state shared across runtimes, such as a token's request hand-off, pair it with `allocId`. It is the handle number of the runtime's ID counter, distinct among live runtimes. _Rejected:_ a process-wide counter, which compile-time constants cannot open.
+- **Q:** Why do signatures use the shared Callback types?
+  **A:** Signatures use the shared Callback types so each function-typed parameter reads by its role.
 
 ## Referenced by
 

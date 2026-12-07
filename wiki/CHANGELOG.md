@@ -11,6 +11,13 @@ tags: [changelog]
 - Router keeps one injector per route activation, reused by `outlet` and `canDeactivate` and disposed on navigation; added `Router.dispose`. `DestroyRef` gains `register`, `unregister`, `hookCount`, and `RAN_IMMEDIATELY`, and serializes state updates; child injectors unregister their parent cascade hook when destroyed.
 - `Signal.set` and `Signal.update` are atomic per signal (lock-guarded compare-and-write); `Epoch.bump` and `Epoch.allocId` use one atomic add. Concurrent writes from eight tasks no longer lose updates. Tracked evaluation stays task-confined.
 - Typed dependency injection: `InjectionToken[T]`, `MultiToken[T]`, and `TokenRef`; providers, `inject`, `injectMulti`, layers, and `TestBed` carry the value type end to end. Factories resolve dependencies from the layer they are bound at. `providedIn` now selects where a default factory is memoized (`Root`, `Environment`, `Feature`, `Transient`). `MultiMismatch` is removed because multi tokens are a separate type. Breaking: requirement lists take `Token.ref(&tok)`.
+- Added shared `Core.Callback` function types `Thunk[T]`, `Transform[T]`, `Mapper[I, O]`, `Equality[T]`, `Predicate[T]`, and `KeyOf[T]` beside `Callback` and `CallbackOf[A]`; signatures across `Di`, `Signals`, `Store`, `Forms`, `Resource`, `Web`, and the root facade now use them.
+- Added `Di.Injector.Factory[T]`; `Provider` no longer has a `multi` field because `Kind.ProviderKind` decides dispatch.
+- Added `Web.Router.Params` and `Web.Router.Resolver`; route guards are `Array[Predicate[RouteContext]]` and resolvers are `Array[(Str, Resolver)]`.
+- Added attribute constants `ATTR_COMPONENT`, `ATTR_OUTLET`, `ATTR_KEY`, `ATTR_SIGNAL_ROW`, and `ATTR_FILTER` to `Constants.Limits`; `Web.Component`, `Web.InspectorLayout`, and `Web.BridgeScript` read attribute names from it.
+- Removed unused `ScopeSpec`, `SCOPE_SPECS`, `scopeSpec`, `PROVIDER_LABELS`, and `providerLabel` from `Core.Kind`.
+- Added `SurfaceTest.pudu`, a seven-check suite covering previously unexercised exports: facade layer builders, `buildChild` and injection context, read-only views, scoped listeners, form flags, HTTP resources, and template helpers.
+- Test checks state expectations as validation rules: each check gathers observed values into a facts record and validates it with a `Security.schema` of `Security.check` rules instead of chaining boolean conditions.
 
 ## 2026-12-06 — JSDoc-style Doc Tags
 

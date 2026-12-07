@@ -21,12 +21,12 @@ generic typed WritableSignal[T] and read-only Signal[T] primitives
 export type Signal[T]
 export type WritableSignal[T]
 export fn create[T](rt: &Epoch.Runtime, initial: T) -> WritableSignal[T]
-export fn createWith[T](rt: &Epoch.Runtime, initial: T, equal: fn(&T, &T) -> Bool) -> WritableSignal[T]
+export fn createWith[T](rt: &Epoch.Runtime, initial: T, equal: Equality[T]) -> WritableSignal[T]
 export fn version[T](sig: &WritableSignal[T]) -> Int
 export fn peek[T](sig: &WritableSignal[T]) -> T
 export fn get[T](sig: &WritableSignal[T]) -> T
 export fn set[T](sig: &WritableSignal[T], next: T) -> ()
-export fn update[T](sig: &WritableSignal[T], transform: fn(T) -> T) -> ()
+export fn update[T](sig: &WritableSignal[T], transform: Transform[T]) -> ()
 export fn asReadonly[T](sig: &WritableSignal[T]) -> Signal[T]
 export fn read[T](sig: &Signal[T]) -> T
 export fn peekSignal[T](sig: &Signal[T]) -> T
@@ -50,7 +50,10 @@ Implements `PuduLangSmf.Signals.Signal` within its assigned pure dependency laye
   **A:** `update` read the value and wrote the transform result as two steps, so concurrent writers lost updates (eight tasks of 200 increments ended below 1600). `set` and `update` now compare and write under a per-signal `Sync.Mutex`; `update`'s transform runs under the lock and must not write the same signal. _Rejected:_ a runtime-wide lock, which serializes unrelated signals.
 - **Q:** Which operations are safe from any task?
   **A:** Writes (`set`, `update`) and plain reads (`peek`). Dependency-tracked evaluation (`Computed`, `Effect`) uses the runtime's capture stack and stays confined to the task that owns the runtime, matching one runtime per environment or request. _Rejected:_ per-task capture stacks, which the runtime cannot identify.
+- **Q:** Why do signatures use the shared Callback types?
+  **A:** Signatures use the shared Callback types so each function-typed parameter reads by its role.
 
 ## Referenced by
 
 [[src/PuduLangSmf/Signals/_MOC]]
+
