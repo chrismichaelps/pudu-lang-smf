@@ -42,7 +42,11 @@ Implements `PuduLangSmf.Core.Epoch` within its assigned pure dependency layer, p
 
 - **Q:** Why keep `PuduLangSmf.Core.Epoch` isolated in its own pure layer module?
   **A:** Separating `PuduLangSmf.Core.Epoch` preserves acyclic dependency layers, keeps every module well below 500 lines, and makes root-cause analysis immediate. _Rejected:_ collapsing unrelated concerns into monolithic files.
+- **Q:** Why are `bump` and `allocId` single atomic adds?
+  **A:** Load-then-store let two concurrent writers stamp the same epoch and two producers share an ID. `Sync.atomicIntFetchAdd` makes each one step. _Rejected:_ guarding the counters with a mutex.
+- **Q:** What happens to the capture stack when a derive panics?
+  **A:** A panic aborts the task that owns the runtime, and the runtime's capture stack and any `computing` flag are only observed by that task, so no surviving reader sees a stale frame. Sharing one runtime's tracked evaluation across tasks is outside the contract. _Rejected:_ recovering from panics, which the language does not offer.
 
 ## Referenced by
 
-[[src/PuduLangSmf/Core/_MOC]]
+[[src/PuduLangSmf/Core/_MOC]] · [[src/PuduLangSmf/Signals/Computed]]

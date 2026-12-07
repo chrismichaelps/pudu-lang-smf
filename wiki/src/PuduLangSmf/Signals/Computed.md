@@ -40,6 +40,8 @@ Implements `PuduLangSmf.Signals.Computed` within its assigned pure dependency la
 
 - **Q:** Why keep `PuduLangSmf.Signals.Computed` isolated in its own pure layer module?
   **A:** Separating `PuduLangSmf.Signals.Computed` preserves acyclic dependency layers, keeps every module well below 500 lines, and makes root-cause analysis immediate. _Rejected:_ collapsing unrelated concerns into monolithic files.
+- **Q:** Can a panicking derive leave the computed reporting a false cycle?
+  **A:** Only for a runtime shared across tasks, which is outside the contract: a panic aborts the owning task, and tracked evaluation is task-confined. See [[src/PuduLangSmf/Core/Epoch]]. _Rejected:_ clearing the flag with a cleanup hook, which panics do not run in this layer.
 
 ## Referenced by
 

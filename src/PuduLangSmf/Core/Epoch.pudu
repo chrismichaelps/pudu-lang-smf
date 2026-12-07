@@ -56,25 +56,14 @@ export fn current(rt: &Runtime) -> Int { Result.unwrapOr(Sync.atomicIntLoad(&rt.
 /// @param rt runtime whose epoch advances
 /// @returns the newly stored epoch value
 @since("0.1.0")
-export fn bump(rt: &Runtime) -> Int {
-  let prev = Result.unwrapOr(Sync.atomicIntLoad(&rt.epoch), 1)
-  let next = prev + 1
-  let _ = Sync.atomicIntStore(&rt.epoch, next)
-
-  next
-}
+export fn bump(rt: &Runtime) -> Int { Result.unwrapOr(Sync.atomicIntFetchAdd(&rt.epoch, 1), 1) + 1 }
 
 /// Allocates a unique monotonic node identifier in `rt`.
 ///
 /// @param rt runtime owning the identifier sequence
 /// @returns a fresh identifier, unique within `rt`
 @since("0.1.0")
-export fn allocId(rt: &Runtime) -> Int {
-  let prev = Result.unwrapOr(Sync.atomicIntLoad(&rt.nextId), 1)
-  let _ = Sync.atomicIntStore(&rt.nextId, prev + 1)
-
-  prev
-}
+export fn allocId(rt: &Runtime) -> Int { Result.unwrapOr(Sync.atomicIntFetchAdd(&rt.nextId, 1), 1) }
 
 /// Records that the active consumer in `rt` read `producer`; no-op outside a capture frame or inside `untracked`.
 ///

@@ -1,6 +1,7 @@
 /** @Test.Signals.Suite — verifies generic Signal, lazy Computed, LinkedSignal, Effect, Binding, untracked, and Track */
 module PuduLangSmf.SignalsTest
 
+import Std.Concurrent as Concurrent
 import Std.Io as Io
 import Std.Result as Result
 import Std.Sync as Sync
@@ -107,6 +108,23 @@ fn checkTrack() -> Bool {
   d.added == ["d"] && d.removed == ["c"] && d.retained == ["b", "a"] && d.moved == ["b", "a"]
 }
 
+/// Verifies concurrent `update` calls from eight tasks never lose a write.
+fn checkConcurrentUpdates() -> Bool {
+  let env = Smf.createEnvironment("sig-concurrent", [])
+  let total = Smf.signal(&env, 0)
+  let worker = fn() -> () {
+    var i = 0
+
+    while i < 200 {
+      Signal.update(&total, |n: Int| n + 1)
+      i = i + 1
+    }
+  }
+  let ran = Concurrent.parallel(&[worker, worker, worker, worker, worker, worker, worker, worker])
+
+  ran == Ok(()) && Signal.peek(&total) == 1600
+}
+
 /// Runs the signals test suite.
 fn main() -> Int {
   let checks = Test.suite("Signals", &[
@@ -114,6 +132,7 @@ fn main() -> Int {
       Test.that("LinkedSignal supports local writes and resets when source signal changes", checkLinkedSignal()),
       Test.that("Effect tracks dependencies, honors untracked, runs cleanups, and cascades on Injector.destroy", checkEffectAndDestroy()),
       Test.that("component InputSignal, OutputEmitter, and two-way ModelSignal work reactively", checkBindings()),
+      Test.that("concurrent Signal.update never loses a write", checkConcurrentUpdates()),
       Test.that("Track.diff computes minimal keyed list reconciliation", checkTrack())
     ])
   let ran = Test.run(&checks)

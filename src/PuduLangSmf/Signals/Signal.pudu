@@ -29,6 +29,7 @@ export type Signal[T] = {
  * @field cell  mutable cell holding the current value
  * @field ver   atomic version advanced on value-changing writes
  * @field equal comparator short-circuiting equal writes
+ * @field lock  serializes compare-and-write so concurrent `set` and `update` never lose a write
  */
 
 @since("0.1.0")
@@ -37,7 +38,8 @@ export type WritableSignal[T] = {
   rt: Epoch.Runtime,
   cell: Sync.Cell[T],
   ver: Sync.AtomicInt,
-  equal: fn(&T, &T) -> Bool
+  equal: fn(&T, &T) -> Bool,
+  lock: Sync.Mutex
 }
 
 /// Default structural equality comparator for signals.
@@ -66,7 +68,8 @@ export fn createWith[T](rt: &Epoch.Runtime, initial: T, equal: fn(&T, &T) -> Boo
     rt: *rt,
     cell: Sync.cell(initial),
     ver: Sync.atomicInt(Epoch.current(rt)),
-    equal: equal
+    equal: equal,
+    lock: Sync.mutex()
   }
 }
 
@@ -104,31 +107,35 @@ export fn get[T](sig: &WritableSignal[T]) -> T {
   peek(sig)
 }
 
-/// Replaces the value of `sig` and advances the runtime epoch unless equal by `sig.equal`.
-///
-/// @param sig  writable signal to update
-/// @param next new signal value
-@since("0.1.0")
-export fn set[T](sig: &WritableSignal[T], next: T) -> () {
+/// Writes `next` and advances the version unless equal to the held value; the caller holds `sig.lock`.
+fn writeLocked[T](sig: &WritableSignal[T], next: T) -> () {
   let current = peek(sig)
   let eq = sig.equal
 
   if eq(&current, &next) { return () }
 
   let _ = Sync.set(&sig.cell, next)
-  let nextEpoch = Epoch.bump(&sig.rt)
-  let _ = Sync.atomicIntStore(&sig.ver, nextEpoch)
+  let _ = Sync.atomicIntStore(&sig.ver, Epoch.bump(&sig.rt))
 }
 
-/// Transforms the current value of `sig` with `transform` and writes the result.
+/// Replaces the value of `sig` and advances the runtime epoch unless equal by `sig.equal`.
+///
+/// @param sig  writable signal to update
+/// @param next new signal value
+@since("0.1.0")
+export fn set[T](sig: &WritableSignal[T], next: T) -> () {
+  let _ = Sync.withLock(&sig.lock, fn() -> () { writeLocked(sig, next) })
+}
+
+/// Transforms the current value of `sig` with `transform` and writes the result as one atomic step.
+///
+/// `transform` runs while the signal's lock is held: it may read any signal but must not write `sig`.
 ///
 /// @param sig       writable signal to update
 /// @param transform pure transform applied to the current value
 @since("0.1.0")
 export fn update[T](sig: &WritableSignal[T], transform: fn(T) -> T) -> () {
-  let current = peek(sig)
-
-  set(sig, transform(current))
+  let _ = Sync.withLock(&sig.lock, fn() -> () { writeLocked(sig, transform(peek(sig))) })
 }
 
 /// Exposes a read-only `Signal[T]` view of `sig` so services can keep writes encapsulated.

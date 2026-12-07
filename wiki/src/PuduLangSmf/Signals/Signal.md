@@ -35,7 +35,7 @@ export fn signalVersion[T](sig: &Signal[T]) -> Int
 
 ## Algorithm
 
-Implements `PuduLangSmf.Signals.Signal` within its assigned pure dependency layer, preserving typed contracts, lifecycle attributes, and zero upward dependencies.
+Implements `PuduLangSmf.Signals.Signal` within its assigned pure dependency layer, preserving typed contracts, lifecycle attributes, and zero upward dependencies. Writes are serialized per signal by `lock`.
 
 ## Negative Logic (Prohibited Paths)
 
@@ -46,6 +46,10 @@ Implements `PuduLangSmf.Signals.Signal` within its assigned pure dependency laye
 
 - **Q:** Why keep `PuduLangSmf.Signals.Signal` isolated in its own pure layer module?
   **A:** Separating `PuduLangSmf.Signals.Signal` preserves acyclic dependency layers, keeps every module well below 500 lines, and makes root-cause analysis immediate. _Rejected:_ collapsing unrelated concerns into monolithic files.
+- **Q:** Why does every write take the signal's lock?
+  **A:** `update` read the value and wrote the transform result as two steps, so concurrent writers lost updates (eight tasks of 200 increments ended below 1600). `set` and `update` now compare and write under a per-signal `Sync.Mutex`; `update`'s transform runs under the lock and must not write the same signal. _Rejected:_ a runtime-wide lock, which serializes unrelated signals.
+- **Q:** Which operations are safe from any task?
+  **A:** Writes (`set`, `update`) and plain reads (`peek`). Dependency-tracked evaluation (`Computed`, `Effect`) uses the runtime's capture stack and stays confined to the task that owns the runtime, matching one runtime per environment or request. _Rejected:_ per-task capture stacks, which the runtime cannot identify.
 
 ## Referenced by
 

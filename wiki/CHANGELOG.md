@@ -9,6 +9,7 @@ tags: [changelog]
 
 - Browser bridge: `bindAction` is live through delegated clicks and `window.__smf.onAction`; deferred blocks reveal and hydrate on their triggers (`immediate`, `idle`, `viewport`, `interaction`, `hover`, `when`) via the new `Web.BridgeDefer` module, with `reveal(id)`/`hydrate(id)` for programmatic control; actions and inputs inside unhydrated blocks are inert. Pending `Defer` blocks carry their content in a `<template>`. The bridge runs in CI against a server-rendered fixture (`tools/BridgeFixture.pudu`, `tools/bridge/harness.mjs`).
 - Router keeps one injector per route activation, reused by `outlet` and `canDeactivate` and disposed on navigation; added `Router.dispose`. `DestroyRef` gains `register`, `unregister`, `hookCount`, and `RAN_IMMEDIATELY`, and serializes state updates; child injectors unregister their parent cascade hook when destroyed.
+- `Signal.set` and `Signal.update` are atomic per signal (lock-guarded compare-and-write); `Epoch.bump` and `Epoch.allocId` use one atomic add. Concurrent writes from eight tasks no longer lose updates. Tracked evaluation stays task-confined.
 
 ## 2026-12-06 — JSDoc-style Doc Tags
 
