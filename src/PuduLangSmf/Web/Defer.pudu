@@ -4,6 +4,7 @@ module PuduLangSmf.Web.Defer
 
 import Std.Html.Build as H
 import Std.Option as Option
+import PuduLangSmf.Constants.Limits as Limits
 import PuduLangSmf.Core.Security as Security
 import PuduLangValidator.Result as Validation
 import PuduLangValidator.Validator as Validator
@@ -75,16 +76,24 @@ export fn validateSpec(spec: &DeferSpec) -> Validation.ValidationResult {
 
 /// Renders a deferred view block with incremental hydration metadata attributes.
 ///
+/// A ready block renders `content` and waits for `hydrateOn`. A pending block renders `placeholder`
+/// and carries `content` in an inert `<template>` that the browser bridge reveals on `trigger`.
+///
 /// @param spec deferred block definition to render
 /// @returns the deferred container node with trigger and hydration attributes
 @since("0.1.0")
 export fn render(spec: &DeferSpec) -> H.Node {
-  let body = if spec.ready { spec.content } else { spec.placeholder }
+  let body = if spec.ready {
+    [spec.content]
+  } else {
+    [spec.placeholder, H.tag("template").at(Limits.ATTR_DEFER_CONTENT, "true").holding([spec.content])]
+  }
 
   H.div()
-    .at("data-smf-defer", spec.id)
-    .at("data-smf-trigger", triggerAttr(spec.trigger))
-    .at("data-smf-hydrate", triggerAttr(spec.hydrateOn))
-    .at("data-smf-ready", if spec.ready { "true" } else { "false" })
-    .holding([body])
+    .at(Limits.ATTR_DEFER, spec.id)
+    .at(Limits.ATTR_DEFER_TRIGGER, triggerAttr(spec.trigger))
+    .at(Limits.ATTR_DEFER_HYDRATE, triggerAttr(spec.hydrateOn))
+    .at(Limits.ATTR_DEFER_READY, if spec.ready { "true" } else { "false" })
+    .at(Limits.ATTR_DEFER_HYDRATED, "false")
+    .holding(body)
 }

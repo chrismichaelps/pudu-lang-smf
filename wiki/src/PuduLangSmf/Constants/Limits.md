@@ -26,6 +26,12 @@ export const ATTR_BIND_VALUE: Str
 export const ATTR_BIND_ACTION: Str
 export const ATTR_INSPECTOR: Str
 export const INSPECTOR_TITLE: Str
+export const ATTR_DEFER: Str
+export const ATTR_DEFER_TRIGGER: Str
+export const ATTR_DEFER_HYDRATE: Str
+export const ATTR_DEFER_READY: Str
+export const ATTR_DEFER_HYDRATED: Str
+export const ATTR_DEFER_CONTENT: Str
 ```
 
 ## Algorithm

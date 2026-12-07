@@ -33,3 +33,27 @@ export const ATTR_INSPECTOR: Str = "data-smf-inspector"
 /// Default title for the interactive state inspector workspace.
 @since("0.1.0")
 export const INSPECTOR_TITLE: Str = "SMF Reactive State Inspector"
+
+/// HTML data attribute carrying a deferred block's DOM identifier.
+@since("0.1.0")
+export const ATTR_DEFER: Str = "data-smf-defer"
+
+/// HTML data attribute naming the trigger that reveals a deferred block.
+@since("0.1.0")
+export const ATTR_DEFER_TRIGGER: Str = "data-smf-trigger"
+
+/// HTML data attribute naming the trigger that hydrates a revealed deferred block.
+@since("0.1.0")
+export const ATTR_DEFER_HYDRATE: Str = "data-smf-hydrate"
+
+/// HTML data attribute set to `"true"` once a deferred block shows its content.
+@since("0.1.0")
+export const ATTR_DEFER_READY: Str = "data-smf-ready"
+
+/// HTML data attribute set to `"true"` once a deferred block accepts actions and input.
+@since("0.1.0")
+export const ATTR_DEFER_HYDRATED: Str = "data-smf-hydrated"
+
+/// HTML data attribute marking the `<template>` holding a deferred block's content.
+@since("0.1.0")
+export const ATTR_DEFER_CONTENT: Str = "data-smf-defer-content"

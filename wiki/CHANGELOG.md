@@ -7,6 +7,7 @@ tags: [changelog]
 
 ## 2026-12-07 — Router Route Injector Lifecycle
 
+- Browser bridge: `bindAction` is live through delegated clicks and `window.__smf.onAction`; deferred blocks reveal and hydrate on their triggers (`immediate`, `idle`, `viewport`, `interaction`, `hover`, `when`) via the new `Web.BridgeDefer` module, with `reveal(id)`/`hydrate(id)` for programmatic control; actions and inputs inside unhydrated blocks are inert. Pending `Defer` blocks carry their content in a `<template>`. The bridge runs in CI against a server-rendered fixture (`tools/BridgeFixture.pudu`, `tools/bridge/harness.mjs`).
 - Router keeps one injector per route activation, reused by `outlet` and `canDeactivate` and disposed on navigation; added `Router.dispose`. `DestroyRef` gains `register`, `unregister`, `hookCount`, and `RAN_IMMEDIATELY`, and serializes state updates; child injectors unregister their parent cascade hook when destroyed.
 
 ## 2026-12-06 — JSDoc-style Doc Tags

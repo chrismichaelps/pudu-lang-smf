@@ -1,0 +1,148 @@
+/** @Smf.Web.BridgeDefer — browser-side deferred block reveal and incremental hydration scheduling */
+@since("0.1.0")
+module PuduLangSmf.Web.BridgeDefer
+
+import Std.Web.Script as Js
+import Std.Web.Script.Runtime as Rt
+import PuduLangSmf.Constants.Limits as Limits
+
+/// Selector matching every deferred block container.
+const DEFER_SEL: Str = "[" + Limits.ATTR_DEFER + "]"
+
+/// Selector matching a block's own content template, never one nested in a child block.
+const CONTENT_SEL: Str = ":scope > template[" + Limits.ATTR_DEFER_CONTENT + "]"
+
+/// Calls `run(box)`; the shared tail of every scheduler.
+fn runBox() -> Js.Expr { Js.call(Js.ident("run"), [Js.ident("box")]) }
+
+/// Registers `run(box)` as a one-shot capture listener on `box` for each event in `events`.
+fn onceOn(events: Array[Str]) -> Array[Js.Stmt] {
+  [
+    Js.constDecl("go", Rt.arrowFn([], [Js.exprStmt(runBox())])),
+    Rt.forOf("t", Js.arrayExpr(events.map(|e: Str| Js.litStr(e))), [
+        Js.exprStmt(Js.method(Js.ident("box"), "addEventListener", [Js.ident("t"), Js.ident("go"), Js.objLit([("once", Js.litBool(true)), ("capture", Js.litBool(true))])]))
+      ])
+  ]
+}
+
+/// Whether the global `name` is a callable browser API.
+fn hasApi(name: Str) -> Js.Expr { Js.binOp("===", Js.unary("typeof", Js.ident(name)), Js.litStr("function")) }
+
+/// Scheduler that runs once the block first intersects the viewport.
+fn viewportScheduler() -> Js.Expr {
+  Rt.arrowFn(["box", "run"], [
+      Js.ifStmt(Js.notExpr(hasApi("IntersectionObserver")), [Js.exprStmt(runBox()), Js.returnStmt(None)]),
+      Js.constDecl("io", Js.newExpr("IntersectionObserver", [Rt.arrowFn(["entries"], [
+                Rt.forOf("e", Js.ident("entries"), [
+                    Js.ifStmt(Js.prop(Js.ident("e"), "isIntersecting"), [
+                        Js.exprStmt(Js.method(Js.ident("io"), "disconnect", [])),
+                        Js.exprStmt(runBox()),
+                        Js.returnStmt(None)
+                      ])
+                  ])
+              ])])),
+      Js.exprStmt(Js.method(Js.ident("io"), "observe", [Js.ident("box")]))
+    ])
+}
+
+/// Scheduler that runs when the browser is idle, falling back to a zero-delay timer.
+fn idleScheduler() -> Js.Expr {
+  let later = Rt.arrowFn([], [Js.exprStmt(runBox())])
+
+  Rt.arrowFn(["box", "run"], [
+      Js.ifElse(hasApi("requestIdleCallback"), [Js.exprStmt(Js.call(Js.ident("requestIdleCallback"), [later]))], [
+          Js.exprStmt(Js.call(Js.ident("setTimeout"), [later, Js.litInt(1)]))
+        ])
+    ])
+}
+
+/// Trigger name to scheduler, mirroring `Defer.TRIGGER_ATTRS`; `when` waits for an explicit `reveal`/`hydrate` call.
+fn schedulerTable() -> Js.Expr {
+  Js.objLit([
+      ("immediate", Rt.arrowFn(["box", "run"], [Js.exprStmt(runBox())])),
+      ("idle", idleScheduler()),
+      ("viewport", viewportScheduler()),
+      ("interaction", Rt.arrowFn(["box", "run"], onceOn(["click", "focusin", "keydown"]))),
+      ("hover", Rt.arrowFn(["box", "run"], onceOn(["mouseenter", "focusin"]))),
+      ("when", Rt.arrowFn(["box", "run"], []))
+    ])
+}
+
+/// Dispatches a bubbling `smf:<kind>` event carrying the block ID.
+fn announce(kind: Str) -> Js.Stmt {
+  Js.dispatchCustomEvent(Js.ident("box"), "smf:" + kind, Js.objLit([("id", Js.getAttr(Js.ident("box"), Limits.ATTR_DEFER))]), true, true)
+}
+
+/// Statements declaring `schedulers`, `schedule`, `revealDefer`, `hydrateDefer`, `findDefer`, and `isLive`.
+///
+/// They reference `signals`, `syncDom`, and `isSafeKey`, which the enclosing bridge program declares first.
+///
+/// @returns the defer runtime declarations, in dependency order
+@since("0.1.0")
+export fn declarations() -> Array[Js.Stmt] {
+  let box = Js.ident("box")
+  let isTrue = |attr: Str| Js.binOp("===", Js.getAttr(box, attr), Js.litStr("true"))
+
+  [
+    Js.constDecl("schedulers", Js.call(Js.prop(Js.ident("Object"), "assign"), [Js.call(Js.prop(Js.ident("Object"), "create"), [Js.nullExpr()]), schedulerTable()])),
+    Rt.fnDecl("schedule", ["box", "attr", "run"], [
+        Js.constDecl("kind", Js.method(box, "getAttribute", [Js.ident("attr")])),
+        Js.constDecl("pick", Js.binOp("&&", Js.call(Js.ident("isSafeKey"), [Js.ident("kind")]), Js.index(Js.ident("schedulers"), Js.ident("kind")))),
+        Js.exprStmt(Js.call(Js.binOp("||", Js.ident("pick"), Js.index(Js.ident("schedulers"), Js.litStr("idle"))), [box, Js.ident("run")]))
+      ]),
+    Rt.fnDecl("hydrateDefer", ["box"], [
+        Js.ifStmt(Js.binOp("||", Js.notExpr(isTrue(Limits.ATTR_DEFER_READY)), isTrue(Limits.ATTR_DEFER_HYDRATED)), [Js.returnStmt(None)]),
+        Js.setAttr(box, Limits.ATTR_DEFER_HYDRATED, Js.litStr("true")),
+        announce("hydrate")
+      ]),
+    Rt.fnDecl("revealDefer", ["box"], [
+        Js.ifStmt(isTrue(Limits.ATTR_DEFER_READY), [Js.returnStmt(None)]),
+        Js.constDecl("tpl", Js.method(box, "querySelector", [Js.litStr(CONTENT_SEL)])),
+        Js.ifStmt(Js.ident("tpl"), [Js.replaceChildren(box, [Js.method(Js.prop(Js.ident("tpl"), "content"), "cloneNode", [Js.litBool(true)])])]),
+        Js.setAttr(box, Limits.ATTR_DEFER_READY, Js.litStr("true")),
+        Rt.forOf("k", Js.call(Js.prop(Js.ident("Object"), "keys"), [Js.ident("signals")]), [
+            Js.exprStmt(Js.call(Js.ident("syncDom"), [Js.ident("k"), Js.index(Js.ident("signals"), Js.ident("k"))]))
+          ]),
+        announce("defer"),
+        Js.exprStmt(Js.call(Js.ident("schedule"), [box, Js.litStr(Limits.ATTR_DEFER_HYDRATE), Js.ident("hydrateDefer")]))
+      ]),
+    Rt.fnDecl("findDefer", ["id"], [
+        Rt.forOf("b", Js.queryAll(Js.ident("document"), DEFER_SEL), [
+            Js.ifStmt(Js.binOp("===", Js.getAttr(Js.ident("b"), Limits.ATTR_DEFER), Js.ident("id")), [Js.returnStmt(Some(Js.ident("b")))])
+          ]),
+        Js.returnStmt(Some(Js.nullExpr()))
+      ]),
+    Rt.fnDecl("isLive", ["el"], [
+        Js.constDecl("owner", Js.closest(Js.ident("el"), DEFER_SEL)),
+        Js.returnStmt(Some(Js.binOp("||", Js.notExpr(Js.ident("owner")), Js.binOp("===", Js.getAttr(Js.ident("owner"), Limits.ATTR_DEFER_HYDRATED), Js.litStr("true")))))
+      ])
+  ]
+}
+
+/// Statement scheduling every server-rendered deferred block: ready blocks wait to hydrate, pending ones to reveal.
+///
+/// @returns the boot loop over every deferred block
+@since("0.1.0")
+export fn boot() -> Js.Stmt {
+  let box = Js.ident("box")
+
+  Js.forEachAll(DEFER_SEL, "box", [
+      Js.ifElse(Js.binOp("===", Js.getAttr(box, Limits.ATTR_DEFER_READY), Js.litStr("true")), [
+          Js.exprStmt(Js.call(Js.ident("schedule"), [box, Js.litStr(Limits.ATTR_DEFER_HYDRATE), Js.ident("hydrateDefer")]))
+        ], [
+          Js.exprStmt(Js.call(Js.ident("schedule"), [box, Js.litStr(Limits.ATTR_DEFER_TRIGGER), Js.ident("revealDefer")]))
+        ])
+    ])
+}
+
+/// Calls by block ID, exposed on the bridge API as `reveal(id)` and `hydrate(id)`.
+///
+/// @param run name of the runtime function applied to the found block
+/// @returns an arrow taking a block ID
+@since("0.1.0")
+export fn byId(run: Str) -> Js.Expr {
+  Rt.arrowFn(["id"], [
+      Js.constDecl("b", Js.call(Js.ident("findDefer"), [Js.ident("id")])),
+      Js.ifStmt(Js.ident("b"), [Js.exprStmt(Js.call(Js.ident(run), [Js.ident("b")]))])
+    ])
+}

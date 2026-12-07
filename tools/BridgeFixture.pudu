@@ -1,0 +1,51 @@
+/** @Tools.BridgeFixture — prints a server-rendered page exercising every browser bridge binding, for the script-engine harness */
+module BridgeFixture
+
+import Std.Html.Build as H
+import Std.Html as Html
+import Std.Io as Io
+import PuduLangSmf as Smf
+import PuduLangSmf.Web.BridgeScript as BridgeScript
+import PuduLangSmf.Web.Defer as Defer
+import PuduLangSmf.Web.Hydration as Hydration
+
+/// A deferred block named `id` with the given triggers, readiness, and content.
+fn block(id: Str, trigger: Defer.TriggerKind, hydrateOn: Defer.TriggerKind, ready: Bool, content: H.Node) -> H.Node {
+  Defer.render(&Defer.DeferSpec {
+      id: id,
+      trigger: trigger,
+      hydrateOn: hydrateOn,
+      ready: ready,
+      placeholder: H.p().at("id", id + "-placeholder").says("waiting"),
+      loading: H.p().says("loading"),
+      content: content
+    })
+}
+
+/// Builds the fixture body: hydration state, text/value/action bindings, three deferred blocks, and the bridge.
+fn page() -> H.Node {
+  let env = Smf.createEnvironment("bridge-fixture", [])
+  let entries = Hydration.fromPairs(&env.rt, "signal", &[("count", "1"), ("name", "pudu")])
+
+  H.body().holding([
+      Hydration.stateScript(&env.rt, &entries),
+      Hydration.bindText(H.span().at("id", "count-text"), "count"),
+      Hydration.bindValue(H.input().at("id", "name-input"), "name"),
+      Hydration.bindAction(H.button().at("id", "inc"), "inc").says("+"),
+      Hydration.bindAction(H.button().at("id", "proto"), "__proto__").says("x"),
+      block("late", Defer.OnInteraction, Defer.OnImmediate, false, H.div().holding([
+            Hydration.bindText(Hydration.bindAction(H.button().at("id", "inner"), "inner"), "count")
+          ])),
+      block("ssr", Defer.OnImmediate, Defer.When, true, Hydration.bindAction(H.button().at("id", "gated"), "gated").says("g")),
+      block("lazy", Defer.OnViewport, Defer.OnIdle, false, H.p().at("id", "lazy-content").says("seen")),
+      BridgeScript.scriptNode()
+    ])
+}
+
+/// Writes the rendered fixture body to standard output.
+fn main() -> Int {
+  match Io.writeLine(Html.render(&page().html())) {
+    case Ok(_) => 0
+    case Err(_) => 1
+  }
+}

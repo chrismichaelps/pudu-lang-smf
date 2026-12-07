@@ -6,6 +6,7 @@ import Std.Html.Build as H
 import Std.Web.Script as Js
 import Std.Web.Script.Runtime as Rt
 import PuduLangSmf.Constants.Limits as Limits
+import PuduLangSmf.Web.BridgeDefer as BridgeDefer
 
 /// Builds the browser-side reactive hydration and DOM synchronization program.
 fn bridgeProgram() -> Js.Program {
@@ -59,31 +60,65 @@ fn bridgeProgram() -> Js.Program {
         )
       ])
   ]
-  let wireInputs = Js.forEachAll(valueSel, "inp", [
-      Js.on(Js.ident("inp"), "input", "ev", [
-          Js.constDecl("key", Js.getAttr(Js.ident("inp"), Limits.ATTR_BIND_VALUE)),
-          Js.ifStmt(Js.ident("key"), [Js.exprStmt(Js.call(Js.ident("setSignal"), [Js.ident("key"), Js.getValue(Js.ident("inp"))]))])
+  let actionSel = "[" + Limits.ATTR_BIND_ACTION + "]"
+  let onActionFn = Rt.fnDecl("onAction", ["name", "handler"], [
+      Js.ifStmt(Js.binOp("||", Js.notExpr(Js.call(Js.ident("isSafeKey"), [Js.ident("name")])), Js.binOp("!==", Js.unary("typeof", Js.ident("handler")), Js.litStr("function"))), [
+          Js.returnStmt(Some(Js.litBool(false)))
+        ]),
+      Js.assign(Js.index(Js.ident("actions"), Js.ident("name")), Js.ident("handler")),
+      Js.returnStmt(Some(Js.litBool(true)))
+    ])
+  let runActionFn = Rt.fnDecl("runAction", ["el", "ev"], [
+      Js.constDecl("name", Js.getAttr(Js.ident("el"), Limits.ATTR_BIND_ACTION)),
+      Js.ifStmt(Js.binOp("||", Js.binOp("||", Js.notExpr(Js.ident("name")), Js.notExpr(Js.call(Js.ident("isSafeKey"), [Js.ident("name")]))), Js.notExpr(Js.call(Js.ident("isLive"), [Js.ident("el")]))), [
+          Js.returnStmt(None)
+        ]),
+      Js.constDecl("handler", Js.index(Js.ident("actions"), Js.ident("name"))),
+      Js.ifStmt(Js.binOp("===", Js.unary("typeof", Js.ident("handler")), Js.litStr("function")), [
+          Rt.tryCatch(
+            [
+              Js.exprStmt(Js.call(Js.ident("handler"), [Js.objLit([
+                        ("name", Js.ident("name")),
+                        ("el", Js.ident("el")),
+                        ("event", Js.ident("ev")),
+                        ("get", Js.ident("getSignal")),
+                        ("set", Js.ident("setSignal"))
+                      ])]))
+            ],
+            "err",
+            [Rt.consoleWarn([Js.litStr("smf: action failed"), Js.ident("name"), Js.ident("err")])]
+          )
+        ]),
+      Js.dispatchCustomEvent(Js.ident("el"), "smf:action", Js.objLit([("name", Js.ident("name"))]), true, true)
+    ])
+  let wireActions = Js.onDelegated(doc, "click", actionSel, "el", [Js.exprStmt(Js.call(Js.ident("runAction"), [Js.ident("el"), Js.ident("ev")]))])
+  let wireInputs = Js.onDelegated(doc, "input", valueSel, "inp", [
+      Js.constDecl("key", Js.getAttr(Js.ident("inp"), Limits.ATTR_BIND_VALUE)),
+      Js.ifStmt(Js.binOp("&&", Js.ident("key"), Js.call(Js.ident("isLive"), [Js.ident("inp")])), [
+          Js.exprStmt(Js.call(Js.ident("setSignal"), [Js.ident("key"), Js.getValue(Js.ident("inp"))]))
         ])
     ])
-  let wireFilter = Js.forEachAll(filterSel, "box", [
-      Js.on(Js.ident("box"), "input", "ev", [
-          Js.constDecl("q", Js.method(Js.method(Js.getValue(Js.ident("box")), "trim", []), "toLowerCase", [])),
-          Js.forEachAll(rowSel, "row", [
-              Js.constDecl("txt", Js.method(Js.binOp("||", Js.prop(Js.ident("row"), "textContent"), Js.litStr("")), "toLowerCase", [])),
-              Js.constDecl("hit", Js.binOp("||", Js.notExpr(Js.ident("q")), Js.method(Js.ident("txt"), "includes", [Js.ident("q")]))),
-              Js.ifElse(Js.ident("hit"), [Js.removeAttr(Js.ident("row"), "hidden")], [Js.setAttr(Js.ident("row"), "hidden", Js.litStr(""))])
-            ])
+  let wireFilter = Js.onDelegated(doc, "input", filterSel, "box", [
+      Js.constDecl("q", Js.method(Js.method(Js.getValue(Js.ident("box")), "trim", []), "toLowerCase", [])),
+      Js.forEachAll(rowSel, "row", [
+          Js.constDecl("txt", Js.method(Js.binOp("||", Js.prop(Js.ident("row"), "textContent"), Js.litStr("")), "toLowerCase", [])),
+          Js.constDecl("hit", Js.binOp("||", Js.notExpr(Js.ident("q")), Js.method(Js.ident("txt"), "includes", [Js.ident("q")]))),
+          Js.ifElse(Js.ident("hit"), [Js.removeAttr(Js.ident("row"), "hidden")], [Js.setAttr(Js.ident("row"), "hidden", Js.litStr(""))])
         ])
     ])
   let exposeApi = Js.assign(Js.prop(win, "__smf"), Js.objLit([
         ("signals", store),
         ("get", Js.ident("getSignal")),
-        ("set", Js.ident("setSignal"))
+        ("set", Js.ident("setSignal")),
+        ("onAction", Js.ident("onAction")),
+        ("reveal", BridgeDefer.byId("revealDefer")),
+        ("hydrate", BridgeDefer.byId("hydrateDefer"))
       ]))
+  let nullProto = Js.call(Js.prop(Js.ident("Object"), "create"), [Js.nullExpr()])
+  let core = [Js.constDecl("signals", nullProto), Js.constDecl("actions", nullProto), isSafeKey, syncFn, setFn, getFn]
+  let runtime = BridgeDefer.declarations().concat([onActionFn, runActionFn])
 
-  let nullProtoStore = Js.call(Js.prop(Js.ident("Object"), "create"), [Js.nullExpr()])
-
-  Js.iife([Js.constDecl("signals", nullProtoStore), isSafeKey, syncFn, setFn, getFn].concat(hydrate).concat([wireInputs, wireFilter, exposeApi]))
+  Js.iife(core.concat(runtime).concat(hydrate).concat([wireActions, wireInputs, wireFilter, exposeApi, BridgeDefer.boot()]))
 }
 
 /// Rendered browser-side reactive signal bridge script.

@@ -87,6 +87,8 @@ fn main() -> Int {
       Test.that("InspectorStyles renders typed CSS via Std.Web.Style", Styles.STYLES.contains("@layer smf.base, smf.layout, smf.components;") && Styles.STYLES.contains("[data-smf-inspector]")),
       Test.that("InspectorLayout renders Layout document with masthead, metrics, signal table, and footer", pageHtml.contains("Skip to content") && pageHtml.contains("data-smf-inspector") && pageHtml.contains("data-smf-signal-row") && pageHtml.contains("data-smf-state")),
       Test.that("Defer emits incremental hydration trigger attributes", deferred.contains("data-smf-defer=\"chart\"") && deferred.contains("data-smf-trigger=\"viewport\"") && deferred.contains("data-smf-hydrate=\"interaction\"")),
+      Test.that("Pending Defer block ships content in an inert template beside its placeholder", deferred.contains("Loading chart...") && deferred.contains("<template data-smf-defer-content=\"true\"><p>Chart ready</p></template>") && deferred.contains("data-smf-hydrated=\"false\"")),
+      Test.that("BridgeScript delegates actions and boots deferred blocks", Bridge.RUNTIME_SCRIPT.contains("document.addEventListener(\"click\"") && Bridge.RUNTIME_SCRIPT.contains("onAction:onAction") && Bridge.RUNTIME_SCRIPT.contains("IntersectionObserver")),
       Test.that("Component and AppLayout support scoped DI, projection, styles, lifecycles, and page/workspace modes", checkComponentAndLayout())
     ])
   let ran = Test.run(&checks)
