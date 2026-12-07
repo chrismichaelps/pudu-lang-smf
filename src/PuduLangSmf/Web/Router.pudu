@@ -1,4 +1,4 @@
-/** @Smf.Web.Router — signal-driven router with cancellable, supersedable navigation, concurrent resolvers, and route DI */
+/** @Smf.Web.Router — signal-driven router over a nested route tree with cancellable navigation, concurrent resolvers, and per-level DI */
 @since("0.1.0")
 module PuduLangSmf.Web.Router
 
@@ -6,6 +6,7 @@ import Std.Concurrent.Cancel as Cancel
 import Std.Concurrent as Concurrent
 import Std.Concurrent.Future as Future
 import Std.Html.Build as H
+import Std.List as List
 import Std.Map as Map
 import Std.Result as Result
 import Std.Sync as Sync
@@ -22,8 +23,15 @@ import PuduLangSmf.Web.RoutePath as RoutePath
 @since("0.1.0")
 export type NavOutcome = Navigated(Str) | Redirected(Str) | GuardRejected(Str) | NotFound(Str) | Cancelled(Str)
 
-/** @Smf.Web.Router.ActiveRoute — the activated route with its live injector and the token fired when it is left */
-type ActiveRoute = { route: Route.Route, injector: Injector.Injector, stop: Cancel.Token }
+/** @Smf.Web.Router.Level — one activated level of the route tree
+ *
+ * @field route    route active at this level
+ * @field injector route-scoped injector, a child of the level above
+ * @field stop     fires when this level is left or the router is disposed
+ * @field context  context the level was entered with, carrying its accumulated resolver data
+ */
+
+type Level = { route: Route.Route, injector: Injector.Injector, stop: Cancel.Token, context: Route.RouteContext }
 
 /** @Smf.Web.Router.Ticket — one navigation's identity and the token that supersedes or cancels it */
 type Ticket = { id: Int, stop: Cancel.Token }
@@ -35,7 +43,7 @@ type Ticket = { id: Int, stop: Cancel.Token }
  * @field currentPath  reactive URL, including any query string
  * @field activeData   reactive values produced by the active route's resolvers
  * @field activeParams reactive path parameters of the active route
- * @field active       activated route and its live injector, replaced and disposed on each navigation
+ * @field active       activated levels from the top-level route to the leaf; shared parents survive a navigation
  * @field inflight     the navigation in progress, superseded by the next one
  * @field tickets      source of navigation identities
  * @field commit       serializes activation so only a live navigation replaces the active route
@@ -48,7 +56,7 @@ export type Router = {
   currentPath: Signal.WritableSignal[Str],
   activeData: Signal.WritableSignal[Route.Params],
   activeParams: Signal.WritableSignal[Route.Params],
-  active: Sync.Cell[Option[ActiveRoute]],
+  active: Sync.Cell[Array[Level]],
   inflight: Sync.Cell[Option[Ticket]],
   tickets: Sync.AtomicInt,
   commit: Sync.Mutex
@@ -77,7 +85,7 @@ export fn create(env: &Injector.Injector, routes: Array[Route.Route], initialPat
     currentPath: Signal.create(&env.rt, initialPath),
     activeData: Signal.create(&env.rt, Map.empty()),
     activeParams: Signal.create(&env.rt, Map.empty()),
-    active: Sync.cell(None),
+    active: Sync.cell([]),
     inflight: Sync.cell(None),
     tickets: Sync.atomicInt(0),
     commit: Sync.mutex()
@@ -87,23 +95,17 @@ export fn create(env: &Injector.Injector, routes: Array[Route.Route], initialPat
   router
 }
 
-/// The currently activated route, if any navigation has succeeded.
-fn activeRoute(router: &Router) -> Option[ActiveRoute] {
-  Result.unwrapOr(Sync.get(&router.active), None)
-}
+/// The activated levels, top-level route first.
+fn activeLevels(router: &Router) -> Array[Level] { Result.unwrapOr(Sync.get(&router.active), []) }
 
-/// Builds the `RouteContext` of the active route from the router signals; `tracked` records signal reads.
-fn liveContext(router: &Router, cur: &ActiveRoute, tracked: Bool) -> Route.RouteContext {
-  let raw = if tracked { Signal.get(&router.currentPath) } else { Signal.peek(&router.currentPath) }
-  let split = RoutePath.splitQuery(raw)
+/// Fires each level's token and destroys its injector, deepest level first.
+fn leave(levels: &Array[Level]) -> () {
+  var idx = levels.length() - 1
 
-  Route.RouteContext {
-    path: split[0],
-    params: if tracked { Signal.get(&router.activeParams) } else { Signal.peek(&router.activeParams) },
-    query: split[1],
-    data: if tracked { Signal.get(&router.activeData) } else { Signal.peek(&router.activeData) },
-    injector: cur.injector,
-    stop: cur.stop
+  while idx >= 0 {
+    let _ = Cancel.cancel(&levels[idx].stop, Limits.CANCEL_DEACTIVATED)
+    Injector.destroy(&levels[idx].injector)
+    idx = idx - 1
   }
 }
 
@@ -139,13 +141,31 @@ fn run(router: &Router, targetUrl: Str, initial: Bool) -> NavOutcome {
   outcome
 }
 
-/// The active route's path when one of its `canDeactivate` guards refuses leaving it.
-fn canLeave(router: &Router) -> Option[Str] {
-  let cur = activeRoute(router) ?
-  let curCtx = liveContext(router, &cur, false)
+/// How many leading active levels the new match shares: same route pattern bound to the same parameters.
+fn sharedDepth(current: &Array[Level], hits: &Array[RoutePath.Hit]) -> Int {
+  var idx = 0
 
-  for guard in cur.route.canDeactivate {
-    if !guard(&curCtx) { return Some(cur.route.path) }
+  while idx < current.length() && idx < hits.length() {
+    if current[idx].route.path != hits[idx].route.path || current[idx].context.params != hits[idx].params { return idx }
+
+    idx = idx + 1
+  }
+
+  idx
+}
+
+/// The path of the deepest level below `keep` whose `canDeactivate` guard refuses leaving it.
+fn leaveBlocked(current: &Array[Level], keep: Int) -> Option[Str] {
+  var idx = current.length() - 1
+
+  while idx >= keep {
+    let level = current[idx]
+
+    for guard in level.route.canDeactivate {
+      if !guard(&level.context) { return Some(level.route.path) }
+    }
+
+    idx = idx - 1
   }
 
   None
@@ -167,88 +187,121 @@ fn resolveAll(matched: &Route.Route, ctx: &Route.RouteContext) -> Result[Route.P
   }
 }
 
-/// Activates `matched` unless the navigation was stopped; the previous route's token fires and its injector is destroyed.
-fn activate(router: &Router, matched: &Route.Route, ctx: &Route.RouteContext, targetUrl: Str, stop: &Cancel.Token) -> Bool {
-  let next = ActiveRoute{route: *matched, injector: ctx.injector, stop: Cancel.token()}
-  let snapshot = *ctx
+/// Runs the enter guards and resolvers of one level: its own resolver data, or the outcome that stops the navigation.
+fn admit(matched: &Route.Route, ctx: &Route.RouteContext, targetUrl: Str, stop: &Cancel.Token) -> Result[Route.Params, NavOutcome] {
+  for guard in matched.canActivate {
+    if !guard(ctx) { return Err(GuardRejected("canActivate:" + matched.path)) }
+    if Cancel.stopped(stop) { return Err(Cancelled(targetUrl)) }
+  }
+
+  Result.mapErr(resolveAll(matched, ctx), |path: Str| GuardRejected("resolver:" + path))
+}
+
+/// Enters every level below the shared ones: a child injector under the level above, guards, then resolvers.
+fn enterLevels(
+  router: &Router,
+  current: &Array[Level],
+  keep: Int,
+  hits: &Array[RoutePath.Hit],
+  split: &(Str, Route.Params),
+  targetUrl: Str,
+  stop: &Cancel.Token
+) -> Result[Array[Level], NavOutcome] {
+  var entered: Array[Level] = []
+  var parent = if keep > 0 { current[keep - 1].injector } else { router.env }
+  var data: Route.Params = if keep > 0 { current[keep - 1].context.data } else { Map.empty() }
+  var idx = keep
+
+  while idx < hits.length() {
+    let hit = hits[idx]
+    let inj = Injector.createChild(&parent, "route:" + hit.route.path, hit.route.providers)
+    let ctx = Route.RouteContext{path: split[0], params: hit.params, query: split[1], data: data, injector: inj, stop: *stop, outlet: H.nothing()}
+    let admitted = admit(&hit.route, &ctx, targetUrl, stop)
+
+    if let Err(outcome) = admitted {
+      Injector.destroy(&inj)
+      leave(&entered)
+      return Err(outcome)
+    }
+
+    data = Map.merge(&data, &Result.unwrapOr(admitted, Map.empty()))
+
+    let levelStop = Cancel.token()
+
+    entered = entered.push(Level{route: hit.route, injector: inj, stop: levelStop, context: Route.RouteContext{..ctx, data: data, stop: levelStop}})
+    parent = inj
+    idx = idx + 1
+  }
+
+  Ok(entered)
+}
+
+/// Installs the shared levels plus `entered` unless the navigation was stopped; levels no longer active are left.
+fn activate(router: &Router, keep: Int, entered: &Array[Level], targetUrl: Str, stop: &Cancel.Token) -> Bool {
+  let fresh = *entered
   let token = *stop
 
   Result.unwrapOr(Sync.withLock(&router.commit, fn() -> Bool {
         if Cancel.stopped(&token) { return false }
 
-        if let Some(old) = Result.unwrapOr(Sync.swap(&router.active, Some(next)), None) {
-          let _ = Cancel.cancel(&old.stop, Limits.CANCEL_DEACTIVATED)
-          Injector.destroy(&old.injector)
-        }
+        let old = activeLevels(router)
+        let chain = List.take(&old, keep).concat(fresh)
+        let leaf = chain[chain.length() - 1].context
 
-        Signal.set(&router.activeParams, snapshot.params)
-        Signal.set(&router.activeData, snapshot.data)
+        let _ = Sync.set(&router.active, chain)
+        leave(&List.drop(&old, keep))
+        Signal.set(&router.activeParams, leaf.params)
+        Signal.set(&router.activeData, leaf.data)
         Signal.set(&router.currentPath, targetUrl)
         true
       }), false)
 }
 
-/// Navigation steps shared by every entry point: leave guards, redirects, enter guards, resolvers, activation.
+/// Navigation steps shared by every entry point: redirects, leave guards, enter guards, resolvers, activation.
 fn navigateInternal(router: &Router, targetUrl: Str, initial: Bool, depth: Int, stop: &Cancel.Token) -> NavOutcome {
   if !Security.isSafeRoutePath(targetUrl) { return GuardRejected("unsafe-url:" + targetUrl) }
   if depth > Limits.MAX_REDIRECTS { return GuardRejected("redirect-loop:" + targetUrl) }
   if Cancel.stopped(stop) { return Cancelled(targetUrl) }
 
-  if !initial {
-    if let Some(blocked) = canLeave(router) { return GuardRejected("canDeactivate:" + blocked) }
-  }
-
   let split = RoutePath.splitQuery(targetUrl)
 
-  match RoutePath.findRoute(&router.routes, split[0]) {
+  match RoutePath.matchTree(&router.routes, split[0]) {
     case None => NotFound(split[0])
-    case Some(found) => follow(router, found[0], found[1], split[1], targetUrl, depth, stop)
+    case Some(hits) => follow(router, &hits, &split, targetUrl, initial, depth, stop)
   }
 }
 
-/// Follows a matched route: redirects recurse, other routes build their injector and enter.
+/// Follows a matched branch: a redirecting leaf recurses, otherwise changed levels are left and new ones entered.
 fn follow(
   router: &Router,
-  matched: Route.Route,
-  params: Route.Params,
-  query: Route.Params,
+  hits: &Array[RoutePath.Hit],
+  split: &(Str, Route.Params),
   targetUrl: Str,
+  initial: Bool,
   depth: Int,
   stop: &Cancel.Token
 ) -> NavOutcome {
-
-  if let Some(dest) = matched.redirectTo {
-    return match navigateInternal(router, dest, true, depth + 1, stop) {
+  if let Some(dest) = hits[hits.length() - 1].route.redirectTo {
+    return match navigateInternal(router, dest, initial, depth + 1, stop) {
       case Navigated(finalUrl) => Redirected(finalUrl)
       case other => other
     }
   }
 
-  let routeInj = Injector.createChild(&router.env, "route:" + matched.path, matched.providers)
-  let ctx = Route.RouteContext{path: RoutePath.splitQuery(targetUrl)[0], params: params, query: query, data: Map.empty(), injector: routeInj, stop: *stop}
-  let outcome = enter(router, &matched, &ctx, targetUrl, stop)
+  let current = activeLevels(router)
+  let keep = sharedDepth(&current, hits)
 
-  match outcome {
-    case Navigated(_) => ()
-    case _ => Injector.destroy(&routeInj)
+  if !initial {
+    if let Some(blocked) = leaveBlocked(&current, keep) { return GuardRejected("canDeactivate:" + blocked) }
   }
 
-  outcome
-}
+  match enterLevels(router, &current, keep, hits, split, targetUrl, stop) {
+    case Err(outcome) => outcome
+    case Ok(entered) => {
+      if activate(router, keep, &entered, targetUrl, stop) { return Navigated(targetUrl) }
 
-/// Runs enter guards and resolvers for `matched`, then activates it.
-fn enter(router: &Router, matched: &Route.Route, ctx: &Route.RouteContext, targetUrl: Str, stop: &Cancel.Token) -> NavOutcome {
-  for guard in matched.canActivate {
-    if !guard(ctx) { return GuardRejected("canActivate:" + matched.path) }
-    if Cancel.stopped(stop) { return Cancelled(targetUrl) }
-  }
-
-  match resolveAll(matched, ctx) {
-    case Err(path) => GuardRejected("resolver:" + path)
-    case Ok(data) => {
-      let resolved = Route.RouteContext{..*ctx, data: data}
-
-      if activate(router, matched, &resolved, targetUrl, stop) { Navigated(targetUrl) } else { Cancelled(targetUrl) }
+      leave(&entered)
+      Cancelled(targetUrl)
     }
   }
 }
@@ -298,49 +351,73 @@ export fn awaitNavigation(nav: &Navigation) -> NavOutcome {
 @since("0.1.0")
 export fn cancelNavigation(nav: &Navigation) -> () { let _ = Cancel.cancel(&nav.stop, Limits.CANCEL_ABORTED) }
 
+/// The title of the deepest matched level that declares one.
+fn titleOf(hits: &Array[RoutePath.Hit]) -> Str {
+  var title = ""
+
+  for hit in *hits {
+    if !hit.route.title.isEmpty() { title = hit.route.title }
+  }
+
+  title
+}
+
 /// Returns a reactive `Computed[Str]` tracking the active route's title.
 ///
 /// @param router router whose active title is derived
-/// @returns a computed title, empty when no route matches
+/// @returns the deepest non-empty title of the matched branch, empty when no route matches
 @since("0.1.0")
 export fn activeTitle(router: &Router) -> Computed.Computed[Str] {
   let pathSig = router.currentPath
   let routes = router.routes
 
   Computed.create(&router.env.rt, fn() -> Str {
-      match RoutePath.findRoute(&routes, RoutePath.splitQuery(Signal.get(&pathSig))[0]) {
-        case Some(found) => found[0].title
+      match RoutePath.matchTree(&routes, RoutePath.splitQuery(Signal.get(&pathSig))[0]) {
+        case Some(hits) => titleOf(&hits)
         case None => ""
       }
     })
 }
 
-/// Renders the active route inside a `<div data-smf-outlet="...">` container (`RouterOutlet`).
+/// Renders the active branch, leaf first: each level's body receives the level below as `RouteContext.outlet`,
+/// and each body sits in a `<div data-smf-outlet="...">` container (`RouterOutlet`).
 ///
-/// @param router router whose active route is rendered
-/// @returns the outlet container, or a not-found message when nothing matches
+/// @param router router whose active branch is rendered
+/// @returns the top-level outlet container, or a not-found message when nothing is active
 @since("0.1.0")
 export fn outlet(router: &Router) -> H.Node {
-  let path = RoutePath.splitQuery(Signal.get(&router.currentPath))[0]
+  let split = RoutePath.splitQuery(Signal.get(&router.currentPath))
+  let leafParams = Signal.get(&router.activeParams)
+  let leafData = Signal.get(&router.activeData)
+  let levels = activeLevels(router)
 
-  match activeRoute(router) {
-    case None => H.div().at(Limits.ATTR_OUTLET, "not-found").says("Not found: " + path)
-    case Some(cur) => {
-      let ctx = liveContext(router, &cur, true)
-      let renderFn = cur.route.render
+  if levels.isEmpty() { return H.div().at(Limits.ATTR_OUTLET, "not-found").says("Not found: " + split[0]) }
 
-      H.div().at(Limits.ATTR_OUTLET, cur.route.path).holding([renderFn(&ctx)])
+  var content = H.nothing()
+  var idx = levels.length() - 1
+
+  while idx >= 0 {
+    let level = levels[idx]
+    let leaf = idx == levels.length() - 1
+    let ctx = Route.RouteContext {
+      ..level.context,
+      path: split[0],
+      query: split[1],
+      params: if leaf { leafParams } else { level.context.params },
+      data: if leaf { leafData } else { level.context.data },
+      outlet: content
     }
+    let draw = level.route.render
+
+    content = H.div().at(Limits.ATTR_OUTLET, level.route.path).holding([draw(&ctx)])
+    idx = idx - 1
   }
+
+  content
 }
 
-/// Fires the active route's token, destroys its injector, and clears it; call when the router is discarded.
+/// Fires every active level's token, destroys their injectors, and clears them; call when the router is discarded.
 ///
-/// @param router router whose active route is released
+/// @param router router whose active levels are released
 @since("0.1.0")
-export fn dispose(router: &Router) -> () {
-  if let Some(old) = Result.unwrapOr(Sync.swap(&router.active, None), None) {
-    let _ = Cancel.cancel(&old.stop, Limits.CANCEL_DEACTIVATED)
-    Injector.destroy(&old.injector)
-  }
-}
+export fn dispose(router: &Router) -> () { leave(&Result.unwrapOr(Sync.swap(&router.active, []), [])) }

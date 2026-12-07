@@ -1,15 +1,15 @@
-/** @Smf.Web.Route — declarative route definitions, their navigation context, and route table validation */
+/** @Smf.Web.Route — declarative route definitions, nested children, and the navigation context each level receives */
 @since("0.1.0")
 module PuduLangSmf.Web.Route
 
 import Std.Concurrent.Cancel as Cancel
 import Std.Html.Build as H
-import Std.Set as Set
-import PuduLangSmf.Core.Callback {Predicate}
-import PuduLangSmf.Core.Security as Security
+import Std.Map as Map
+import Std.Option as Option
+import Std.Result as Result
+import Std.Sync as Sync
+import PuduLangSmf.Core.Callback {Predicate, Thunk}
 import PuduLangSmf.Di.Injector as Injector
-import PuduLangValidator.Result as Validation
-import PuduLangValidator.Validator as Validator
 
 /** @Smf.Web.Route.Params — string map of path parameters, query parameters, or resolved route data */
 @since("0.1.0")
@@ -23,6 +23,7 @@ export type Params = Map[Str, Str]
  * @field data     values produced by the route's resolvers
  * @field injector route-scoped injector owning route providers
  * @field stop     fires when the navigation is superseded or cancelled, or the active route is left
+ * @field outlet   rendered content of the active child route; empty for leaf routes, guards, and resolvers
  */
 
 @since("0.1.0")
@@ -32,7 +33,8 @@ export type RouteContext = {
   query: Params,
   data: Params,
   injector: Injector.Injector,
-  stop: Cancel.Token
+  stop: Cancel.Token,
+  outlet: H.Node
 }
 
 /** @Smf.Web.Route.Resolver — loads one named value for `RouteContext.data` before the route activates */
@@ -43,7 +45,17 @@ export type Resolver = fn(&RouteContext) -> Str
 @since("0.1.0")
 export type Renderer = fn(&RouteContext) -> H.Node
 
-/** @Smf.Web.Route.Route — declarative route definition with guards, data resolvers, providers, and renderer
+/** @Smf.Web.Route.LazyChildren — child routes built on first match and kept for every later navigation
+ *
+ * @field load  builds the child route table
+ * @field cache the built table once `load` has run
+ * @field lock  serializes the first build so `load` runs once
+ */
+
+@since("0.1.0")
+export type LazyChildren = { load: Thunk[Array[Route]], cache: Sync.Cell[Option[Array[Route]]], lock: Sync.Mutex }
+
+/** @Smf.Web.Route.Route — declarative route definition with guards, data resolvers, providers, renderer, and children
  *
  * @field path          pattern matched against the clean path, supporting `:param` and `**`
  * @field title         document title used by `activeTitle`
@@ -52,7 +64,9 @@ export type Renderer = fn(&RouteContext) -> H.Node
  * @field canActivate   guards that must pass before entering the route
  * @field canDeactivate guards that must pass before leaving the route
  * @field resolvers     `(name, loader)` pairs populating `RouteContext.data`, run concurrently
- * @field render        renders the route body from its `RouteContext`
+ * @field render        renders the route body from its `RouteContext`; `outlet` holds the active child's content
+ * @field children      nested routes matched against the URL segments after this route's own
+ * @field loadChildren  nested routes built on first match instead of up front
  */
 
 @since("0.1.0")
@@ -64,12 +78,14 @@ export type Route = {
   canActivate: Array[Predicate[RouteContext]],
   canDeactivate: Array[Predicate[RouteContext]],
   resolvers: Array[(Str, Resolver)],
-  render: Renderer
+  render: Renderer,
+  children: Array[Route],
+  loadChildren: Option[LazyChildren]
 }
 
-/// Creates a declarative `Route` with `path`, `title`, and `render`; override guards/resolvers/providers via spread.
+/// Creates a declarative `Route` with `path`, `title`, and `render`; override guards, resolvers, providers, or children via spread.
 ///
-/// @param path   route pattern, supporting `:param` segments and `**`
+/// @param path   route pattern, supporting `:param`, typed `:param<int|slug|text>`, and a trailing `**`
 /// @param title  document title used by `activeTitle`
 /// @param render renders the route body from its `RouteContext`
 /// @returns a route with no redirect, providers, guards, or resolvers
@@ -83,7 +99,9 @@ export fn route(path: Str, title: Str, render: Renderer) -> Route {
     canActivate: [],
     canDeactivate: [],
     resolvers: [],
-    render: render
+    render: render,
+    children: [],
+    loadChildren: None
   }
 }
 
@@ -103,55 +121,55 @@ export fn redirect(path: Str, target: Str) -> Route {
   }
 }
 
-/// Checks that every route path is `"**"` or a safe in-app route path.
-fn allRoutePathsSafe(routes: Array[Route]) -> Bool {
-  for r in routes {
-    if r.path != "**" && !Security.isSafeRoutePath(r.path) { return false }
-  }
-
-  true
-}
-
-/// Checks that every redirect target is safe and does not self-redirect.
-fn allRedirectsSafe(routes: Array[Route]) -> Bool {
-  for r in routes {
-    if let Some(dest) = r.redirectTo {
-      if dest == r.path || !Security.isSafeRoutePath(dest) { return false }
-    }
-  }
-
-  true
-}
-
-/// Checks that no two routes share the same path pattern.
-fn noDuplicatePaths(routes: Array[Route]) -> Bool {
-  var seen: Set[Str] = Set.empty()
-
-  for r in routes {
-    if r.path in seen { return false }
-
-    seen = Set.insert(&seen, r.path)
-  }
-
-  true
-}
-
-/// Builds the declarative `PuduLangValidator` schema for route tables.
-fn routesValidator() -> Validator.Validator[Array[Route]] {
-  Security.schema([
-      Security.check("paths", |rs: Array[Route]| rs, allRoutePathsSafe, "SMF_ROUTE_PATH", "Route table contains an unsafe or malformed path"),
-      Security.check("redirects", |rs: Array[Route]| rs, allRedirectsSafe, "SMF_ROUTE_REDIRECT", "Route table contains an unsafe or self-referencing redirect"),
-      Security.check("duplicates", |rs: Array[Route]| rs, noDuplicatePaths, "SMF_ROUTE_DUPLICATE", "Route table contains duplicate path patterns")
-    ])
-}
-
-/// Validates a route table using `PuduLangValidator` before mounting a `Router`.
+/// Creates a parent route whose children are built by `load` on its first match.
 ///
-/// @param routes route definitions to validate
-/// @returns a validation result listing path, redirect, or duplicate violations
+/// @param path   route pattern matched before the children's patterns
+/// @param title  document title used by `activeTitle`
+/// @param render renders the parent body around `RouteContext.outlet`
+/// @param load   builds the child route table once
+/// @returns a route with lazily built children
 @since("0.1.0")
-export fn validateRoutes(routes: &Array[Route]) -> Validation.ValidationResult {
-  let validator = routesValidator()
-
-  Validator.validate(&validator, *routes)
+export fn lazy(path: Str, title: Str, render: Renderer, load: Thunk[Array[Route]]) -> Route {
+  Route {
+    ..route(path, title, render),
+    loadChildren: Some(LazyChildren{load: load, cache: Sync.cell(None), lock: Sync.mutex()})
+  }
 }
+
+/// Child routes of `parent`, building lazy children on first use.
+///
+/// @param parent route whose children are read
+/// @returns eager children, or the lazily built table
+@since("0.1.0")
+export fn childrenOf(parent: &Route) -> Array[Route] {
+  match parent.loadChildren {
+    case None => parent.children
+    case Some(lazyKids) => Result.unwrapOr(Sync.withLock(&lazyKids.lock, fn() -> Array[Route] {
+          match Result.unwrapOr(Sync.get(&lazyKids.cache), None) {
+            case Some(built) => built
+            case None => {
+              let make = lazyKids.load
+              let built = make()
+              let _ = Sync.set(&lazyKids.cache, Some(built))
+
+              built
+            }
+          }
+        }), [])
+  }
+}
+
+/// Whether `r` routes into children instead of rendering alone.
+///
+/// @param r route to inspect
+/// @returns `true` for routes with eager or lazy children
+@since("0.1.0")
+export fn isParent(r: &Route) -> Bool { !r.children.isEmpty() || Option.isSome(&r.loadChildren) }
+
+/// Reads a path parameter as an integer, as bound by a `:name<int>` segment.
+///
+/// @param ctx  route context holding the bound parameters
+/// @param name parameter name
+/// @returns the integer value, or `None` when absent or not an integer
+@since("0.1.0")
+export fn intParam(ctx: &RouteContext, name: Str) -> Option[Int] { Map.getOr(&ctx.params, name, "").toInt() }

@@ -7,6 +7,13 @@ tags: [changelog]
 
 ## 2026-12-07 — Router Route Injector Lifecycle
 
+- Nested routes: `Route.children` match under a parent route, the parent renders around `RouteContext.outlet`, and `Router.outlet` draws the active branch leaf first; `Route.isParent` and `Route.intParam` read the tree.
+- Shared parent levels: a navigation keeps the leading levels whose pattern and parameters match, leaves only the changed levels (deepest first, with `canDeactivate` guards on those alone), and enters the rest under the level above. `activeTitle` returns the deepest non-empty title.
+- Specificity ranking: `RoutePath.ordered` ranks static segments above `:name<int>`, `<slug>`, and `<text>`, with the end of a pattern above a trailing `**`; the first differing segment decides and ties keep declaration order. `RoutePath.matchPattern` and `findRoute` are replaced by `segmentsOf`, `parseSegment`, `ordered`, and `matchTree`.
+- Typed `:name<int|slug|text>` segments and a trailing `**` segment, which binds the remaining URL segments under the `**` key. `Core.Kind` adds `ParamKind`, `ParamSpec`, `PARAM_SPECS`, `PARAM_KINDS`, and `paramSpec`; `Constants.Limits` adds `REST_SEGMENT`, `RANK_STATIC`, `RANK_END`, `RANK_REST`, and `MAX_ROUTE_DEPTH`.
+- Lazy children: `Route.lazy` builds its child table on first match through a cache and lock, and `Route.childrenOf` returns eager or lazy children.
+- Tree validation: `Web.RouteCheck.validateRoutes` checks the eager route tree for unsafe paths, malformed patterns, unsafe or self-referencing redirects, duplicate sibling patterns, and nesting depth (`SMF_ROUTE_PATH`, `SMF_ROUTE_PARAM`, `SMF_ROUTE_REDIRECT`, `SMF_ROUTE_DUPLICATE`, `SMF_ROUTE_DEPTH`). The facade delegates to it, and `Web.Route` no longer validates.
+
 - Async model: `Resource.fetch` returns a cancellable `Pending` handle (`generation`, `stop`, `done`) with `wait` and `abort`; `Loader[T] = fn(Cancel.Token) -> Result[T, Str]`; a superseding load fires the previous token with `CANCEL_SUPERSEDED`, and stale generations never commit. `HttpResource.reload` returns `Option[Resource.Pending]` (`None` for an empty URL).
 - Async navigation: `Router.navigateAsync`, `awaitNavigation`, and `cancelNavigation` return and drive a `Navigation {stop, outcome}` handle; a newer navigation cancels the older one, a commit lock lets only a live navigation activate, resolvers run concurrently when there are two or more, and leaving a route fires its stop token. `NavOutcome` gains `Cancelled(Str)`.
 - Background work starts through the new `Core.Background.run`, which falls back to an already-fulfilled promise when no task can start.

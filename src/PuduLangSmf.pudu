@@ -27,6 +27,7 @@ import PuduLangSmf.Web.Defer as Defer
 import PuduLangSmf.Web.Hydration as Hydration
 import PuduLangSmf.Web.InspectorLayout as Inspector
 import PuduLangSmf.Web.Route as Route
+import PuduLangSmf.Web.RouteCheck as RouteCheck
 import PuduLangSmf.Web.Router as Router
 import PuduLangValidator.Result as Validation
 import PuduLangValidator.Validator as Validator
@@ -378,7 +379,7 @@ export fn validateComponent(spec: &Component.Spec) -> Validation.ValidationResul
 /// @returns a validation result listing path, redirect, or duplicate violations
 @since("0.1.0")
 export fn validateRoutes(routes: &Array[Route.Route]) -> Validation.ValidationResult {
-  Route.validateRoutes(routes)
+  RouteCheck.validateRoutes(routes)
 }
 
 /// Validates an `AppLayout.AppShell` configuration using `PuduLangValidator`.

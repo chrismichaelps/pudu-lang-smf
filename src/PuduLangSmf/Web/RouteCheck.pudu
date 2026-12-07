@@ -1,0 +1,127 @@
+/** @Smf.Web.RouteCheck — declarative validation of a route tree before a router mounts it */
+@since("0.1.0")
+module PuduLangSmf.Web.RouteCheck
+
+import Std.Set as Set
+import PuduLangSmf.Constants.Limits as Limits
+import PuduLangSmf.Core.Security as Security
+import PuduLangSmf.Web.Route as Route
+import PuduLangSmf.Web.RoutePath as RoutePath
+import PuduLangValidator.Result as Validation
+import PuduLangValidator.Validator as Validator
+
+/** @Smf.Web.RouteCheck.TreeFacts — the route tree flattened into what its rules inspect
+ *
+ * @field routes   every eagerly declared route at any depth
+ * @field siblings each list of routes sharing a parent, the top level included
+ * @field depth    deepest eager nesting level, counting the top level as 1
+ */
+
+type TreeFacts = { routes: Array[Route.Route], siblings: Array[Array[Route.Route]], depth: Int }
+
+/// Flattens eager children; lazy children are not built to validate them.
+fn gather(level: Array[Route.Route], depth: Int, facts: TreeFacts) -> TreeFacts {
+  var acc = TreeFacts {
+    routes: facts.routes.concat(level),
+    siblings: facts.siblings.push(level),
+    depth: if depth > facts.depth { depth } else { facts.depth }
+  }
+
+  for r in level {
+    if !r.children.isEmpty() { acc = gather(r.children, depth + 1, acc) }
+  }
+
+  acc
+}
+
+/// Checks that every route path is `"**"` or a safe in-app route path.
+fn allRoutePathsSafe(routes: Array[Route.Route]) -> Bool {
+  for r in routes {
+    if r.path != Limits.REST_SEGMENT && !Security.isSafeRoutePath(r.path) { return false }
+  }
+
+  true
+}
+
+/// Whether the segment at `idx` of a pattern with `count` segments is allowed there.
+fn segmentAllowed(segment: RoutePath.Segment, idx: Int, count: Int) -> Bool {
+  match segment {
+    case RoutePath.Malformed(_) => false
+    case RoutePath.Rest => idx == count - 1
+    case _ => true
+  }
+}
+
+/// Checks that one pattern has only known parameter kinds and at most a trailing `**`.
+fn wellFormed(pattern: Str) -> Bool {
+  let segs = RoutePath.segmentsOf(pattern)
+  var idx = 0
+
+  while idx < segs.length() {
+    if !segmentAllowed(RoutePath.parseSegment(segs[idx]), idx, segs.length()) { return false }
+
+    idx = idx + 1
+  }
+
+  true
+}
+
+/// Checks that every pattern in the tree is well formed.
+fn allPatternsWellFormed(routes: Array[Route.Route]) -> Bool {
+  for r in routes {
+    if !wellFormed(r.path) { return false }
+  }
+
+  true
+}
+
+/// Checks that every redirect target is safe and does not self-redirect.
+fn allRedirectsSafe(routes: Array[Route.Route]) -> Bool {
+  for r in routes {
+    if let Some(dest) = r.redirectTo {
+      if dest == r.path || !Security.isSafeRoutePath(dest) { return false }
+    }
+  }
+
+  true
+}
+
+/// Checks that no two siblings share the same path pattern.
+fn noDuplicateSiblings(groups: Array[Array[Route.Route]]) -> Bool {
+  for group in groups {
+    var seen: Set[Str] = Set.empty()
+
+    for r in group {
+      if r.path in seen { return false }
+
+      seen = Set.insert(&seen, r.path)
+    }
+  }
+
+  true
+}
+
+/// Checks that the eager tree is no deeper than a navigation follows.
+fn shallowEnough(depth: Int) -> Bool { depth <= Limits.MAX_ROUTE_DEPTH }
+
+/// Builds the declarative `PuduLangValidator` schema for route trees.
+fn treeValidator() -> Validator.Validator[TreeFacts] {
+  Security.schema([
+      Security.check("paths", |t: TreeFacts| t.routes, allRoutePathsSafe, "SMF_ROUTE_PATH", "Route table contains an unsafe or malformed path"),
+      Security.check("patterns", |t: TreeFacts| t.routes, allPatternsWellFormed, "SMF_ROUTE_PARAM", "Route table contains an unknown parameter kind or a `**` before the last segment"),
+      Security.check("redirects", |t: TreeFacts| t.routes, allRedirectsSafe, "SMF_ROUTE_REDIRECT", "Route table contains an unsafe or self-referencing redirect"),
+      Security.check("duplicates", |t: TreeFacts| t.siblings, noDuplicateSiblings, "SMF_ROUTE_DUPLICATE", "Route table contains duplicate sibling path patterns"),
+      Security.check("depth", |t: TreeFacts| t.depth, shallowEnough, "SMF_ROUTE_DEPTH", "Route table nests deeper than a navigation follows")
+    ])
+}
+
+/// Validates a route tree using `PuduLangValidator` before mounting a `Router`.
+///
+/// @param routes top-level route definitions; eager children are validated with them
+/// @returns a validation result listing path, pattern, redirect, duplicate, or depth violations
+@since("0.1.0")
+export fn validateRoutes(routes: &Array[Route.Route]) -> Validation.ValidationResult {
+  let validator = treeValidator()
+
+  Validator.validate(&validator, gather(*routes, 1, TreeFacts{routes: [], siblings: [], depth: 0}))
+}

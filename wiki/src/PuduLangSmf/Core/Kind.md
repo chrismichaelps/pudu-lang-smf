@@ -24,11 +24,18 @@ export type ResourceStatus = Idle | Loading | Reloading | Resolved | Failed | Lo
 export type ResourceSpec
 export const RESOURCE_SPECS: Map[ResourceStatus, ResourceSpec]
 export fn resourceSpec(status: ResourceStatus) -> ResourceSpec
+export type ParamKind = TextParam | IntParam | SlugParam
+export type ParamSpec
+export const PARAM_SPECS: Map[ParamKind, ParamSpec]
+export const PARAM_KINDS: Map[Str, ParamKind]
+export fn paramSpec(kind: ParamKind) -> ParamSpec
 ```
 
 ## Algorithm
 
 Implements `PuduLangSmf.Core.Kind` within its assigned pure dependency layer, preserving typed contracts, lifecycle attributes, and zero upward dependencies.
+
+Route parameter kinds are the closed sum `ParamKind`: `TextParam`, `SlugParam`, and `IntParam`. Each has a `ParamSpec` in `PARAM_SPECS` with three fields: a `label` used inside `:name<...>` in a route pattern, a `rank` that orders specificity (int 3, slug 2, text 1), and an `accepts` predicate on the URL segment. `anyText` accepts any non-empty segment, `slug` accepts lowercase letters, digits, and inner hyphens, and `integral` accepts a decimal integer. `PARAM_KINDS` maps each label back to its kind, so a pattern parser resolves `<int>` with one lookup. `paramSpec` returns the factory descriptor and falls back to the text spec, so an unknown kind can never leave a segment without a rule.
 
 ## Negative Logic (Prohibited Paths)
 
@@ -41,8 +48,11 @@ Implements `PuduLangSmf.Core.Kind` within its assigned pure dependency layer, pr
   **A:** Separating `PuduLangSmf.Core.Kind` preserves acyclic dependency layers, keeps every module well below 500 lines, and makes root-cause analysis immediate. _Rejected:_ collapsing unrelated concerns into monolithic files.
 - **Q:** Why were ScopeSpec, SCOPE_SPECS, scopeSpec, PROVIDER_LABELS, and providerLabel removed?
   **A:** They had no callers. Removed unused declarations, so every declaration in Core.Kind is used.
+- **Q:** Why are parameter kinds a closed sum with a factory table rather than string checks in the matcher?
+  **A:** A typed segment names its kind once, and the rank and the acceptance rule live beside it. The matcher and the ranking read the same record, so a kind cannot rank one way and match another. _Rejected:_ a chain of string comparisons inside `RoutePath`, which would repeat the kind list in each reader.
 
 ## Referenced by
 
 [[src/PuduLangSmf/Core/_MOC]]
+[[src/PuduLangSmf/Web/RoutePath]]
 

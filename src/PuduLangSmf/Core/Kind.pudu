@@ -3,6 +3,7 @@
 module PuduLangSmf.Core.Kind
 
 import Std.Option as Option
+import PuduLangSmf.Core.Callback {Predicate}
 
 /** @Smf.Core.Kind.ProvidedIn — injector scope where a tree-shakable token resolves by default */
 @since("0.1.0")
@@ -46,4 +47,61 @@ export const RESOURCE_SPECS: Map[ResourceStatus, ResourceSpec] = mapOf([
 @since("0.1.0")
 export fn resourceSpec(status: ResourceStatus) -> ResourceSpec {
   Option.unwrapOr(RESOURCE_SPECS.get(status), ResourceSpec{label: "idle", busy: false, hasValue: false, hasError: false, isLocal: false})
+}
+
+/** @Smf.Core.Kind.ParamKind — value shape a typed route parameter segment (`:name<kind>`) accepts */
+@since("0.1.0")
+export type ParamKind = TextParam | IntParam | SlugParam
+
+/** @Smf.Core.Kind.ParamSpec — factory descriptor for a ParamKind
+ *
+ * @field label   kind name written inside `<...>` in a route pattern
+ * @field rank    specificity of the segment; higher ranks win over looser ones
+ * @field accepts decides whether a URL segment has the kind's shape
+ */
+
+@since("0.1.0")
+export type ParamSpec = { label: Str, rank: Int, accepts: Predicate[Str] }
+
+/// Accepts any non-empty segment.
+fn anyText(value: &Str) -> Bool { !value.isEmpty() }
+
+/// Accepts a decimal integer segment.
+fn integral(value: &Str) -> Bool {
+  match value.toInt() {
+    case Some(_) => true
+    case None => false
+  }
+}
+
+/// Accepts lowercase letters, digits, and inner hyphens.
+fn slug(value: &Str) -> Bool {
+  if value.isEmpty() || value.startsWith("-") || value.endsWith("-") { return false }
+
+  for c in value.chars() {
+    if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || c == '-') { return false }
+  }
+
+  true
+}
+
+/// Factory table describing every `ParamKind`.
+@since("0.1.0")
+export const PARAM_SPECS: Map[ParamKind, ParamSpec] = mapOf([
+    (TextParam, ParamSpec{label: "text", rank: 1, accepts: anyText}),
+    (SlugParam, ParamSpec{label: "slug", rank: 2, accepts: slug}),
+    (IntParam, ParamSpec{label: "int", rank: 3, accepts: integral})
+  ])
+
+/// Lookup table from the label written in a pattern to its `ParamKind`.
+@since("0.1.0")
+export const PARAM_KINDS: Map[Str, ParamKind] = mapOf([("text", TextParam), ("slug", SlugParam), ("int", IntParam)])
+
+/// Returns the factory descriptor for a `ParamKind`.
+///
+/// @param kind parameter kind to describe
+/// @returns the kind's label, rank, and acceptance predicate
+@since("0.1.0")
+export fn paramSpec(kind: ParamKind) -> ParamSpec {
+  Option.unwrapOr(PARAM_SPECS.get(kind), ParamSpec{label: "text", rank: 1, accepts: anyText})
 }

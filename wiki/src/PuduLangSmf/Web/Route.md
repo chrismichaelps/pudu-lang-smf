@@ -11,7 +11,7 @@ aliases: [PuduLangSmf.Web.Route]
 
 ## Purpose
 
-declarative route definitions, the navigation context handed to route code, and route table validation, kept free of router state
+declarative route definitions, nested and lazily built children, and the navigation context each route level receives, kept free of router state and validation
 
 ## Interface
 
@@ -22,23 +22,35 @@ export type Params = Map[Str, Str]
 export type RouteContext
 export type Resolver = fn(&RouteContext) -> Str
 export type Renderer = fn(&RouteContext) -> H.Node
+export type LazyChildren
 export type Route
 export fn route(path: Str, title: Str, render: Renderer) -> Route
 export fn redirect(path: Str, target: Str) -> Route
-export fn validateRoutes(routes: &Array[Route]) -> Validation.ValidationResult
+export fn lazy(path: Str, title: Str, render: Renderer, load: Thunk[Array[Route]]) -> Route
+export fn childrenOf(parent: &Route) -> Array[Route]
+export fn isParent(r: &Route) -> Bool
+export fn intParam(ctx: &RouteContext, name: Str) -> Option[Int]
 ```
 
 ## Algorithm
 
-`route` builds a `Route` record with no redirect, providers, guards, or resolvers; callers override those fields with record spread. `redirect` spreads `route(path, "", blank)` and sets `redirectTo`. The private `blank` renderer returns an empty node, so every `Route` has a total `render` even though redirect routes never activate. `RouteContext` carries the matched path, parameters, query, resolved data, the route-scoped injector, and `stop`, a `Cancel.Token` that fires when the navigation is superseded or cancelled, or when the route is left. `validateRoutes` builds a `Security.schema` with three checks: every path is `"**"` or a safe route path, every redirect target is safe and does not point back at its own path, and no two routes share a pattern. Each failed check reports its own code (`SMF_ROUTE_PATH`, `SMF_ROUTE_REDIRECT`, `SMF_ROUTE_DUPLICATE`).
+`route` builds a `Route` record with no redirect, providers, guards, resolvers, or children; callers override those fields with record spread. `redirect` spreads `route(path, "", blank)` and sets `redirectTo`. The private `blank` renderer returns an empty node, so every `Route` has a total `render` even though redirect routes never activate.
 
-The module does not import `Web.Router`. Matching lives in `Web.RoutePath`, so a route table can be built and validated without creating a router.
+A route pattern is a path of segments. A segment is static text, `:name` (text parameter), `:name<int>`, `:name<slug>`, or `:name<text>` (typed parameter), or a trailing `**` that binds the remaining URL segments. `Web.RoutePath` parses and ranks these segments.
+
+`children` holds nested routes that are matched against the URL segments after this route's own. `loadChildren` holds the same kind of table built on first use. `lazy` creates a route whose `loadChildren` is a `LazyChildren` record: the `load` thunk, a cache cell that starts empty, and a mutex. `childrenOf` returns the eager `children` when there is no lazy table. Otherwise it takes the mutex, returns the cached table when one exists, and otherwise runs `load` once, stores the result, and returns it. Later calls, including calls from other navigations, reuse the cache. A failed lock returns no children.
+
+`isParent` is true when a route has eager children or a lazy table. `intParam` reads a bound parameter as an integer; it returns `None` when the parameter is absent or does not parse.
+
+`RouteContext` carries the matched path, parameters, query, resolved data, the route-scoped injector, `stop`, and `outlet`. `stop` is a `Cancel.Token` that fires when the navigation is superseded or cancelled, or when the route is left. `outlet` is the rendered content of the active child route; it is empty for leaf routes, guards, and resolvers.
+
+Route table validation is not part of this module. It lives in [[src/PuduLangSmf/Web/RouteCheck]].
 
 ## Negative Logic (Prohibited Paths)
 
 - Never read or write router signals from this module; route definitions are data plus pure functions.
 - Never import `PuduLangSmf.Web.Router`; the dependency runs one way, from the router to the route definitions.
-- Never accept an unsafe path or a self-redirect in `validateRoutes`.
+- Never build a lazy child table outside `childrenOf`; the cache and lock exist so the loader runs once.
 - Never spell a route renderer or resolver as an inline `fn(...) -> R` type; use `Renderer` and `Resolver`.
 - Never import effectful `Std.*` modules; every shipped layer is pure.
 - Never violate the layer catalog in `tools/Layers/Catalog.pudu`.
@@ -55,23 +67,27 @@ The module does not import `Web.Router`. Matching lives in `Web.RoutePath`, so a
   **A:** `Route.render` is a required field. A redirect never activates, so its renderer is never called; the blank renderer keeps the record total and the type honest without a sentinel.
 - **Q:** Why are `Renderer` and `Resolver` named types?
   **A:** A route's renderer and resolvers are read by role. A named alias next to `Route` states that role where the record is defined, and matches the rule that function types are named, not repeated inline.
+- **Q:** Why are lazy children a cache behind a lock rather than built when the route is declared?
+  **A:** A large subtree should cost nothing until a navigation first reaches it. The lock keeps two concurrent first matches from running the loader twice, and the cache keeps every later navigation from rebuilding the table. _Rejected:_ building children inside `lazy`, which would run the loader for routes the user never visits, and rebuilding on every match, which repeats work.
+- **Q:** Why did route validation move out of this module?
+  **A:** Validation needs the validator and the pattern parser. Keeping it here made the definitions module depend on both. The validator now lives in `Web.RouteCheck`, and this module stays data plus constructors.
 
 ## Related
 
 - [[src/PuduLangSmf/Web/Router]] — mounts the route table and consumes `RouteContext`.
-- [[src/PuduLangSmf/Web/RoutePath]] — matches patterns against the route table.
-- [[src/PuduLangSmf/Core/Callback]] — supplies `Predicate[RouteContext]` for guards.
+- [[src/PuduLangSmf/Web/RoutePath]] — parses, ranks, and matches the patterns of this table.
+- [[src/PuduLangSmf/Web/RouteCheck]] — validates the eager route tree before mounting.
+- [[src/PuduLangSmf/Core/Callback]] — supplies `Predicate[RouteContext]` for guards and `Thunk` for lazy loaders.
 - [[src/PuduLangSmf/Di/Injector]] — types the route-scoped injector in `RouteContext`.
-- [[src/PuduLangSmf/Core/Security]] — validates route paths and redirect targets.
 - [[src/PuduLangSmf/Testing/Fixtures]] — provides named renderers and guards for route specs.
 - [[src/PuduLangSmf]] — the facade re-exports `validateRoutes` and takes `Array[Route]` in `createRouter`.
 
 ## Referenced by
 
 [[src/PuduLangSmf/Core/Callback]]
-[[src/PuduLangSmf/Core/Security]]
 [[src/PuduLangSmf/Di/Injector]]
 [[src/PuduLangSmf/Testing/Fixtures]]
+[[src/PuduLangSmf/Web/RouteCheck]]
 [[src/PuduLangSmf/Web/RoutePath]]
 [[src/PuduLangSmf/Web/Router]]
 [[src/PuduLangSmf/Web/_MOC]]
