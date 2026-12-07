@@ -16,26 +16,43 @@ State management, dependency injection, and server-rendered web primitives for P
 **Each injector owns its own runtime and cleanup lifecycle. No global mutable state, no reflection, and no hand-written HTML, CSS, or JavaScript strings.**
 
 ```pudu
+import Std.Html.Build as H
+import Std.Map as Map
+import Std.Show {Show}
 import PuduLangSmf as Smf
 import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Di.Layer as Layer
 import PuduLangSmf.Di.Token as Token
 import PuduLangSmf.Signals.Computed as Computed
 import PuduLangSmf.Signals.Signal as Signal
+import PuduLangSmf.Web.Component as Component
 
 fn main() -> Int {
-  let apiTok = Token.create("api.url", "API URL")
-  let appLayer = Layer.succeed(&apiTok, "https://api.example.com")
+  let titleTok = Token.create("app.title", "App title")
+  let appLayer = Layer.succeed(&titleTok, "Cart")
 
   match Smf.buildLayer("app", &appLayer) {
     case Err(_) => 1
     case Ok(env) => {
-      let count = Smf.signal(&env, 2)
-      let doubled = Smf.computed(&env, fn() -> Int { Signal.get(&count) * 2 })
-      Signal.set(&count, 5)
-      let ok = Computed.get(&doubled) == 10
+      let items = Smf.signal(&env, 2)
+      let total = Smf.computed(&env, fn() -> Int { Signal.get(&items) * 25 })
+      Signal.set(&items, 4)
+
+      let cartCard = Component.define("app-cart", fn(ctx: &Component.Context) -> H.Node {
+        let heading = match Injector.inject(&ctx.injector, &titleTok) {
+          case Ok(t) => t
+          case Err(_) => "Cart"
+        }
+        H.section().has([
+          H.h2().says(heading),
+          H.p().says("Total: $" + show(Computed.get(&total)))
+        ])
+      })
+
+      let mounted = Smf.mountComponent(&env, &cartCard, Map.empty())
+      let html = Component.html(&mounted)
       Injector.destroy(&env)
-      if ok { 0 } else { 1 }
+      if html.contains("Total: $100") { 0 } else { 1 }
     }
   }
 }
