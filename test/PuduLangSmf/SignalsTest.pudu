@@ -26,7 +26,7 @@ type DiamondFacts = { first: Int, cached: Int, afterEqualWrite: Int, afterChange
 type LinkedFacts = { first: Str, manual: Str, reset: Str }
 
 /** @Test.Signals.EffectFacts — effect reruns, lifecycle, and cleanup counts */
-type EffectFacts = { ranOnIgnored: Bool, ranOnTracked: Bool, runs: Int, destroyed: Bool, cleanups: Int }
+type EffectFacts = { runsAfterIgnored: Int, runsAfterTracked: Int, destroyed: Bool, cleanups: Int }
 
 /** @Test.Signals.BindingFacts — values observed through inputs, outputs, and a two-way model */
 type BindingFacts = {
@@ -64,9 +64,8 @@ fn linkedSchema() -> Validator.Validator[LinkedFacts] {
 /// Effects rerun only on tracked reads, run every cleanup, and stop with their injector.
 fn effectSchema() -> Validator.Validator[EffectFacts] {
   Security.schema([
-      Security.check("ranOnIgnored", |f: EffectFacts| f.ranOnIgnored, Fixtures.fails, "UntrackedRead", "An untracked read must not rerun the effect."),
-      Security.check("ranOnTracked", |f: EffectFacts| f.ranOnTracked, Fixtures.holds, "TrackedRead", "A tracked read must rerun the effect."),
-      Security.check("runs", |f: EffectFacts| f.runs, |n: Int| n == 2, "EffectRuns", "The effect must run once initially and once per tracked change."),
+      Security.check("runsAfterIgnored", |f: EffectFacts| f.runsAfterIgnored, |n: Int| n == 1, "UntrackedRead", "Writing an untracked read must not rerun the effect."),
+      Security.check("runsAfterTracked", |f: EffectFacts| f.runsAfterTracked, |n: Int| n == 2, "TrackedRead", "Writing a tracked read must rerun the effect without a manual sync."),
       Security.check("destroyed", |f: EffectFacts| f.destroyed, Fixtures.holds, "EffectDestroyed", "Destroying the injector must destroy the effect."),
       Security.check("cleanups", |f: EffectFacts| f.cleanups, |n: Int| n == 2, "EffectCleanups", "Every run's cleanup must execute.")
     ])
@@ -156,14 +155,13 @@ fn checkEffectAndDestroy() -> Bool {
       onCleanup(Fixtures.bump(cleanups, 1))
     })
   Signal.set(&ignored, 200)
-  let didRunIgnored = Effect.sync(&eff)
+  let runsAfterIgnored = Effect.runCount(&eff)
   Signal.set(&count, 2)
-  let didRunTracked = Effect.sync(&eff)
+  let runsAfterTracked = Effect.runCount(&eff)
   Injector.destroy(&env)
   let facts = EffectFacts {
-    ranOnIgnored: didRunIgnored,
-    ranOnTracked: didRunTracked,
-    runs: Effect.runCount(&eff),
+    runsAfterIgnored: runsAfterIgnored,
+    runsAfterTracked: runsAfterTracked,
     destroyed: Effect.isDestroyed(&eff),
     cleanups: Result.unwrapOr(Sync.count(&cleanups), 0)
   }

@@ -117,3 +117,7 @@ export const RANK_REST: Int = -2
 /// Deepest route nesting a navigation follows; deeper trees are rejected by validation.
 @since("0.1.0")
 export const MAX_ROUTE_DEPTH: Int = 16
+
+/// Most effect passes one settle runs; effects that keep writing what they read stop here until the next write.
+@since("0.1.0")
+export const MAX_EFFECT_PASSES: Int = 100

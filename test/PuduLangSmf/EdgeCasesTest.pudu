@@ -15,7 +15,6 @@ import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Di.Layer as Layer
 import PuduLangSmf.Di.Token as Token
 import PuduLangSmf.Signals.Computed as Computed
-import PuduLangSmf.Signals.Effect as Effect
 import PuduLangSmf.Signals.Linked as Linked
 import PuduLangSmf.Signals.Signal as Signal
 import PuduLangSmf as Smf
@@ -213,18 +212,16 @@ fn checkReactiveChainAndHydrationBridge() -> Bool {
     })
   let derived = Smf.computed(&env, fn() -> Int { Linked.get(&linked) + 1 })
   let observed = Sync.cell(0)
-  let eff = Smf.effect(&env, fn(_onCleanup: CallbackOf[Callback]) -> () {
+  let _ = Smf.effect(&env, fn(_onCleanup: CallbackOf[Callback]) -> () {
       let _ = Sync.set(&observed, Computed.get(&derived))
     })
   let first = Result.unwrapOr(Sync.get(&observed), 0)
 
   Linked.set(&linked, 99)
-  let _ = Effect.sync(&eff)
 
   let afterOverride = Result.unwrapOr(Sync.get(&observed), 0)
 
   Signal.set(&base, 5)
-  let _ = Effect.sync(&eff)
 
   let afterSourceReset = Result.unwrapOr(Sync.get(&observed), 0)
   let store = Smf.store(&env, "counter", 1)

@@ -1,0 +1,107 @@
+/** @Smf.Core.Schedule — runs a runtime's effects after signal writes, with batching, holds, and a pass limit */
+@since("0.1.0")
+module PuduLangSmf.Core.Schedule
+
+import Std.Map as Map
+import Std.Result as Result
+import Std.Sync as Sync
+import PuduLangSmf.Constants.Limits as Limits
+import PuduLangSmf.Core.Callback {Thunk}
+import PuduLangSmf.Core.Epoch as Epoch
+
+/// Registers an effect synchronizer under its effect id; it runs on every settle until unwatched.
+///
+/// @param rt    runtime whose schedule receives the effect
+/// @param id    effect id, which also fixes the run order
+/// @param check re-runs the effect when its dependencies changed and reports whether it ran
+@since("0.1.0")
+export fn watch(rt: &Epoch.Runtime, id: Int, check: Thunk[Bool]) -> () {
+  let watchers = rt.watchers
+
+  let _ = Sync.withLock(&rt.watchLock, fn() -> () {
+      let _ = Sync.set(&watchers, Map.insert(&Result.unwrapOr(Sync.get(&watchers), Map.empty()), id, check))
+    })
+}
+
+/// Removes an effect from the schedule.
+///
+/// @param rt runtime whose schedule held the effect
+/// @param id effect id given to `watch`
+@since("0.1.0")
+export fn unwatch(rt: &Epoch.Runtime, id: Int) -> () {
+  let watchers = rt.watchers
+
+  let _ = Sync.withLock(&rt.watchLock, fn() -> () {
+      let _ = Sync.set(&watchers, Map.remove(&Result.unwrapOr(Sync.get(&watchers), Map.empty()), id))
+    })
+}
+
+/// Runs every scheduled effect once, in creation order; `true` when any re-ran.
+fn pass(rt: &Epoch.Runtime) -> Bool {
+  var ran = false
+
+  for entry in Map.toArray(&Result.unwrapOr(Sync.get(&rt.watchers), Map.empty())) {
+    let check = entry[1]
+
+    if check() { ran = true }
+  }
+
+  ran
+}
+
+/// Whether a batch or manual hold is open.
+fn held(rt: &Epoch.Runtime) -> Bool { Result.unwrapOr(Sync.atomicIntLoad(&rt.holds), 0) > 0 }
+
+/// Runs passes while writes keep marking the runtime dirty, up to the pass limit.
+fn drain(rt: &Epoch.Runtime) -> () {
+  var passes = 0
+
+  while passes < Limits.MAX_EFFECT_PASSES && Result.unwrapOr(Sync.atomicIntSwap(&rt.dirty, 0), 0) == 1 {
+    let _ = pass(rt)
+    passes = passes + 1
+  }
+}
+
+/// Runs the schedule unless another caller already is; a write it misses leaves `dirty` set and is drained on retry.
+fn settle(rt: &Epoch.Runtime) -> () {
+  var again = true
+
+  while again && !held(rt) {
+    if !Result.unwrapOr(Sync.atomicIntCompareAndSwap(&rt.flushing, 0, 1), false) { return () }
+
+    drain(rt)
+    let _ = Sync.atomicIntStore(&rt.flushing, 0)
+    again = Result.unwrapOr(Sync.atomicIntLoad(&rt.dirty), 0) == 1
+  }
+}
+
+/// Reports a signal write: marks the runtime dirty and runs the effects unless a batch or hold is open.
+///
+/// @param rt runtime whose signal changed
+@since("0.1.0")
+export fn changed(rt: &Epoch.Runtime) -> () {
+  let _ = Sync.atomicIntStore(&rt.dirty, 1)
+
+  settle(rt)
+}
+
+/// Runs `action` with effects held, then runs them once for every write it made.
+///
+/// @param rt     runtime whose effects wait for the batch
+/// @param action writes to group
+/// @returns the value produced by `action`
+@since("0.1.0")
+export fn batch[T](rt: &Epoch.Runtime, action: Thunk[T]) -> T {
+  let _ = Sync.atomicIntFetchAdd(&rt.holds, 1)
+  let outcome = action()
+  let _ = Sync.atomicIntFetchAdd(&rt.holds, -1)
+
+  settle(rt)
+  outcome
+}
+
+/// Holds effects for the life of the runtime, so its owner runs them explicitly, as a test bed does.
+///
+/// @param rt runtime whose effects stop running on writes
+@since("0.1.0")
+export fn hold(rt: &Epoch.Runtime) -> () { let _ = Sync.atomicIntFetchAdd(&rt.holds, 1) }

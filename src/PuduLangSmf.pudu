@@ -6,6 +6,7 @@ import Std.Html.Build as H
 import Std.Html as Html
 import PuduLangSmf.Core.Callback {Callback, CallbackOf, Mapper, Thunk}
 import PuduLangSmf.Core.Epoch as Epoch
+import PuduLangSmf.Core.Schedule as Schedule
 import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Di.Layer as Layer
@@ -163,7 +164,7 @@ export fn linkedSignal[S, T](
   Linked.create(&env.rt, source, compute)
 }
 
-/// Creates a reactive side-effect observer automatically tied to `env`'s `DestroyRef`.
+/// Creates a reactive side-effect observer tied to `env`'s `DestroyRef`; it re-runs after any write to a signal it read.
 ///
 /// @param env    injector whose runtime and `DestroyRef` own the effect
 /// @param runner effect body receiving a cleanup-registration callback
@@ -172,6 +173,14 @@ export fn linkedSignal[S, T](
 export fn effect(env: &Injector.Injector, runner: CallbackOf[CallbackOf[Callback]]) -> Effect.EffectRef {
   Effect.createIn(&env.rt, &env.destroyHandle, runner)
 }
+
+/// Runs `action` with effects held, then runs each stale effect once for all the writes it made.
+///
+/// @param env    injector whose runtime's effects wait for the batch
+/// @param action writes to group
+/// @returns the value produced by `action`
+@since("0.1.0")
+export fn batch[T](env: &Injector.Injector, action: Thunk[T]) -> T { Schedule.batch(&env.rt, action) }
 
 /// Executes `action` without recording any signal reads as reactive dependencies.
 ///

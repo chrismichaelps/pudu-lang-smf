@@ -1,0 +1,146 @@
+/** @Test.EffectSchedule.Suite — verifies effects run after writes, batches group writes, cascades settle, and runaway effects stop */
+module PuduLangSmf.EffectScheduleTest
+
+import Std.Io as Io
+import Std.Result as Result
+import Std.Sync as Sync
+import Std.Test as Test
+import PuduLangSmf.Constants.Limits as Limits
+import PuduLangSmf.Core.Callback {Callback, CallbackOf}
+import PuduLangSmf.Core.Security as Security
+import PuduLangSmf.Signals.Effect as Effect
+import PuduLangSmf.Signals.Signal as Signal
+import PuduLangSmf as Smf
+import PuduLangValidator.Validator as Validator
+
+/** @Test.EffectSchedule.BatchFacts — effect runs and the value it saw across single and grouped writes */
+type BatchFacts = { afterSingle: Int, afterBatch: Int, afterNested: Int, seen: Int }
+
+/** @Test.EffectSchedule.CascadeFacts — what a downstream effect saw after one upstream write */
+type CascadeFacts = { doubled: Int, downstreamRuns: Int }
+
+/** @Test.EffectSchedule.RunawayFacts — runs of an effect that writes what it reads */
+type RunawayFacts = { runs: Int }
+
+/** @Test.EffectSchedule.DestroyFacts — runs before and after an effect is destroyed */
+type DestroyFacts = { beforeDestroy: Int, afterDestroy: Int }
+
+/// Every write reruns the effect; a batch reruns it once, after its outermost level.
+fn batchSchema() -> Validator.Validator[BatchFacts] {
+  Security.schema([
+      Security.check("single", |f: BatchFacts| f.afterSingle, |n: Int| n == 2, "WriteReruns", "One write must rerun the effect once."),
+      Security.check("batch", |f: BatchFacts| f.afterBatch, |n: Int| n == 3, "BatchOnce", "Three writes in a batch must rerun the effect once."),
+      Security.check("nested", |f: BatchFacts| f.afterNested, |n: Int| n == 4, "NestedBatchOnce", "A nested batch must wait for the outermost one."),
+      Security.check("seen", |f: BatchFacts| f.seen, |n: Int| n == 40, "BatchFinal", "The effect must see the batch's final value.")
+    ])
+}
+
+/// An effect's write settles every effect downstream before the original write returns.
+fn cascadeSchema() -> Validator.Validator[CascadeFacts] {
+  Security.schema([
+      Security.check("doubled", |f: CascadeFacts| f.doubled, |n: Int| n == 6, "CascadeSettled", "A downstream effect must see the upstream effect's write."),
+      Security.check("downstreamRuns", |f: CascadeFacts| f.downstreamRuns, |n: Int| n == 2, "CascadeOnce", "The downstream effect must rerun once per upstream change.")
+    ])
+}
+
+/// An effect that keeps writing what it reads stops at the pass limit instead of spinning.
+fn runawaySchema() -> Validator.Validator[RunawayFacts] {
+  Security.schema([
+      Security.check("bounded", |f: RunawayFacts| f.runs, |n: Int| n <= Limits.MAX_EFFECT_PASSES + 1, "PassLimit", "A runaway effect must stop at the pass limit."),
+      Security.check("reran", |f: RunawayFacts| f.runs, |n: Int| n > 1, "RunawayReran", "The runaway effect must still rerun after the write.")
+    ])
+}
+
+/// A destroyed effect leaves the schedule.
+fn destroySchema() -> Validator.Validator[DestroyFacts] {
+  Security.schema([
+      Security.check("before", |f: DestroyFacts| f.beforeDestroy, |n: Int| n == 2, "LiveReruns", "A live effect must rerun on a write."),
+      Security.check("after", |f: DestroyFacts| f.afterDestroy, |n: Int| n == 2, "DestroyedStops", "A destroyed effect must not rerun.")
+    ])
+}
+
+/// Verifies writes rerun an effect and batches group writes into one rerun.
+fn checkBatching() -> Bool {
+  let env = Smf.createEnvironment("schedule-batch", [])
+  let count = Smf.signal(&env, 1)
+  let seen = Sync.cell(0)
+  let eff = Smf.effect(&env, fn(_onCleanup: CallbackOf[Callback]) -> () { let _ = Sync.set(&seen, Signal.get(&count)) })
+
+  Signal.set(&count, 2)
+  let afterSingle = Effect.runCount(&eff)
+
+  Smf.batch(&env, fn() -> () {
+      Signal.set(&count, 3)
+      Signal.set(&count, 4)
+      Signal.set(&count, 5)
+    })
+  let afterBatch = Effect.runCount(&eff)
+
+  Smf.batch(&env, fn() -> () {
+      Signal.set(&count, 10)
+      Smf.batch(&env, fn() -> () { Signal.set(&count, 40) })
+    })
+  let facts = BatchFacts{afterSingle: afterSingle, afterBatch: afterBatch, afterNested: Effect.runCount(&eff), seen: Result.unwrapOr(Sync.get(&seen), 0)}
+
+  Validator.validate(&batchSchema(), facts).isValid
+}
+
+/// Verifies an effect's own write reruns the effects that read it within the same settle.
+fn checkCascade() -> Bool {
+  let env = Smf.createEnvironment("schedule-cascade", [])
+  let source = Smf.signal(&env, 1)
+  let doubled = Smf.signal(&env, 2)
+  let observed = Sync.cell(0)
+  let _ = Smf.effect(&env, fn(_onCleanup: CallbackOf[Callback]) -> () { Signal.set(&doubled, Signal.get(&source) * 2) })
+  let downstream = Smf.effect(&env, fn(_onCleanup: CallbackOf[Callback]) -> () { let _ = Sync.set(&observed, Signal.get(&doubled)) })
+
+  Signal.set(&source, 3)
+  let facts = CascadeFacts{doubled: Result.unwrapOr(Sync.get(&observed), 0), downstreamRuns: Effect.runCount(&downstream)}
+
+  Validator.validate(&cascadeSchema(), facts).isValid
+}
+
+/// Verifies an effect that writes the signal it reads is stopped by the pass limit.
+fn checkRunaway() -> Bool {
+  let env = Smf.createEnvironment("schedule-runaway", [])
+  let n = Smf.signal(&env, 0)
+  let eff = Smf.effect(&env, fn(_onCleanup: CallbackOf[Callback]) -> () { Signal.set(&n, Signal.get(&n) + 1) })
+
+  Signal.set(&n, 1000)
+  let facts = RunawayFacts{runs: Effect.runCount(&eff)}
+
+  Validator.validate(&runawaySchema(), facts).isValid
+}
+
+/// Verifies destroying an effect removes it from the schedule.
+fn checkDestroyedLeaves() -> Bool {
+  let env = Smf.createEnvironment("schedule-destroy", [])
+  let count = Smf.signal(&env, 1)
+  let eff = Smf.effect(&env, fn(_onCleanup: CallbackOf[Callback]) -> () { let _ = Signal.get(&count) })
+
+  Signal.set(&count, 2)
+  let beforeDestroy = Effect.runCount(&eff)
+
+  Effect.destroy(&eff)
+  Signal.set(&count, 3)
+  let facts = DestroyFacts{beforeDestroy: beforeDestroy, afterDestroy: Effect.runCount(&eff)}
+
+  Validator.validate(&destroySchema(), facts).isValid
+}
+
+/// Runs the effect scheduling test suite.
+fn main() -> Int {
+  let checks = Test.suite("EffectSchedule", &[
+      Test.that("Writes rerun effects and batches group writes into one rerun", checkBatching()),
+      Test.that("An effect's write settles downstream effects in the same write", checkCascade()),
+      Test.that("A runaway effect stops at the pass limit", checkRunaway()),
+      Test.that("A destroyed effect leaves the schedule", checkDestroyedLeaves())
+    ])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}

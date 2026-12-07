@@ -5,6 +5,16 @@ tags: [changelog]
 
 # Changelog
 
+## 2026-12-07 — Automatic Effect Scheduling
+
+- Automatic effect scheduling: `Core.Schedule` runs every watched effect after a signal write that changes a value, in creation order, once the signal lock is released. `Signal.set`/`update` and `Linked.set` announce changes; equal writes do not. `Effect.create` registers the effect and `destroy` unwatches it; `Effect.sync` remains available for manual runs.
+- Settling: one caller drains at a time through a compare-and-swap on `flushing`; a write made by an effect only marks `dirty` and the running drain picks it up; a write missed while another caller was finishing is retried.
+- `Schedule.batch` and the facade `batch(env, action)` hold effects while the action writes and settle once after the outermost batch.
+- Pass limit: `Constants.Limits.MAX_EFFECT_PASSES` (100) bounds the passes of one settle, so an effect that writes what it reads stops and resumes on the next write.
+- `Epoch.Runtime` gains `watchers`, `watchLock`, `holds`, `flushing`, and `dirty`.
+- `Testing.TestBed.configure` holds the runtime, so effects run only when `flush` is called, and `flush` counts re-runs deterministically.
+- Added `Core.Schedule` with `watch`, `unwatch`, `changed`, `batch`, and `hold`.
+
 ## 2026-12-07 — Router Route Injector Lifecycle
 
 - Nested routes: `Route.children` match under a parent route, the parent renders around `RouteContext.outlet`, and `Router.outlet` draws the active branch leaf first; `Route.isParent` and `Route.intParam` read the tree.

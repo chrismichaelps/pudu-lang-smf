@@ -2,6 +2,7 @@
 @since("0.1.0")
 module PuduLangSmf.Core.Epoch
 
+import Std.Map as Map
 import Std.Result as Result
 import Std.Set as Set
 import Std.Sync as Sync
@@ -19,29 +20,44 @@ export type ProducerRef = { id: Int, readVersion: Thunk[Int] }
 /** @Smf.Core.Epoch.CaptureFrame — deduplicated producer capture bucket */
 type CaptureFrame = { seen: Set[Int], list: Array[ProducerRef] }
 
-/** @Smf.Core.Epoch.Runtime — isolated per-environment reactive clock and consumer capture stack
+/** @Smf.Core.Epoch.Runtime — isolated per-environment reactive clock, consumer capture stack, and effect schedule
  *
  * @field epoch        monotonically advancing global version counter
  * @field nextId       allocator for unique producer identifiers
  * @field captureStack stack of active dependency-capture frames, with `None` marking `untracked` scopes
+ * @field watchers     effect synchronizers keyed by effect id, run in creation order when a signal changes
+ * @field watchLock    serializes changes to `watchers`
+ * @field holds        open batches and manual holds; effects run only when it is zero
+ * @field flushing     non-zero while one caller is running the effect schedule
+ * @field dirty        set by every write, cleared by the pass that observes it
  */
 
 @since("0.1.0")
 export type Runtime = {
   epoch: Sync.AtomicInt,
   nextId: Sync.AtomicInt,
-  captureStack: Sync.Cell[Array[Option[CaptureFrame]]]
+  captureStack: Sync.Cell[Array[Option[CaptureFrame]]],
+  watchers: Sync.Cell[Map[Int, Thunk[Bool]]],
+  watchLock: Sync.Mutex,
+  holds: Sync.AtomicInt,
+  flushing: Sync.AtomicInt,
+  dirty: Sync.AtomicInt
 }
 
 /// Creates a fresh isolated reactive `Runtime` (one per `EnvironmentInjector`, SSR request, or test).
 ///
-/// @returns a runtime with epoch `1`, ID counter `1`, and an empty capture stack
+/// @returns a runtime with epoch `1`, ID counter `1`, an empty capture stack, and no scheduled effects
 @since("0.1.0")
 export fn create() -> Runtime {
   Runtime {
     epoch: Sync.atomicInt(1),
     nextId: Sync.atomicInt(1),
-    captureStack: Sync.cell([])
+    captureStack: Sync.cell([]),
+    watchers: Sync.cell(Map.empty()),
+    watchLock: Sync.mutex(),
+    holds: Sync.atomicInt(0),
+    flushing: Sync.atomicInt(0),
+    dirty: Sync.atomicInt(0)
   }
 }
 
