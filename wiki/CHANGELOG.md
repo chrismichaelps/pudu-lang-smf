@@ -31,6 +31,14 @@ tags: [changelog]
 - Search styling moved to its own `Theme.Search` module: a borderless top-bar pill with a shortcut hint, a floating dialog with an entry animation, rounded divider-free result rows with matches in accent ink, folding at 1100px and 900px, and no entry animation under reduced motion.
 - Vault parity: a page under `wiki/src/` may mirror a file outside `src/` (the website program and its build scripts), and `grammar/pudu` lists the website pages that cite it.
 
+## 2026-12-07 — Test Depth
+
+- Hydration round-trip suite (`test/PuduLangSmf/HydrationRoundTripTest.pudu`): 64 generated snapshots of hostile text (`</script>`, U+2028/U+2029 line separators, quotes, emoji) must decode back to their pairs, re-encode to the same bytes, and stay inside their script tag when embedded.
+- Security fuzz suite (`test/PuduLangSmf/SecurityFuzzTest.pudu`): six properties over 400 seeded hostile inputs — `sanitizeUrl` and `sanitizeSelector` are closed and idempotent, script and data schemes never pass, parent segments never pass a route path, HTTP targets with userinfo never pass, and `on…` attributes never pass.
+- Route fuzz suite (`test/PuduLangSmf/RouteFuzzTest.pudu`): 300 seeded paths check segment round-trips through doubled and trailing slashes, a static segment outranking a parameter declared before it, a trailing `**` capturing every remaining segment, and the `MAX_QUERY_PAIRS` cap with the path kept intact.
+- Fix: the `SMF_ATTR` handler denylist now covers `:` (`^(?:on[a-z0-9_:-]*|…)$`), so names like `onjavascript:` no longer pass `isSafeHostAttr`. Found by the security fuzz suite.
+- Reactive benchmark (`bench/ReactiveBench.pudu`, run with `pudu run`): signal write plus read, write then pull a 32-deep computed chain, write then pull a 32-wide fan, and a cached chain read. Interpreted baseline on the development machine: about 107µs per signal write plus read, 3.9ms per chain write plus pull, 2.9ms per fan write plus pull, and 27µs per cached chain read. These are interpreter figures, not native ones.
+- CI checks, formats, and lints the `bench` folder.
 ## 2026-12-07 — Automatic Effect Scheduling
 
 - Automatic effect scheduling: `Core.Schedule` runs every watched effect after a signal write that changes a value, in creation order, once the signal lock is released. `Signal.set`/`update` and `Linked.set` announce changes; equal writes do not. `Effect.create` registers the effect and `destroy` unwatches it; `Effect.sync` remains available for manual runs.
