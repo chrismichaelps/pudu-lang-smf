@@ -1,0 +1,140 @@
+/** @Website.Art.Ink — the mascot palette, the part record every drawing is made of, and its constructors */
+module Art.Ink
+
+/// Darker fur, the left half of every round shape.
+export const FUR: Str = "#fbb040"
+
+/// Lighter fur, the right half of every round shape.
+export const FUR_LIGHT: Str = "#fdd27a"
+
+/// Darker muzzle.
+export const MUZZLE: Str = "#fde38f"
+
+/// Lighter muzzle.
+export const MUZZLE_LIGHT: Str = "#fef0c2"
+
+/// Darker antler and hoof.
+export const ANTLER: Str = "#b8742f"
+
+/// Lighter antler and hoof.
+export const ANTLER_LIGHT: Str = "#d08a45"
+
+/// Inner ear and cheeks.
+export const EAR: Str = "#fbc0e0"
+
+/// Heart and the red tone of the logo.
+export const RED: Str = "#fc5a42"
+
+/// Eyes, nose, and mouth.
+export const INK: Str = "#1b1f2c"
+
+/// Highlights.
+export const WHITE: Str = "#ffffff"
+
+/// The blue tone of the logo.
+export const BLUE: Str = "#6686fc"
+
+/// The soft blue tone of the logo.
+export const BLUE_SOFT: Str = "#c4dffb"
+
+/// The green tone of the logo.
+export const GREEN: Str = "#4fae5a"
+
+/// The soft green tone of the logo.
+export const GREEN_SOFT: Str = "#def59a"
+
+/// Brand blue for motion marks.
+export const BRAND: Str = "#4f6df0"
+
+/// Paper fill of line-art objects.
+export const PAPER: Str = "#ffffff"
+
+/// Ink width of line-art outlines, in canvas units.
+export const LINE: Str = "1.5"
+
+/// Id of the clip that keeps the right half of the mascot; one drawing per file, so one id.
+export const HALF_CLIP: Str = "pudu-right-half"
+
+/** @Website.Art.Ink.Part — one SVG element: its tag and its attributes */
+export type Part = { tag: Str, attrs: Array[(Str, Str)] }
+
+/// Number text for an attribute.
+fn n(value: Int) -> Str { show(value) }
+
+/// A filled rounded rectangle.
+export fn rect(x: Int, y: Int, w: Int, h: Int, r: Int, fill: Str) -> Part {
+  Part{tag: "rect", attrs: [("x", n(x)), ("y", n(y)), ("width", n(w)), ("height", n(h)), ("rx", n(r)), ("fill", fill)]}
+}
+
+/// A filled rounded rectangle turned by `deg` around its centre.
+export fn tilted(x: Int, y: Int, w: Int, h: Int, r: Int, deg: Int, fill: Str) -> Part {
+  let turn = "rotate(" + n(deg) + " " + n(x + w / 2) + " " + n(y + h / 2) + ")"
+
+  Part{tag: "rect", attrs: rect(x, y, w, h, r, fill).attrs.push(("transform", turn))}
+}
+
+/// A filled circle.
+export fn circle(cx: Int, cy: Int, r: Int, fill: Str) -> Part {
+  Part{tag: "circle", attrs: [("cx", n(cx)), ("cy", n(cy)), ("r", n(r)), ("fill", fill)]}
+}
+
+/// A filled ellipse turned by `deg` around its centre.
+export fn ellipse(cx: Int, cy: Int, rx: Int, ry: Int, deg: Int, fill: Str) -> Part {
+  let turn = "rotate(" + n(deg) + " " + n(cx) + " " + n(cy) + ")"
+
+  Part{tag: "ellipse", attrs: [("cx", n(cx)), ("cy", n(cy)), ("rx", n(rx)), ("ry", n(ry)), ("transform", turn), ("fill", fill)]}
+}
+
+/// A filled path.
+export fn blob(d: Str, fill: Str) -> Part { Part{tag: "path", attrs: [("d", d), ("fill", fill)]} }
+
+/// A round-capped line of `width`.
+export fn stroke(d: Str, colour: Str, width: Int) -> Part {
+  Part{tag: "path", attrs: [("d", d), ("fill", "none"), ("stroke", colour), ("stroke-width", n(width)), ("stroke-linecap", "round"), ("stroke-linejoin", "round")]}
+}
+
+/// A round-dashed line: dots along a path.
+export fn dotted(d: Str, colour: Str, width: Int) -> Part {
+  Part{tag: "path", attrs: stroke(d, colour, width).attrs.push(("stroke-dasharray", "0 " + n(width * 2)))}
+}
+
+/// Gear teeth: a thick dashed ring around a centre.
+export fn teeth(cx: Int, cy: Int, r: Int, colour: Str, size: Int) -> Part {
+  Part{tag: "circle", attrs: [("cx", n(cx)), ("cy", n(cy)), ("r", n(r)), ("fill", "none"), ("stroke", colour), ("stroke-width", n(size)), ("stroke-dasharray", n(size - 2) + " " + n(size - 3))]}
+}
+
+/// A ring drawn as a thick outline.
+export fn hoop(cx: Int, cy: Int, r: Int, colour: Str, width: Int) -> Part {
+  Part{tag: "circle", attrs: [("cx", n(cx)), ("cy", n(cy)), ("r", n(r)), ("fill", "none"), ("stroke", colour), ("stroke-width", n(width))]}
+}
+
+/// A rounded rectangle drawn as a thick outline.
+export fn frame(x: Int, y: Int, w: Int, h: Int, r: Int, colour: Str, width: Int) -> Part {
+  Part{tag: "rect", attrs: [("x", n(x)), ("y", n(y)), ("width", n(w)), ("height", n(h)), ("rx", n(r)), ("fill", "none"), ("stroke", colour), ("stroke-width", n(width))]}
+}
+
+/// A shape filled with `fill` and outlined in thin ink; `none` leaves it open.
+export fn inked(part: Part, fill: Str) -> Part {
+  let base = part.attrs.filter(|kv: (Str, Str)| kv[0] != "fill")
+
+  Part{tag: part.tag, attrs: base.concat([("fill", fill), ("stroke", INK), ("stroke-width", LINE), ("stroke-linejoin", "round"), ("stroke-linecap", "round")])}
+}
+
+/// A thin open ink line along a path.
+export fn line(d: Str) -> Part { inked(blob(d, "none"), "none") }
+
+/// A shape drawn twice: whole in the darker tone, then clipped to its right half in the lighter tone.
+export fn twoTone(part: Part, dark: Str, light: Str) -> Array[Part] {
+  let base = part.attrs.filter(|kv: (Str, Str)| kv[0] != "fill")
+
+  [Part{tag: part.tag, attrs: base.push(("fill", dark))}, Part{tag: part.tag, attrs: base.push(("fill", light)).push(("clip-path", "url(#" + HALF_CLIP + ")"))}]
+}
+
+/// Groups of parts drawn in order, back to front.
+export fn layers(groups: Array[Array[Part]]) -> Array[Part] {
+  var out: Array[Part] = []
+
+  for group in groups { out = out.concat(group) }
+
+  out
+}

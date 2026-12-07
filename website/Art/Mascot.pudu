@@ -1,0 +1,50 @@
+/** @Website.Art.Mascot — the pudu in the logo's language: round flat shapes split into a darker left and lighter right half */
+module Art.Mascot
+
+import Std.Map as Map
+import Art.Ink {FUR, FUR_LIGHT, MUZZLE, MUZZLE_LIGHT, ANTLER, ANTLER_LIGHT, EAR, RED, INK, WHITE, BRAND}
+import Art.Ink {Part, rect, tilted, circle, ellipse, blob, stroke, twoTone, layers}
+
+/** @Website.Art.Mascot.Mood — what the pudu shows besides its face */
+export type Mood = Calm | Love | Busy
+
+/// Height the hooves rest on, in mascot space; a scene's perch point meets it.
+export const FOOT_Y: Int = 177
+
+/// Horizontal centre the two tones split at, in mascot space.
+export const SPLIT_X: Int = 100
+
+/// One eye: pupil and its two highlights.
+fn eye(x: Int) -> Array[Part] { [circle(x, 89, 6, INK), circle(x + 2, 87, 2, WHITE)] }
+
+/// The mascot, back to front: legs, body, ears, antlers, head, face.
+export const MASCOT: Array[Part] = layers([
+    [
+      rect(83, 148, 13, 29, 6, FUR),
+      rect(105, 148, 13, 29, 6, FUR_LIGHT),
+      rect(83, 169, 13, 8, 4, ANTLER),
+      rect(105, 169, 13, 8, 4, ANTLER_LIGHT)
+    ],
+    twoTone(rect(78, 108, 45, 54, 20, FUR), FUR, FUR_LIGHT),
+    [
+      ellipse(58, 75, 21, 13, -28, FUR),
+      ellipse(59, 75, 13, 6, -28, EAR),
+      ellipse(143, 75, 21, 13, 28, FUR_LIGHT),
+      ellipse(141, 75, 13, 6, 28, EAR),
+      tilted(84, 50, 9, 18, 4, -12, ANTLER),
+      tilted(108, 50, 9, 18, 4, 12, ANTLER_LIGHT)
+    ],
+    twoTone(rect(63, 60, 75, 68, 34, FUR), FUR, FUR_LIGHT),
+    eye(84),
+    eye(116),
+    [ellipse(75, 103, 6, 4, 0, EAR), ellipse(125, 103, 6, 4, 0, EAR)],
+    twoTone(ellipse(100, 110, 19, 14, 0, MUZZLE), MUZZLE, MUZZLE_LIGHT),
+    [ellipse(100, 104, 7, 5, 0, INK), ellipse(98, 103, 2, 1, 0, WHITE), stroke("M95 119 Q100 123 105 119", INK, 2)]
+  ])
+
+/// What each mood adds above the head, in mascot space.
+export const MOODS: Map[Mood, Array[Part]] = mapOf([
+    (Calm, []),
+    (Love, [blob("M152 50C141 43 138 35 144 31C148 28 151 30 152 34C153 30 156 28 160 31C166 35 163 43 152 50Z", RED)]),
+    (Busy, [stroke("M147 62 L157 53 M152 75 L164 72 M53 62 L43 53 M48 75 L36 72", BRAND, 3)])
+  ])

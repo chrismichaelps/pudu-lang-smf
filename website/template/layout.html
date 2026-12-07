@@ -1,0 +1,31 @@
+<!doctype html>
+<html{{#lang}} lang="{{lang}}"{{/lang}} data-root="{{root}}" data-theme="auto">
+{{>head}}
+<body class="kind-{{kind}} layout-{{layout}}">
+<div class="smf-progress" aria-hidden="true"><span class="smf-progress-bar"></span></div>
+<a class="skip-link" href="#main">{{text.skip}}</a>
+{{^chromeless}}{{>header}}{{/chromeless}}
+<div class="page">
+{{#showToc}}{{>sidebar}}{{/showToc}}
+<main id="main" class="main" tabindex="-1">
+<header class="smf-hero" data-page="{{_path}}">
+<div class="smf-hero-copy">
+{{#showBreadcrumb}}{{>breadcrumb}}{{/showBreadcrumb}}
+<h1 class="smf-hero-title">{{title}}</h1>
+{{#description}}<p class="smf-hero-lead">{{description}}</p>{{/description}}
+</div>
+<div class="smf-hero-art" aria-hidden="true"></div>
+{{#editUrl}}<a class="smf-hero-edit" href="{{editUrl}}" title="Edit this page on GitHub" aria-label="Edit this page on GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg></a>{{/editUrl}}
+</header>
+{{>actions}}
+<article class="content">
+{{{body}}}
+</article>
+{{>pager}}
+{{#showFooter}}{{>footer}}{{/showFooter}}
+</main>
+{{#showAffix}}{{>affix}}{{/showAffix}}
+</div>
+{{>scripts}}
+</body>
+</html>

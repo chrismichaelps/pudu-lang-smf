@@ -1,0 +1,102 @@
+/** @Website.Art.Props — the line-art scene each banner draws and where the mascot perches on it, keyed by art kind */
+module Art.Props
+
+import Std.Map as Map
+import Art.Ink {FUR, FUR_LIGHT, RED, INK, BLUE, BLUE_SOFT, GREEN, GREEN_SOFT, PAPER}
+import Art.Ink {Part, circle, ellipse, rect, stroke, dotted, inked, layers}
+import Art.Mascot {Mood, Calm, Love, Busy}
+import Art.Things {confetti, window, monitor, terminal, globe, gear, card, book, shield, signpost, sprout, bars, graph, clipboard}
+import Art.Things {magnifier, slabs, crate, cloud, rocket, bolt, braces, coin, chain, calendar, warning, house, heart, star, pencil, pulse, piece, spool}
+
+/** @Website.Art.Props.Art — one banner subject */
+export type Art =
+Overview | Install | Essentials | Signals | Computed | Linked | Effects | Pipes
+  | Components | Anatomy | Selectors | Styling | Inputs | Outputs | Projection | Host | Lifecycle | Directives | Layout
+  | Injection | Tokens | Providers | Hierarchy | Layers
+  | Templates | Routing | Attributes | Store | Resources | Forms | Rendering
+  | Security | Performance | Testing | Inspector | Ecosystem | StyleGuide | Access
+  | Reference | Cli | Errors | Diagnostics | Releases | Versions | Update | Configurations | Migrations | Api | Donate
+
+/** @Website.Art.Props.Scene — the mascot's mood, the point its hooves rest on, and the objects drawn under it */
+export type Scene = { mood: Mood, perchX: Int, perchY: Int, things: Array[Part] }
+
+/// A scene: the mascot in `mood` standing at `x`, `y` on the grouped objects.
+fn scene(mood: Mood, x: Int, y: Int, groups: Array[Array[Part]]) -> Scene { Scene{mood: mood, perchX: x, perchY: y, things: layers(groups)} }
+
+/// A calm scene.
+fn calm(x: Int, y: Int, groups: Array[Array[Part]]) -> Scene { scene(Calm, x, y, groups) }
+
+/// Three broadcast arcs opening upward from `cx`, `cy`.
+fn waves(cx: Int, cy: Int) -> Array[Part] {
+  [
+    stroke("M" + show(cx - 10) + " " + show(cy) + " a10 10 0 0 1 20 0", BLUE, 3),
+    stroke("M" + show(cx - 20) + " " + show(cy) + " a20 20 0 0 1 40 0", BLUE_SOFT, 3),
+    stroke("M" + show(cx - 30) + " " + show(cy) + " a30 30 0 0 1 60 0", BLUE_SOFT, 3)
+  ]
+}
+
+/// A switch track with its knob on or off.
+fn toggle(x: Int, y: Int, on: Bool) -> Array[Part] {
+  let fill = if on { GREEN } else { PAPER }
+  let knob = if on { x + 21 } else { x + 7 }
+
+  [inked(rect(x, y, 28, 14, 7, fill), fill), inked(circle(knob, y + 7, 5, PAPER), PAPER)]
+}
+
+/// A paint palette with four wells.
+fn palette(cx: Int, cy: Int) -> Array[Part] {
+  [inked(ellipse(cx, cy, 40, 26, -8, PAPER), PAPER), circle(cx - 20, cy - 4, 5, BLUE), circle(cx - 4, cy - 12, 5, FUR), circle(cx + 14, cy - 8, 5, GREEN), circle(cx - 10, cy + 10, 5, RED)]
+}
+
+/// Each subject's scene, drawn on a 360 by 240 canvas.
+export const SCENES: Map[Art, Scene] = mapOf([
+    (Overview, scene(Love, 132, 88, [globe(132, 140, 52), monitor(170, 122, 120, 78, BLUE), card(262, 92, 60, 38, FUR), star(318, 66, FUR_LIGHT), confetti([(96, 70), (330, 160), (88, 206), (290, 40)])])),
+    (Install, calm(184, 142, [crate(140, 142, 88, 70, FUR_LIGHT), terminal(232, 112, 100, 62), confetti([(110, 120), (318, 92), (250, 200)])])),
+    (Essentials, calm(194, 170, [book(150, 170, 90, 36, BLUE), sprout(262, 194), star(290, 96, FUR), confetti([(120, 140), (330, 150), (240, 80)])])),
+    (Signals, scene(Busy, 196, 122, [monitor(140, 122, 112, 74, FUR), waves(296, 128), [inked(rect(292, 128, 8, 72, 2, PAPER), PAPER)], confetti([(110, 100), (330, 70), (270, 210)])])),
+    (Computed, calm(170, 121, [gear(170, 160, 34, BLUE), gear(234, 126, 22, FUR_LIGHT), gear(268, 182, 16, GREEN_SOFT), confetti([(116, 110), (306, 96), (320, 200)])])),
+    (Linked, calm(170, 150, [card(130, 150, 80, 52, BLUE), card(222, 150, 80, 52, GREEN), chain(186, 168), confetti([(110, 120), (300, 120), (250, 214)])])),
+    (Effects, scene(Busy, 186, 122, [monitor(130, 122, 112, 74, BLUE), bolt(268, 102), star(310, 168, FUR_LIGHT), confetti([(100, 110), (300, 80), (260, 210)])])),
+    (Pipes, calm(200, 140, [window(140, 140, 120, 70, GREEN), graph([(276, 120), (304, 152), (332, 120)], [(0, 1), (1, 2)], BLUE_SOFT), confetti([(110, 120), (290, 200), (330, 170)])])),
+    (Components, calm(226, 110, [window(128, 152, 92, 60, BLUE), window(236, 152, 92, 60, FUR), window(180, 110, 92, 60, GREEN), confetti([(104, 120), (330, 120), (150, 90)])])),
+    (Anatomy, calm(140, 104, [globe(140, 150, 46), monitor(172, 126, 110, 72, BLUE), card(258, 104, 50, 32, RED), pencil(256, 74, 40, -35), confetti([(100, 90), (318, 150), (110, 210)])])),
+    (Selectors, calm(200, 116, [magnifier(200, 150, 34), card(256, 116, 62, 40, BLUE), confetti([(130, 110), (320, 90), (290, 200)])])),
+    (Styling, calm(222, 144, [palette(222, 170), pencil(130, 196, 70, -20), confetti([(140, 120), (310, 120), (300, 210)])])),
+    (Inputs, calm(204, 130, [window(140, 130, 130, 80, BLUE), pencil(268, 108, 50, 40), confetti([(110, 120), (320, 90), (300, 210)])])),
+    (Outputs, calm(200, 130, [window(140, 130, 120, 80, FUR), rocket(290, 96), confetti([(110, 120), (270, 70), (330, 200)])])),
+    (Projection, calm(180, 120, [monitor(130, 120, 100, 66, BLUE), window(244, 150, 82, 52, FUR), [dotted("M232 160 L244 168", INK, 2)], confetti([(104, 110), (300, 110), (280, 220)])])),
+    (Host, calm(200, 110, [house(160, 110, 80), globe(286, 170, 26), confetti([(120, 120), (310, 110), (130, 200)])])),
+    (Lifecycle, calm(160, 170, [crate(130, 170, 60, 42, FUR_LIGHT), sprout(222, 190), calendar(266, 144, 60, 50), confetti([(110, 140), (330, 120), (220, 100)])])),
+    (Directives, calm(176, 170, [book(140, 170, 72, 40, BLUE), star(266, 118, FUR), pencil(232, 184, 70, -10), confetti([(110, 140), (320, 160), (220, 100)])])),
+    (Layout, calm(216, 110, [monitor(140, 110, 150, 92, GREEN), card(160, 140, 48, 30, BLUE_SOFT), confetti([(110, 100), (320, 90), (316, 200)])])),
+    (Injection, calm(186, 150, [crate(150, 150, 72, 56, BLUE_SOFT), graph([(258, 120), (294, 154), (258, 192), (326, 116)], [(0, 1), (1, 2), (1, 3)], FUR_LIGHT), confetti([(120, 130), (330, 190), (210, 100)])])),
+    (Tokens, calm(170, 144, [coin(170, 170, 26, FUR), coin(228, 186, 20, FUR_LIGHT), card(250, 118, 62, 40, BLUE), confetti([(120, 130), (330, 180), (210, 100)])])),
+    (Providers, scene(Love, 180, 160, [crate(140, 160, 80, 50, FUR_LIGHT), heart(250, 120, RED), card(258, 160, 62, 40, BLUE), confetti([(110, 140), (320, 110), (230, 220)])])),
+    (Hierarchy, calm(118, 180, [book(88, 180, 60, 34, FUR), graph([(232, 96), (186, 142), (278, 142), (160, 190), (212, 190), (304, 190)], [(0, 1), (0, 2), (1, 3), (1, 4), (2, 5)], BLUE_SOFT), confetti([(80, 140), (330, 120), (250, 220)])])),
+    (Layers, calm(220, 149, [slabs(150, 200, 140, [BLUE, FUR_LIGHT, GREEN_SOFT, BLUE_SOFT]), confetti([(120, 140), (320, 150), (300, 90)])])),
+    (Templates, calm(204, 130, [window(140, 130, 130, 80, BLUE_SOFT), braces(284, 104, 54, 42), confetti([(110, 120), (330, 200), (250, 90)])])),
+    (Routing, calm(140, 122, [globe(140, 162, 40), signpost(244, 112), confetti([(100, 110), (330, 100), (200, 210)])])),
+    (Attributes, calm(176, 160, [card(140, 160, 72, 44, FUR), card(222, 140, 72, 44, BLUE), star(316, 110, FUR_LIGHT), confetti([(110, 140), (230, 220), (280, 100)])])),
+    (Store, calm(196, 110, [crate(130, 160, 62, 50, FUR_LIGHT), crate(200, 160, 62, 50, BLUE_SOFT), crate(165, 110, 62, 50, GREEN_SOFT), confetti([(104, 130), (300, 120), (300, 214)])])),
+    (Resources, calm(204, 130, [monitor(150, 130, 110, 70, BLUE), cloud(262, 102, PAPER), [dotted("M290 110 L276 140", INK, 2)], confetti([(116, 120), (330, 160), (230, 90)])])),
+    (Forms, calm(210, 106, [clipboard(170, 110, 80, 96, 2), pencil(262, 176, 56, -30), confetti([(130, 120), (320, 120), (150, 210)])])),
+    (Rendering, calm(135, 176, [slabs(100, 210, 70, [BLUE_SOFT, BLUE_SOFT, BLUE_SOFT]), monitor(196, 120, 110, 72, GREEN), [dotted("M176 188 L196 170", INK, 2)], confetti([(90, 140), (330, 110), (240, 90)])])),
+    (Security, calm(210, 100, [shield(210, 100, 80, GREEN), card(266, 160, 54, 34, BLUE), confetti([(140, 120), (320, 110), (150, 210)])])),
+    (Performance, scene(Busy, 190, 150, [bars(130, 200), rocket(250, 86), confetti([(110, 130), (330, 170), (220, 90)])])),
+    (Testing, calm(178, 116, [clipboard(140, 120, 76, 90, 3), magnifier(272, 154, 26), confetti([(110, 120), (330, 110), (240, 214)])])),
+    (Inspector, calm(196, 130, [window(140, 130, 112, 74, BLUE), magnifier(282, 150, 28), confetti([(110, 120), (330, 100), (230, 220)])])),
+    (Ecosystem, calm(210, 156, [piece(140, 160, 40, BLUE), piece(190, 160, 40, FUR_LIGHT), piece(240, 160, 40, GREEN_SOFT), star(310, 120, FUR), confetti([(110, 140), (320, 200), (250, 100)])])),
+    (StyleGuide, calm(190, 160, [book(150, 160, 80, 46, GREEN), pencil(244, 172, 70, -30), confetti([(120, 130), (330, 120), (220, 220)])])),
+    (Access, calm(200, 130, [window(140, 130, 120, 80, BLUE), heart(292, 116, FUR), toggle(160, 186, true), confetti([(110, 120), (330, 170), (250, 90)])])),
+    (Reference, calm(193, 142, [book(150, 190, 100, 22, BLUE), book(160, 166, 90, 22, FUR), book(145, 142, 96, 22, GREEN), confetti([(120, 140), (300, 120), (290, 210)])])),
+    (Cli, calm(215, 120, [terminal(150, 120, 130, 80), confetti([(120, 110), (320, 110), (300, 214)])])),
+    (Errors, calm(140, 170, [crate(110, 170, 60, 40, BLUE_SOFT), warning(200, 120, 80), confetti([(90, 140), (320, 110), (300, 214)])])),
+    (Diagnostics, calm(215, 120, [pulse(150, 120, 130, 76), magnifier(306, 184, 18), confetti([(120, 110), (320, 100), (180, 214)])])),
+    (Releases, calm(160, 163, [cloud(130, 192, PAPER), rocket(236, 76), confetti([(110, 140), (320, 110), (290, 210)])])),
+    (Versions, calm(205, 130, [calendar(160, 130, 90, 72), coin(286, 188, 16, FUR_LIGHT), confetti([(120, 120), (320, 120), (150, 214)])])),
+    (Update, calm(255, 130, [gear(160, 172, 26, FUR_LIGHT), window(200, 130, 110, 70, BLUE), [stroke("M136 130 a30 30 0 0 1 48 -10", BLUE, 3)], confetti([(110, 140), (330, 110), (240, 216)])])),
+    (Configurations, calm(205, 130, [window(140, 130, 130, 80, GREEN_SOFT), toggle(156, 172, true), toggle(196, 172, false), toggle(236, 172, true), confetti([(110, 120), (320, 110), (300, 214)])])),
+    (Migrations, calm(160, 170, [crate(130, 170, 60, 40, FUR_LIGHT), crate(262, 150, 60, 40, BLUE_SOFT), [dotted("M196 180 C220 160 236 150 256 160", INK, 2)], confetti([(110, 140), (330, 120), (220, 214)])])),
+    (Api, calm(220, 160, [braces(140, 110, 82, 150), card(180, 160, 80, 34, BLUE), spool(260, 120, 40), confetti([(110, 120), (330, 200), (200, 90)])])),
+    (Donate, scene(Love, 175, 150, [crate(140, 150, 70, 48, FUR_LIGHT), coin(240, 188, 20, FUR), coin(276, 180, 16, FUR_LIGHT), heart(272, 112, RED), confetti([(110, 130), (330, 150), (210, 90)])]))
+  ])

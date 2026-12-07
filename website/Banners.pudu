@@ -1,0 +1,146 @@
+/** @Website.Banners — draws one mascot banner per page as SVG and the stylesheet that places each on its page */
+module Banners
+
+import Std.Html.Build as H
+import Std.Html as Html
+import Std.Io as Io
+import Std.Web.Style as S
+import Std.Web.Style.Select as Sel
+import Art.Ink as Ink
+import Art.Mascot as Mascot
+import Art.Pages as Pages
+import Art.Props as Props
+
+/// Folder the drawings are written to; the template copies it to `public/banners`.
+const OUT_DIR: Str = "website/template/public/banners"
+
+/// Stylesheet placing each drawing on its page.
+const OUT_CSS: Str = "website/template/public/banners.css"
+
+/// Social card written beside the banners; the build turns it into `social.png`.
+const OUT_SOCIAL: Str = "website/template/public/social.svg"
+
+/// Social card headline.
+const SOCIAL_TITLE: Str = "Pudu SMF"
+
+/// Social card subtitle.
+const SOCIAL_LEAD: Str = "Reactive state and architecture for Pudu"
+
+/// Banner canvas size, matching the scene coordinates.
+const VIEW_BOX: Str = "0 0 360 240"
+
+/// Mascot scale on the banner canvas, in hundredths.
+const MASCOT_SCALE: Int = 55
+
+/// Social card background, from deep navy to the brand blue.
+const SOCIAL_FROM: Str = "#141c45"
+
+/// Social card background end tone.
+const SOCIAL_TO: Str = "#3d56d6"
+
+/// One part as an SVG element.
+fn elementOf(p: &Ink.Part) -> H.Node {
+  var node = H.tag(p.tag)
+
+  for (name, value) in p.attrs { node = node.at(name, value) }
+
+  node
+}
+
+/// Parts as SVG elements.
+fn elements(parts: &Array[Ink.Part]) -> Array[H.Node] { parts.map(|p: Ink.Part| elementOf(&p)) }
+
+/// The clip keeping the mascot's right half, in mascot space.
+fn halfClip() -> H.Node {
+  let keep = H.tag("rect").at("x", show(Mascot.SPLIT_X)).at("y", "-60").at("width", "160").at("height", "280")
+
+  H.tag("defs").holding([H.tag("clipPath").id(Ink.HALF_CLIP).holding([keep])])
+}
+
+/// The mascot wearing its mood, scaled so its hooves rest on `x`, `y`.
+fn mascotIn(mood: Mascot.Mood, x: Int, y: Int) -> H.Node {
+  let extra = match Mascot.MOODS.get(mood) {
+    case Some(parts) => parts
+    case None => []
+  }
+  let cents = MASCOT_SCALE % 100
+  let scale = show(MASCOT_SCALE / 100) + "." + (if cents < 10 { "0" } else { "" }) + show(cents)
+  let left = x - Mascot.SPLIT_X * MASCOT_SCALE / 100
+  let top = y - Mascot.FOOT_Y * MASCOT_SCALE / 100
+  let place = "translate(" + show(left) + " " + show(top) + ") scale(" + scale + ")"
+
+  H.tag("g").at("transform", place).holding(elements(&Mascot.MASCOT).concat(elements(&extra)))
+}
+
+/// The drawing for one subject: the clip, the scene's objects, then the mascot perched on them.
+fn drawing(art: Props.Art) -> H.Node {
+  let scene = match Props.SCENES.get(art) {
+    case Some(found) => found
+    case None => Props.Scene{mood: Mascot.Calm, perchX: 180, perchY: 200, things: []}
+  }
+  let body = [halfClip()].concat(elements(&scene.things)).push(mascotIn(scene.mood, scene.perchX, scene.perchY))
+
+  H.tag("svg").at("xmlns", "http://www.w3.org/2000/svg").at("viewBox", VIEW_BOX).at("preserveAspectRatio", "xMaxYMid meet").holding(body)
+}
+
+/// Text set in the social card's type.
+fn words(x: Int, y: Int, size: Int, weight: Int, content: Str) -> H.Node {
+  H.tag("text").at("x", show(x)).at("y", show(y)).at("font-family", "Inter Tight, Inter, Helvetica, Arial, sans-serif").at("font-size", show(size)).at("font-weight", show(weight)).at("fill", Ink.WHITE).says(content)
+}
+
+/// The 1200 by 630 card shown when a page is shared: the navy field, the name, and the overview drawing.
+fn socialCard() -> H.Node {
+  let stops = [H.tag("stop").at("offset", "0").at("stop-color", SOCIAL_FROM), H.tag("stop").at("offset", "1").at("stop-color", SOCIAL_TO)]
+  let fade = H.tag("linearGradient").id("smf-social").at("x1", "0").at("y1", "0").at("x2", "1").at("y2", "1").holding(stops)
+  let art = H.tag("svg").at("x", "600").at("y", "150").at("width", "600").at("height", "400").at("viewBox", VIEW_BOX).holding([drawing(Props.Overview)])
+
+  H.tag("svg").at("xmlns", "http://www.w3.org/2000/svg").at("width", "1200").at("height", "630").at("viewBox", "0 0 1200 630").holding([
+      H.tag("defs").holding([fade]),
+      H.tag("rect").at("width", "1200").at("height", "630").at("fill", "url(#smf-social)"),
+      words(80, 290, 104, 600, SOCIAL_TITLE),
+      words(84, 362, 30, 500, SOCIAL_LEAD),
+      art
+    ])
+}
+
+/// File name of a page's drawing: its output path with folders joined by dashes.
+fn fileOf(page: Str) -> Str { page.replace(".html", "").replace("/", "-") + ".svg" }
+
+/// The rule that shows a drawing inside the hero of the page carrying `selector`.
+fn placement(selector: S.Selector, file: Str) -> S.Statement {
+  S.rule(Sel.descendant(selector, Sel.cls("smf-hero-art")), [S.decl("background-image", "url(\"banners/" + file + "\")")])
+}
+
+/// Writes one file, reporting a failure.
+fn written(path: Str, content: Str) -> Bool {
+  match writeFile(path, content) {
+    case Ok(_) => true
+    case Err(msg) => {
+      let _ = Io.writeErrorLine("website/Banners.pudu: " + path + ": " + msg)
+
+      false
+    }
+  }
+}
+
+/// Writes every page drawing, the shared API drawing, and their stylesheet.
+fn main() -> Int {
+  let apiFile = "api.svg"
+  var rules = [placement(Sel.sel(".smf-hero[data-page^=\"" + Pages.API_PREFIX + "\"]"), apiFile)]
+  var ok = written(OUT_DIR + "/" + apiFile, Html.render(&drawing(Pages.API_ART).html()) + "\n")
+
+  for (page, art) in Pages.PAGES {
+    let file = fileOf(page)
+
+    ok = written(OUT_DIR + "/" + file, Html.render(&drawing(art).html()) + "\n") && ok
+    rules = rules.push(placement(Sel.sel(".smf-hero" + Sel.attrIs("data-page", page).raw), file))
+  }
+
+  ok = written(OUT_SOCIAL, Html.render(&socialCard().html()) + "\n") && ok
+
+  let header = "/* Generated by website/Banners.pudu using Std.Web.Style. */\n"
+
+  ok = written(OUT_CSS, header + S.render(&S.sheet(rules)) + "\n") && ok
+
+  if ok { 0 } else { 1 }
+}

@@ -1,0 +1,165 @@
+/** @Website.Theme.Shell — the page frame: top bar, section navigation, contents rail, progress bar, and page transitions */
+module Theme.Shell
+
+import Std.Web.Style as S
+import Theme.Rule {rule}
+
+/// Opening of an inline bar icon: a 24 by 24 outline drawing.
+const ICON_HEAD: Str = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E"
+
+/// Closing of an inline bar icon.
+const ICON_TAIL: Str = "%3C/svg%3E\")"
+
+/// Path from the navigation to a section of the open rail entry: a heading over its pages and groups.
+const SECTION_PATH: Str = " > ul > li > ul > li"
+
+/// Path from the navigation to a group inside a section: a row that opens into its own panel of pages.
+const GROUP_PATH: Str = " > ul > li > ul > li > ul > li.has-children"
+
+/// A section of the open rail entry.
+const SECTION: Str = ".toc" + SECTION_PATH
+
+/// A group inside a section.
+const GROUP: Str = ".toc" + GROUP_PATH
+
+/// The navigation while a group's panel is open.
+const PANEL: Str = ".toc:has(" + GROUP_PATH.drop(1) + ".expanded)"
+
+/// A right-pointing chevron mask for group rows.
+const CHEVRON: Str = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E\")"
+
+/// A left-pointing arrow mask for a panel's back row.
+const BACK: Str = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19 12H5M11 6l-6 6 6 6'/%3E%3C/svg%3E\")"
+
+/// The source-code mark drawn for the last navbar entry, which links to the repository.
+const SOURCE_ICON: Str = ICON_HEAD + "%3Cpath d='M9 19c-4 1.3-4-2-5.5-2.5M14.5 21v-3.4c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.7 4.7 0 0 0-1.3-3.2 4.3 4.3 0 0 0-.1-3.2s-1-.3-3.3 1.2a11.6 11.6 0 0 0-6 0C6.5 2.9 5.5 3.2 5.5 3.2a4.3 4.3 0 0 0-.1 3.2A4.7 4.7 0 0 0 4 9.6c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21'/%3E" + ICON_TAIL
+
+/// Base document, focus, and the top bar: brand, section links, then search and tools at the far end.
+fn barRules() -> Array[S.Statement] {
+  [
+    rule("html", [("scroll-padding-top", "calc(var(--bar-height) + 24px)"), ("-webkit-font-smoothing", "antialiased"), ("-moz-osx-font-smoothing", "grayscale")]),
+    rule("body", [("margin", "0"), ("font-family", "var(--font)"), ("font-size", "16px"), ("background", "var(--page-background)"), ("color", "var(--primary-contrast)")]),
+    rule(":focus-visible", [("outline", "2px solid var(--focus)"), ("outline-offset", "2px"), ("border-radius", "4px")]),
+    rule(".site-header", [("display", "none")]),
+    rule(".smf-bar", [("position", "sticky"), ("top", "0"), ("z-index", "40"), ("display", "flex"), ("align-items", "center"), ("gap", "12px"), ("height", "var(--bar-height)"), ("padding", "0 20px 0 24px"), ("box-sizing", "border-box"), ("background", "color-mix(in srgb, var(--page-background) 82%, transparent)"), ("backdrop-filter", "saturate(1.4) blur(14px)"), ("border-bottom", "1px solid var(--septenary-contrast)")]),
+    rule(".smf-bar-brand", [("display", "flex"), ("align-items", "center"), ("gap", "10px"), ("color", "var(--primary-contrast)"), ("text-decoration", "none")]),
+    rule(".smf-bar-logo", [("width", "28px"), ("height", "28px")]),
+    rule(".smf-bar-name", [("font", "600 17px/1 var(--font-display)"), ("letter-spacing", "-.01em"), ("white-space", "nowrap")]),
+    rule(".smf-bar-version", [("padding", "2px 7px"), ("border", "1px solid var(--senary-contrast)"), ("border-radius", "999px"), ("color", "var(--quaternary-contrast)"), ("font", "500 11px/16px var(--font-mono)")]),
+    rule(".smf-bar-nav", [("flex", "1"), ("min-width", "0"), ("margin-left", "20px")]),
+    rule(".smf-bar-nav ul", [("display", "flex"), ("align-items", "center"), ("gap", "2px"), ("margin", "0"), ("padding", "0"), ("list-style", "none")]),
+    rule(".smf-bar-nav li:last-child", [("margin-left", "auto")]),
+    rule(".smf-bar-nav a", [("display", "flex"), ("border", "0"), ("align-items", "center"), ("gap", "8px"), ("padding", "7px 12px"), ("border-radius", "999px"), ("color", "var(--tertiary-contrast)"), ("font-size", "14px"), ("font-weight", "500"), ("white-space", "nowrap"), ("text-decoration", "none"), ("transition", "color .2s var(--ease), background-color .2s var(--ease)")]),
+    rule(".smf-bar-nav a:hover", [("color", "var(--primary-contrast)"), ("background", "var(--septenary-contrast)")]),
+    rule(".smf-bar-nav a.active", [("color", "var(--accent-ink)"), ("background", "color-mix(in srgb, var(--brand) 11%, transparent)")]),
+    rule(".smf-bar-icon", [("display", "none")]),
+    rule(".smf-bar-nav li:last-child .smf-bar-icon", [("display", "block"), ("width", "20px"), ("height", "20px"), ("background", "currentColor"), ("-webkit-mask", SOURCE_ICON + " center / contain no-repeat"), ("mask", SOURCE_ICON + " center / contain no-repeat")]),
+    rule(".smf-bar-nav li:last-child a", [("padding", "8px")]),
+    rule(".smf-bar-nav li:last-child .smf-bar-label", [("position", "absolute"), ("width", "1px"), ("height", "1px"), ("overflow", "hidden"), ("clip-path", "inset(50%)"), ("white-space", "nowrap")]),
+    rule(".smf-bar-tools", [("display", "flex"), ("align-items", "center"), ("gap", "4px"), ("margin-left", "auto")]),
+    rule(".smf-bar-tool", [("display", "grid"), ("place-items", "center"), ("width", "36px"), ("height", "36px"), ("padding", "0"), ("border", "0"), ("border-radius", "10px"), ("background", "transparent"), ("color", "var(--tertiary-contrast)"), ("cursor", "pointer"), ("transition", "color .2s var(--ease), background-color .2s var(--ease)")]),
+    rule(".smf-bar-tool:hover", [("color", "var(--primary-contrast)"), ("background", "var(--septenary-contrast)")]),
+    rule(".smf-bar-tool svg", [("width", "18px"), ("height", "18px"), ("fill", "currentColor")]),
+    rule(".smf-bar-tools .menu-toggle", [("display", "none")])
+  ]
+}
+
+/// The three-column page, the section navigation, and the contents rail.
+fn columnRules() -> Array[S.Statement] {
+  [
+    rule(".page", [("max-width", "none"), ("grid-template-columns", "var(--sidebar-width) minmax(0, 1fr) var(--affix-width)")]),
+    rule(".sidebar", [("top", "var(--bar-height)"), ("height", "calc(100vh - var(--bar-height))"), ("border-right", "1px solid var(--septenary-contrast)"), ("background", "var(--page-background)")]),
+    rule(".sidebar-inner", [("padding", "8px 16px 40px 24px")]),
+    rule(".toc-filter", [("display", "none")]),
+    rule(".toc a", [("display", "block"), ("margin", "0"), ("padding", "8px 8px 8px 16px"), ("border-left", "2px solid var(--senary-contrast)"), ("color", "var(--quaternary-contrast)"), ("font-size", "14px"), ("font-weight", "500"), ("line-height", "22.4px"), ("text-decoration", "none"), ("transition", "color .2s var(--ease), border-color .2s var(--ease)")]),
+    rule(".toc .has-children > a::before, .toc .toc-group::before", [("display", "none")]),
+    rule(".toc a:hover", [("background", "none"), ("color", "var(--primary-contrast)"), ("border-left-color", "var(--quinary-contrast)")]),
+    rule(".toc a.active, .toc a.active:hover", [("border-left-color", "var(--accent-line)"), ("color", "var(--accent-ink)"), ("background", "none")])
+  ]
+}
+
+/// The section navigation: the open rail entry's sections as headings, and groups that open into a panel with a way back.
+fn navRules() -> Array[S.Statement] {
+  [
+    rule(".toc ul", [("margin", "0"), ("padding", "0"), ("list-style", "none")]),
+    rule(".toc > ul > li", [("display", "none")]),
+    rule(".toc > ul > li.has-children.expanded, .toc:not(:has(> ul > li.has-children.expanded)) > ul > li:nth-child(2)", [("display", "block")]),
+    rule(".toc > ul > li > a", [("display", "none")]),
+    rule(".toc li > ul", [("display", "block"), ("margin", "0"), ("padding", "0")]),
+    rule(".toc ul ul a", [("padding-left", "16px")]),
+    rule(SECTION + " > .toc-group, .toc .toc-heading", [("display", "block"), ("width", "100%"), ("margin", "0"), ("padding", "24px 0 8px"), ("border", "0"), ("background", "none"), ("color", "var(--primary-contrast)"), ("font", "500 14px/22.4px var(--font)"), ("text-align", "left"), ("pointer-events", "none")]),
+    rule(SECTION + ":first-child > .toc-group", [("padding-top", "8px")]),
+    rule(GROUP + " > .toc-group", [("position", "relative"), ("display", "flex"), ("align-items", "center"), ("width", "100%"), ("margin", "0"), ("padding", "8px 32px 8px 16px"), ("border", "0"), ("border-left", "2px solid var(--senary-contrast)"), ("background", "none"), ("color", "var(--quaternary-contrast)"), ("font", "500 14px/22.4px var(--font)"), ("text-align", "left"), ("cursor", "pointer"), ("pointer-events", "auto"), ("transition", "color .2s var(--ease), border-color .2s var(--ease)")]),
+    rule(GROUP + " > .toc-group::after", [("content", "\"\""), ("position", "absolute"), ("right", "6px"), ("width", "16px"), ("height", "16px"), ("background", "currentColor"), ("-webkit-mask", CHEVRON + " center / contain no-repeat"), ("mask", CHEVRON + " center / contain no-repeat"), ("border", "0"), ("transition", "transform .2s var(--ease)")]),
+    rule(GROUP + " > .toc-group:hover", [("color", "var(--primary-contrast)"), ("border-left-color", "var(--quinary-contrast)")]),
+    rule(GROUP + " > .toc-group:hover::after", [("transform", "translateX(2px)")]),
+    rule(GROUP + ":has(a.active) > .toc-group", [("color", "var(--accent-ink)"), ("border-left-color", "var(--accent-line)")]),
+    rule(GROUP + " > ul", [("display", "none")]),
+    rule(PANEL + SECTION_PATH + ":not(:has(> ul > li.has-children.expanded))", [("display", "none")]),
+    rule(PANEL + SECTION_PATH + " > .toc-group", [("display", "none")]),
+    rule(PANEL + SECTION_PATH + " > ul > li:not(.has-children.expanded)", [("display", "none")]),
+    rule(PANEL + GROUP_PATH + ".expanded > .toc-group", [("display", "flex"), ("gap", "12px"), ("padding", "8px 0 16px"), ("border-left", "0"), ("color", "var(--primary-contrast)"), ("font-weight", "600")]),
+    rule(PANEL + GROUP_PATH + ".expanded > .toc-group::after", [("display", "none")]),
+    rule(PANEL + GROUP_PATH + ".expanded > .toc-group::before", [("content", "\"\""), ("display", "block"), ("flex", "none"), ("width", "18px"), ("height", "18px"), ("background", "currentColor"), ("-webkit-mask", BACK + " center / contain no-repeat"), ("mask", BACK + " center / contain no-repeat"), ("border", "0"), ("transform", "none"), ("transition", "transform .2s var(--ease)")]),
+    rule(PANEL + GROUP_PATH + ".expanded > .toc-group:hover::before", [("transform", "translateX(-3px)")]),
+    rule(PANEL + GROUP_PATH + ".expanded > ul", [("display", "block")]),
+    rule(".toc.smf-nav-forward > ul", [("animation", "smf-nav-forward .36s var(--ease) both")]),
+    rule(".toc.smf-nav-back > ul", [("animation", "smf-nav-back .36s var(--ease) both")]),
+    S.keyframes("smf-nav-forward", [("from", [S.decl("opacity", "0"), S.decl("transform", "translateX(48px)")])]),
+    S.keyframes("smf-nav-back", [("from", [S.decl("opacity", "0"), S.decl("transform", "translateX(-48px)")])]),
+    rule(".affix", [("top", "var(--bar-height)"), ("height", "calc(100vh - var(--bar-height))")]),
+    rule(".affix-inner", [("padding", "48px 24px 32px 8px")]),
+    rule(".affix-title", [("margin", "0 0 12px"), ("font", "500 20px/1.25 var(--font-display)"), ("color", "var(--primary-contrast)")]),
+    rule(".affix ul", [("border-left", "0")]),
+    rule(".affix a", [("margin", "0"), ("padding", "8px 8px 8px 16px"), ("border-left", "2px solid var(--senary-contrast)"), ("color", "var(--primary-contrast)"), ("font-size", "14px"), ("line-height", "22.4px"), ("white-space", "nowrap"), ("overflow", "hidden"), ("text-overflow", "ellipsis")]),
+    rule(".affix .level-3 a", [("padding-left", "28px"), ("color", "var(--quaternary-contrast)")]),
+    rule(".affix a", [("transition", "color .2s var(--ease), border-color .2s var(--ease)")]),
+    rule(".affix a:hover", [("color", "var(--primary-contrast)"), ("border-left-color", "var(--quinary-contrast)")]),
+    rule(".affix a.active", [("border-left-color", "var(--accent-line)"), ("color", "var(--accent-ink)"), ("font-weight", "500")]),
+    rule(".smf-back-top", [("display", "inline-flex"), ("gap", "8px"), ("margin", "16px 0 0 16px"), ("color", "var(--tertiary-contrast)"), ("font-size", "14px"), ("font-weight", "500"), ("text-decoration", "none")]),
+    rule(".smf-back-top:hover", [("color", "var(--primary-contrast)")])
+  ]
+}
+
+/// The navigation progress bar and cross-page transitions.
+fn motionRules() -> Array[S.Statement] {
+  [
+    rule(".smf-progress", [("position", "fixed"), ("inset", "0 0 auto"), ("z-index", "60"), ("height", "2px"), ("pointer-events", "none")]),
+    rule(".smf-progress-bar", [("display", "block"), ("height", "100%"), ("background", "var(--progress-gradient)"), ("transform", "scaleX(0)"), ("transform-origin", "left"), ("opacity", "0")]),
+    rule(".smf-loading .smf-progress-bar", [("opacity", "1"), ("animation", "smf-progress 2.4s cubic-bezier(.1, .7, .2, 1) forwards")]),
+    S.keyframes("smf-progress", [("0%", [S.decl("transform", "scaleX(0)")]), ("100%", [S.decl("transform", "scaleX(.92)")])]),
+    S.viewTransitionNavigation(),
+    rule(".main", [("view-transition-name", "smf-main")]),
+    rule(".affix", [("view-transition-name", "smf-affix")]),
+    rule("::view-transition-old(smf-main), ::view-transition-old(smf-affix)", [("animation", "smf-fade-out 120ms ease-in both")]),
+    rule("::view-transition-new(smf-main), ::view-transition-new(smf-affix)", [("animation", "smf-fade-in 500ms ease both")]),
+    S.keyframes("smf-fade-out", [("to", [S.decl("opacity", "0")])]),
+    S.keyframes("smf-fade-in", [("from", [S.decl("opacity", "0")])]),
+    S.media("(prefers-reduced-motion: reduce)", [
+        rule("::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*)", [("animation", "none !important")]),
+        rule(".toc.smf-nav-forward > ul, .toc.smf-nav-back > ul", [("animation", "none")]),
+        rule(".smf-loading .smf-progress-bar", [("animation", "none"), ("transform", "scaleX(.6)")])
+      ])
+  ]
+}
+
+/// Narrower screens: no contents rail, then the section links drop to a scrolling second row and the sections slide in from the menu.
+fn responsiveRules() -> Array[S.Statement] {
+  [
+    S.media("(max-width: 1240px)", [rule(".page", [("grid-template-columns", "var(--sidebar-width) minmax(0, 1fr)")]), rule(".affix", [("display", "none")])]),
+    S.media("(max-width: 900px)", [
+        rule(":root", [("--bar-height", "104px")]),
+        rule(".smf-bar", [("flex-wrap", "wrap"), ("align-content", "flex-start"), ("gap", "0 8px"), ("padding", "0 12px 0 16px")]),
+        rule(".smf-bar-brand, .smf-bar-tools", [("height", "56px")]),
+        rule(".smf-bar-nav", [("display", "block"), ("position", "static"), ("order", "3"), ("flex", "1 0 100%"), ("margin", "0 -12px 0 -16px"), ("padding", "0 12px 0 10px"), ("height", "48px"), ("overflow-x", "auto"), ("scrollbar-width", "none"), ("border-top", "1px solid var(--septenary-contrast)")]),
+        rule(".smf-bar-nav ul", [("flex-direction", "row"), ("height", "100%")]),
+        rule(".smf-bar-tools .menu-toggle", [("display", "grid")]),
+        rule(".page", [("grid-template-columns", "minmax(0, 1fr)")])
+      ])
+  ]
+}
+
+/// Every frame rule, in cascade order.
+export fn sheet() -> Array[S.Statement] {
+  barRules().concat(columnRules()).concat(navRules()).concat(motionRules()).concat(responsiveRules())
+}

@@ -1,0 +1,39 @@
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}{{#siteTitle}} | {{siteTitle}}{{/siteTitle}}</title>
+<meta name="generator" content="pudu-lang-docgen">
+{{#description}}<meta name="description" content="{{description}}">{{/description}}
+{{#keywords}}<meta name="keywords" content="{{keywords}}">{{/keywords}}
+{{#author}}<meta name="author" content="{{author}}">{{/author}}
+{{#noindex}}<meta name="robots" content="noindex, nofollow">{{/noindex}}
+{{^noindex}}<meta name="robots" content="index, follow, max-image-preview:large">{{/noindex}}
+{{#canonical}}<link rel="canonical" href="{{canonical}}">{{/canonical}}
+<meta property="og:type" content="{{ogType}}">
+<meta property="og:title" content="{{title}}">
+<meta property="og:site_name" content="{{siteName}}">
+{{#description}}<meta property="og:description" content="{{description}}">{{/description}}
+{{#canonical}}<meta property="og:url" content="{{canonical}}">{{/canonical}}
+{{#image}}<meta property="og:image" content="{{image}}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">{{/image}}
+{{#lang}}<meta property="og:locale" content="{{lang}}">{{/lang}}
+<meta name="twitter:card" content="{{#image}}summary_large_image{{/image}}{{^image}}summary{{/image}}">
+<meta name="twitter:title" content="{{title}}">
+{{#description}}<meta name="twitter:description" content="{{description}}">{{/description}}
+{{#image}}<meta name="twitter:image" content="{{image}}">{{/image}}
+{{#extraMeta}}<meta name="{{name}}" content="{{content}}">
+{{/extraMeta}}
+<meta name="color-scheme" content="light dark">
+<meta name="view-transition" content="same-origin">
+{{#themeColor}}<meta name="theme-color" content="{{themeColor}}">{{/themeColor}}
+{{#favicon}}<link rel="icon" href="{{favicon}}">{{/favicon}}
+{{#touchIcon}}<link rel="apple-touch-icon" href="{{touchIcon}}">{{/touchIcon}}
+<link rel="manifest" href="{{root}}site.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600&family=Inter:wght@400;500;600&family=DM+Mono:ital@0;1&display=swap">
+<link rel="stylesheet" href="{{root}}_assets/site.css">
+{{#customStyle}}<link rel="stylesheet" href="{{customStyle}}">{{/customStyle}}
+<link rel="stylesheet" href="{{root}}public/banners.css">
+{{#structuredData}}<script type="application/ld+json">{{{structuredData}}}</script>{{/structuredData}}
+<script>try{var t=localStorage.getItem("docgen-theme");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+</head>

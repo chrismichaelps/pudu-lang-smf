@@ -2,73 +2,93 @@
   items:
     - name: Installation
       href: installation.md
-- name: Signals
+    - name: Essentials
+      href: essentials.md
+- name: In-depth Guides
   items:
-    - name: Overview
-      href: signals.md
-    - name: Lazy Computed Signals
-      href: signals/computed.md
-    - name: Writable LinkedSignal
-      href: signals/linked.md
-    - name: Effects & Untracked Reads
-      href: signals/effects.md
-    - name: Keyed Tracking & Pipes
-      href: signals/track-and-pipes.md
-- name: Components
-  items:
-    - name: Anatomy of Components
-      href: components/index.md
-    - name: Selectors & Host Attributes
-      href: components/selectors.md
-    - name: Styling
-      href: components/styling.md
-    - name: Accepting Data with Inputs
-      href: components/inputs.md
-    - name: Custom Events & Models
-      href: components/outputs.md
-    - name: Content Projection
-      href: components/content-projection.md
-    - name: Host Elements & Scoped DI
-      href: components/host-elements.md
-    - name: Lifecycle & Teardown
-      href: components/lifecycle.md
-    - name: Directives
-      href: components/directives.md
-    - name: AppLayout & Programmatic Rendering
-      href: components/layout.md
-- name: Dependency Injection
-  items:
-    - name: Overview
-      href: di.md
-    - name: Injection Tokens
-      href: di/tokens.md
-    - name: Dependency Providers
-      href: di/providers.md
-    - name: Hierarchical Injectors
-      href: di/hierarchical.md
-    - name: Service Layers
-      href: layers.md
-- name: Templates & Routing
-  items:
+    - name: Signals
+      items:
+        - name: Overview
+          href: signals.md
+        - name: Lazy Computed Signals
+          href: signals/computed.md
+        - name: Writable LinkedSignal
+          href: signals/linked.md
+        - name: Effects & Untracked Reads
+          href: signals/effects.md
+        - name: Keyed Tracking & Pipes
+          href: signals/track-and-pipes.md
+    - name: Components
+      items:
+        - name: Overview
+          href: components.md
+        - name: Anatomy of Components
+          href: components/index.md
+        - name: Selectors & Host Attributes
+          href: components/selectors.md
+        - name: Styling
+          href: components/styling.md
+        - name: Accepting Data with Inputs
+          href: components/inputs.md
+        - name: Custom Events & Models
+          href: components/outputs.md
+        - name: Content Projection
+          href: components/content-projection.md
+        - name: Host Elements & Scoped DI
+          href: components/host-elements.md
+        - name: Lifecycle & Teardown
+          href: components/lifecycle.md
+        - name: Directives
+          href: components/directives.md
+        - name: AppLayout & Programmatic Rendering
+          href: components/layout.md
     - name: Templates & Defer
       href: templates.md
-    - name: Signal Routing
+    - name: Dependency Injection
+      items:
+        - name: Overview
+          href: di.md
+        - name: Injection Tokens
+          href: di/tokens.md
+        - name: Dependency Providers
+          href: di/providers.md
+        - name: Hierarchical Injectors
+          href: di/hierarchical.md
+        - name: Service Layers
+          href: layers.md
+    - name: Routing
       href: routing.md
-- name: State, Forms & Data
-  items:
-    - name: State Attributes & Derives
-      href: attributes.md
-    - name: SignalStore & Entities
-      href: store.md
-    - name: Resources & HTTP
-      href: resources.md
     - name: Signal Forms
       href: forms.md
-- name: Quality & Runtime
-  items:
-    - name: Security
-      href: security.md
-    - name: Performance & SSR
-      href: performance.md
+    - name: State & Store
+      items:
+        - name: State Attributes & Derives
+          href: attributes.md
+        - name: SignalStore & Entities
+          href: store.md
+    - name: Resources & HTTP
+      href: resources.md
+    - name: Rendering & Hydration
+      href: rendering.md
     - name: Testing with TestBed
       href: testing.md
+- name: Developer Tools
+  items:
+    - name: State Inspector
+      href: inspector.md
+    - name: Ecosystem Packages
+      href: ecosystem.md
+    - name: CLI & Tooling
+      href: ../reference/cli.md
+- name: Best Practices
+  items:
+    - name: Style Guide
+      href: style-guide.md
+    - name: Security
+      href: security.md
+    - name: Accessibility
+      href: accessibility.md
+    - name: Performance
+      href: performance.md
+    - name: Keeping Up to Date
+      href: ../reference/update-guide.md
