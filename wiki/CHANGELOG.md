@@ -5,6 +5,13 @@ tags: [changelog]
 
 # Changelog
 
+## 2026-12-07 — v0.1.0 Pre-release
+
+- The release-notes/ folder holds the history, starting with v0.1.0.
+- The site renders release notes under /releases/, with a navbar entry and a shared banner.
+- The footer API reference link is fixed.
+- Site URLs move to https://pudu-lang-smf.dev.
+
 ## 2026-12-07 — Documentation Website
 
 - Vertical rail shell with the section sidebar and an on-this-page column.

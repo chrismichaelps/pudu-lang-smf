@@ -6,6 +6,8 @@
   href: reference/
 - name: API
   href: reference/api.md
+- name: Releases
+  href: ../release-notes/
 - name: Donate
   href: donate.md
 - name: GitHub

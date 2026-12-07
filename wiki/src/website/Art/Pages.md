@@ -18,14 +18,13 @@ The banner subject of every published page, mapped from its output path.
 ### Signatures
 
 ```pudu
-export const API_PREFIX: Str
-export const API_ART: Art
+export const SHARED: Array[(Str, Art, Str)]
 export const PAGES: Array[(Str, Art)]
 ```
 
 ## Algorithm
 
-`PAGES` lists 49 pairs of output path and `Art` subject, one drawing per written page. The list covers the overview, the installation page, the essentials page, the signals section with its three children and tracking page, the components section, the dependency injection section, the layers, templates, routing, attributes, store, resources, forms, and rendering pages, the security, performance, testing, inspector, ecosystem, style guide, and accessibility pages, the reference section with its API landing page (`reference/api.html`, subject `Api`), and the donate page (`donate.html`, subject `Donate`). Generated API pages share `API_ART` under the `api/` prefix, which `Banners` uses for its single shared API drawing and its stylesheet rule. `Banners` iterates `PAGES` to write one SVG per entry and one CSS rule keyed on `data-page`.
+`PAGES` lists 49 pairs of output path and `Art` subject, one drawing per written page. The list covers the overview, the installation page, the essentials page, the signals section with its three children and tracking page, the components section, the dependency injection section, the layers, templates, routing, attributes, store, resources, forms, and rendering pages, the security, performance, testing, inspector, ecosystem, style guide, and accessibility pages, the reference section with its API landing page (`reference/api.html`, subject `Api`), and the donate page (`donate.html`, subject `Donate`). `SHARED` lists the page families that share one drawing as (prefix, art, file): `("api/", Api, "api.svg")` for the generated API pages and `("releases/", Notes, "releases.svg")` for the release-notes pages. `Banners` writes each family's file once and places it with a stylesheet rule keyed on the `data-page` prefix. `Banners` then iterates `PAGES` to write one SVG per entry and one CSS rule keyed on `data-page`.
 
 ## Negative Logic (Prohibited Paths)
 

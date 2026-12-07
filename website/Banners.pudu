@@ -123,11 +123,15 @@ fn written(path: Str, content: Str) -> Bool {
   }
 }
 
-/// Writes every page drawing, the shared API drawing, and their stylesheet.
+/// Writes every page drawing, the drawings shared by page families, and their stylesheet.
 fn main() -> Int {
-  let apiFile = "api.svg"
-  var rules = [placement(Sel.sel(".smf-hero[data-page^=\"" + Pages.API_PREFIX + "\"]"), apiFile)]
-  var ok = written(OUT_DIR + "/" + apiFile, Html.render(&drawing(Pages.API_ART).html()) + "\n")
+  var rules: Array[S.Statement] = []
+  var ok = true
+
+  for (prefix, art, file) in Pages.SHARED {
+    ok = written(OUT_DIR + "/" + file, Html.render(&drawing(art).html()) + "\n") && ok
+    rules = rules.push(placement(Sel.sel(".smf-hero[data-page^=\"" + prefix + "\"]"), file))
+  }
 
   for (page, art) in Pages.PAGES {
     let file = fileOf(page)
