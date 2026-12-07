@@ -149,6 +149,18 @@ export fn createEnvironment(name: Str, providers: Array[Provider]) -> Injector {
   }
 }
 
+/// Links a new child layer under `parent`: parent teardown cascades to the child, and child teardown
+/// unregisters that cascade hook so destroyed children never accumulate in the parent.
+fn attach(parent: &Injector, local: Layer) -> Injector {
+  let childRef = DestroyRef.create()
+  let childCopy = childRef
+  let parentRef = parent.destroyHandle
+  let hookId = DestroyRef.register(&parent.destroyHandle, fn() -> () { DestroyRef.destroy(&childCopy) })
+
+  DestroyRef.onDestroy(&childRef, fn() -> () { DestroyRef.unregister(&parentRef, hookId) })
+  Injector{name: local.name, rt: parent.rt, layers: [local].concat(parent.layers), destroyHandle: childRef}
+}
+
 /// Creates a child injector inheriting its parent's reactive runtime and ancestor layers.
 ///
 /// @param parent    injector providing the runtime and ancestor chain
@@ -157,12 +169,7 @@ export fn createEnvironment(name: Str, providers: Array[Provider]) -> Injector {
 /// @returns a child injector whose teardown cascades from `parent`
 @since("0.1.0")
 export fn createChild(parent: &Injector, name: Str, providers: Array[Provider]) -> Injector {
-  let local = buildLayer(name, false, providers)
-  let childRef = DestroyRef.create()
-  let childCopy = childRef
-
-  DestroyRef.onDestroy(&parent.destroyHandle, fn() -> () { DestroyRef.destroy(&childCopy) })
-  Injector{name: name, rt: parent.rt, layers: [local].concat(parent.layers), destroyHandle: childRef}
+  attach(parent, buildLayer(name, false, providers))
 }
 
 /// Creates a host-boundary child injector (stops `hostOnly` resolution).
@@ -173,12 +180,7 @@ export fn createChild(parent: &Injector, name: Str, providers: Array[Provider]) 
 /// @returns a host injector whose teardown cascades from `parent`
 @since("0.1.0")
 export fn createHost(parent: &Injector, name: Str, providers: Array[Provider]) -> Injector {
-  let local = buildLayer(name, true, providers)
-  let childRef = DestroyRef.create()
-  let childCopy = childRef
-
-  DestroyRef.onDestroy(&parent.destroyHandle, fn() -> () { DestroyRef.destroy(&childCopy) })
-  Injector{name: name, rt: parent.rt, layers: [local].concat(parent.layers), destroyHandle: childRef}
+  attach(parent, buildLayer(name, true, providers))
 }
 
 /// Evaluates one provider using the `ProviderKind` factory dispatch table.

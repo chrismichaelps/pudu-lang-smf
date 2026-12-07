@@ -4,7 +4,9 @@ module PuduLangSmf.Web.Router
 
 import Std.Html.Build as H
 import Std.Map as Map
+import Std.Result as Result
 import Std.Set as Set
+import Std.Sync as Sync
 import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Signals.Computed as Computed
@@ -58,6 +60,9 @@ export type Route = {
 @since("0.1.0")
 export type NavOutcome = Navigated(Str) | Redirected(Str) | GuardRejected(Str) | NotFound(Str)
 
+/** @Smf.Web.Router.ActiveRoute — the activated route paired with the one injector that lives while it is active */
+type ActiveRoute = { route: Route, injector: Injector.Injector }
+
 /** @Smf.Web.Router.Router — reactive signal-backed router managing active path, matched route, and outlet rendering
  *
  * @field env          injector owning the router runtime and route-scoped children
@@ -65,6 +70,7 @@ export type NavOutcome = Navigated(Str) | Redirected(Str) | GuardRejected(Str) |
  * @field currentPath  reactive URL, including any query string
  * @field activeData   reactive values produced by the active route's resolvers
  * @field activeParams reactive path parameters of the active route
+ * @field active       activated route and its live injector, replaced and disposed on each navigation
  */
 
 @since("0.1.0")
@@ -73,7 +79,8 @@ export type Router = {
   routes: Array[Route],
   currentPath: Signal.WritableSignal[Str],
   activeData: Signal.WritableSignal[Map[Str, Str]],
-  activeParams: Signal.WritableSignal[Map[Str, Str]]
+  activeParams: Signal.WritableSignal[Map[Str, Str]],
+  active: Sync.Cell[Option[ActiveRoute]]
 }
 
 /// Creates a declarative `Route` with `path`, `title`, and `render`; override guards/resolvers/providers via spread.
@@ -182,11 +189,31 @@ export fn create(env: &Injector.Injector, routes: Array[Route], initialPath: Str
     routes: routes,
     currentPath: Signal.create(&env.rt, initialPath),
     activeData: Signal.create(&env.rt, Map.empty()),
-    activeParams: Signal.create(&env.rt, Map.empty())
+    activeParams: Signal.create(&env.rt, Map.empty()),
+    active: Sync.cell(None)
   }
   let _ = navigateInternal(&router, initialPath, true, 0)
 
   router
+}
+
+/// The currently activated route, if any navigation has succeeded.
+fn activeRoute(router: &Router) -> Option[ActiveRoute] {
+  Result.unwrapOr(Sync.get(&router.active), None)
+}
+
+/// Builds the `RouteContext` of the active route from the router signals; `tracked` records signal reads.
+fn liveContext(router: &Router, cur: &ActiveRoute, tracked: Bool) -> RouteContext {
+  let raw = if tracked { Signal.get(&router.currentPath) } else { Signal.peek(&router.currentPath) }
+  let split = splitQuery(raw)
+
+  RouteContext {
+    path: split[0],
+    params: if tracked { Signal.get(&router.activeParams) } else { Signal.peek(&router.activeParams) },
+    query: split[1],
+    data: if tracked { Signal.get(&router.activeData) } else { Signal.peek(&router.activeData) },
+    injector: cur.injector
+  }
 }
 
 /// Internal navigation helper supporting initial entry without `canDeactivate` and bounded redirect depth.
@@ -195,28 +222,12 @@ fn navigateInternal(router: &Router, targetUrl: Str, skipDeactivate: Bool, depth
   if depth > 10 { return GuardRejected("redirect-loop:" + targetUrl) }
 
   if !skipDeactivate {
-    let curRaw = Signal.peek(&router.currentPath)
-    let curSplit = splitQuery(curRaw)
+    if let Some(cur) = activeRoute(router) {
+      let curCtx = liveContext(router, &cur, false)
 
-    if let Some(curMatch) = findRoute(&router.routes, curSplit[0]) {
-      let curInj = Injector.createChild(&router.env, "route:" + curMatch[0].path, curMatch[0].providers)
-      let curCtx = RouteContext {
-        path: curSplit[0],
-        params: Signal.peek(&router.activeParams),
-        query: curSplit[1],
-        data: Signal.peek(&router.activeData),
-        injector: curInj
+      for guard in cur.route.canDeactivate {
+        if !guard(&curCtx) { return GuardRejected("canDeactivate:" + cur.route.path) }
       }
-
-      for guard in curMatch[0].canDeactivate {
-        if !guard(&curCtx) {
-          Injector.destroy(&curInj)
-
-          return GuardRejected("canDeactivate:" + curMatch[0].path)
-        }
-      }
-
-      Injector.destroy(&curInj)
     }
   }
 
@@ -257,6 +268,10 @@ fn navigateInternal(router: &Router, targetUrl: Str, skipDeactivate: Bool, depth
 
         resolved = Map.insert(&resolved, res[0], run(&ctx))
       }
+
+      let previous = Result.unwrapOr(Sync.swap(&router.active, Some(ActiveRoute{route: matched, injector: routeInj})), None)
+
+      if let Some(old) = previous { Injector.destroy(&old.injector) }
 
       Signal.set(&router.activeParams, params)
       Signal.set(&router.activeData, resolved)
@@ -354,24 +369,23 @@ export fn validateRoutes(routes: &Array[Route]) -> Validation.ValidationResult {
 /// @returns the outlet container, or a not-found message when nothing matches
 @since("0.1.0")
 export fn outlet(router: &Router) -> H.Node {
-  let raw = Signal.get(&router.currentPath)
-  let split = splitQuery(raw)
+  let path = splitQuery(Signal.get(&router.currentPath))[0]
 
-  match findRoute(&router.routes, split[0]) {
-    case None => H.div().at("data-smf-outlet", "not-found").says("Not found: " + split[0])
-    case Some(found) => {
-      let matched = found[0]
-      let routeInj = Injector.createChild(&router.env, "route:" + matched.path, matched.providers)
-      let ctx = RouteContext {
-        path: split[0],
-        params: Signal.get(&router.activeParams),
-        query: split[1],
-        data: Signal.get(&router.activeData),
-        injector: routeInj
-      }
-      let renderFn = matched.render
+  match activeRoute(router) {
+    case None => H.div().at("data-smf-outlet", "not-found").says("Not found: " + path)
+    case Some(cur) => {
+      let ctx = liveContext(router, &cur, true)
+      let renderFn = cur.route.render
 
-      H.div().at("data-smf-outlet", matched.path).holding([renderFn(&ctx)])
+      H.div().at("data-smf-outlet", cur.route.path).holding([renderFn(&ctx)])
     }
   }
+}
+
+/// Destroys the active route's injector and clears the active route; call when the router is discarded.
+///
+/// @param router router whose active route is released
+@since("0.1.0")
+export fn dispose(router: &Router) -> () {
+  if let Some(old) = Result.unwrapOr(Sync.swap(&router.active, None), None) { Injector.destroy(&old.injector) }
 }

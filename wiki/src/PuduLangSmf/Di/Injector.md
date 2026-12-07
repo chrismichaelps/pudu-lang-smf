@@ -52,6 +52,8 @@ Implements `PuduLangSmf.Di.Injector` within its assigned pure dependency layer, 
 
 - **Q:** Why keep `PuduLangSmf.Di.Injector` isolated in its own pure layer module?
   **A:** Separating `PuduLangSmf.Di.Injector` preserves acyclic dependency layers, keeps every module well below 500 lines, and makes root-cause analysis immediate. _Rejected:_ collapsing unrelated concerns into monolithic files.
+- **Q:** How does a child injector avoid leaking into its parent?
+  **A:** `createChild` and `createHost` share `attach`, which registers the cascade hook on the parent and registers, on the child, a hook that unregisters it. Parent teardown still cascades; child teardown leaves the parent's hook count unchanged. _Rejected:_ weak parent references, which the runtime does not offer.
 
 ## Referenced by
 

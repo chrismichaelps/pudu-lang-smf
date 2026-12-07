@@ -8,6 +8,7 @@ import Std.Map as Map
 import Std.Result as Result
 import Std.Sync as Sync
 import Std.Test as Test
+import PuduLangSmf.Core.DestroyRef as DestroyRef
 import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Di.Token as Token
 import PuduLangSmf.Signals.Computed as Computed
@@ -60,6 +61,74 @@ fn checkRouter() -> Bool {
     && t1 == "User Profile"
     && outHtml.contains("data-smf-outlet=\"/users/:id\"")
     && outHtml.contains("42:billing:bio-42:member")
+}
+
+/// Verifies one route injector per activation: reused by outlet and canDeactivate, disposed on navigation.
+fn checkRouteInjectorLifecycle() -> Bool {
+  let svcTok = Token.create("route.svc", "Route Service")
+  let builds = Sync.counter(0)
+  let env = Smf.createEnvironment("router-life", [])
+  let readSvc = fn(ctx: &Router.RouteContext) -> Str { Result.unwrapOr(Injector.inject(&ctx.injector, &svcTok), "") }
+  let routes = [
+    Router.Route {
+      ..Router.route("/a", "A", fn(ctx: &Router.RouteContext) -> H.Node { H.p().says(readSvc(ctx)) }),
+      providers: [Injector.useFactory(&svcTok, fn(_inj: &Injector.Injector) -> Str {
+            "svc-" + show(Result.unwrapOr(Sync.increment(&builds, 1), 0))
+          })],
+      canDeactivate: [fn(ctx: &Router.RouteContext) -> Bool { readSvc(ctx) == "svc-1" }]
+    },
+    Router.route("/b", "B", fn(_ctx: &Router.RouteContext) -> H.Node { H.p().says("B") })
+  ]
+  let router = Smf.createRouter(&env, routes, "/a")
+  let first = Html.render(&Router.outlet(&router).html())
+  let second = Html.render(&Router.outlet(&router).html())
+  let hooksWhileA = DestroyRef.hookCount(&env.destroyHandle)
+  let left = Router.navigate(&router, "/b")
+  let back = Router.navigate(&router, "/a")
+  let away = Router.navigate(&router, "/b")
+  let hooksAfter = DestroyRef.hookCount(&env.destroyHandle)
+
+  Router.dispose(&router)
+
+  first.contains("svc-1")
+    && second.contains("svc-1")
+    && left == Router.Navigated("/b")
+    && back == Router.Navigated("/a")
+    && away == Router.GuardRejected("canDeactivate:/a")
+    && hooksWhileA == 1
+    && hooksAfter == 1
+    && DestroyRef.hookCount(&env.destroyHandle) == 0
+}
+
+/// Verifies a guard-rejected initial navigation leaves no active route for the outlet to render.
+fn checkRejectedEntryRendersNothing() -> Bool {
+  let env = Smf.createEnvironment("router-reject", [])
+  let routes = [
+    Router.Route {
+      ..Router.route("/vault", "Vault", fn(_ctx: &Router.RouteContext) -> H.Node { H.p().says("Secret") }),
+      canActivate: [fn(_ctx: &Router.RouteContext) -> Bool { false }]
+    }
+  ]
+  let router = Smf.createRouter(&env, routes, "/vault")
+  let html = Html.render(&Router.outlet(&router).html())
+
+  !html.contains("Secret") && html.contains("data-smf-outlet=\"not-found\"") && DestroyRef.hookCount(&env.destroyHandle) == 0
+}
+
+/// Verifies destroyed children unregister from their parent and parent teardown still cascades.
+fn checkDestroyRefUnregister() -> Bool {
+  let parent = DestroyRef.create()
+  let runs = Sync.counter(0)
+  let id = DestroyRef.register(&parent, fn() -> () { let _ = Sync.increment(&runs, 1) })
+  let kept = DestroyRef.register(&parent, fn() -> () { let _ = Sync.increment(&runs, 10) })
+
+  DestroyRef.unregister(&parent, id)
+  DestroyRef.unregister(&parent, 999)
+  DestroyRef.destroy(&parent)
+
+  let late = DestroyRef.register(&parent, fn() -> () { let _ = Sync.increment(&runs, 100) })
+
+  kept != id && late == DestroyRef.RAN_IMMEDIATELY && Result.unwrapOr(Sync.count(&runs), 0) == 110
 }
 
 /// Verifies Template control flow (`when`, `showIf`, keyed `each`, `switchOn`, `classMap`) and Directives.
@@ -121,6 +190,9 @@ fn checkPipes() -> Bool {
 fn main() -> Int {
   let checks = Test.suite("RoutingTemplate", &[
       Test.that("Router handles params, query, redirects, guards, resolvers, route DI, and outlet", checkRouter()),
+      Test.that("Route injector is created once per activation and disposed on navigation", checkRouteInjectorLifecycle()),
+      Test.that("Guard-rejected entry leaves the outlet empty", checkRejectedEntryRendersNothing()),
+      Test.that("DestroyRef unregister removes hooks and late registration runs immediately", checkDestroyRefUnregister()),
       Test.that("Template control flow and Directive composition render cleanly", checkTemplateAndDirectives()),
       Test.that("Pipe memoizes repeated inputs and composes with signals", checkPipes())
     ])

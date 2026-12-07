@@ -29,21 +29,27 @@ export fn navigate(router: &Router, targetUrl: Str) -> NavOutcome
 export fn activeTitle(router: &Router) -> Computed.Computed[Str]
 export fn validateRoutes(routes: &Array[Route]) -> Validation.ValidationResult
 export fn outlet(router: &Router) -> H.Node
+export fn dispose(router: &Router) -> ()
 ```
 
 ## Algorithm
 
-Implements `PuduLangSmf.Web.Router` within its assigned pure dependency layer, preserving typed contracts, lifecycle attributes, and zero upward dependencies.
+The router keeps the activated route and its injector in a `Sync.Cell[Option[ActiveRoute]]`. Navigation runs `canDeactivate` guards against the live route injector, follows redirects with a bounded depth, creates one injector for the candidate route, runs `canActivate` guards and resolvers against it, and on success swaps it in and destroys the previous route injector. A rejected candidate's injector is destroyed immediately. `outlet` renders the active route with its live injector and tracks `currentPath`, `activeParams`, and `activeData`; with no active route (for example a rejected initial entry) it renders the not-found container. `dispose` releases the active route injector.
 
 ## Negative Logic (Prohibited Paths)
 
 - Never import effectful `Std.*` modules; every shipped layer is pure.
 - Never violate the layer catalog in `tools/Layers/Catalog.pudu`.
+- Never create a route injector outside navigation; `outlet` and `canDeactivate` reuse the active one.
 
 ## Grill Log
 
 - **Q:** Why keep `PuduLangSmf.Web.Router` isolated in its own pure layer module?
   **A:** Separating `PuduLangSmf.Web.Router` preserves acyclic dependency layers, keeps every module well below 500 lines, and makes root-cause analysis immediate. _Rejected:_ collapsing unrelated concerns into monolithic files.
+- **Q:** Why store the active route injector on the router?
+  **A:** Creating injectors in `outlet` and `canDeactivate` instantiated route-scoped providers several times per activation, gave guards a different service instance than the rendered view, and never released them. One injector per activation fixes all three. _Rejected:_ caching by route path, which would keep state alive across separate activations.
+- **Q:** Why does the outlet render from the active route rather than `currentPath`?
+  **A:** A guard-rejected initial entry still leaves `currentPath` at the requested URL; rendering by path would show a route whose guard refused it. _Rejected:_ resetting `currentPath`, which would lose the requested URL.
 
 ## Referenced by
 

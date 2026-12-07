@@ -5,6 +5,10 @@ tags: [changelog]
 
 # Changelog
 
+## 2026-12-07 — Router Route Injector Lifecycle
+
+- Router keeps one injector per route activation, reused by `outlet` and `canDeactivate` and disposed on navigation; added `Router.dispose`. `DestroyRef` gains `register`, `unregister`, `hookCount`, and `RAN_IMMEDIATELY`, and serializes state updates; child injectors unregister their parent cascade hook when destroyed.
+
 ## 2026-12-06 — JSDoc-style Doc Tags
 
 - Adopted `@param`, `@returns`, and `@field` doc tags (preserved by `pudu doc`); documented in `grammar/pudu` and applied to every exported module API across `Core`, `Di`, `Signals`, `Resource`, `Store`, `Forms`, `Testing`, `Web`, and the root facade.
