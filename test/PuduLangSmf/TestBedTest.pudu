@@ -17,7 +17,7 @@ import PuduLangSmf.Web.Component as Component
 
 /// Verifies child TestBed overrides never mutate parent providers.
 fn checkOverrideIsolation() -> Bool {
-  let apiTok = Token.create("api.url", "API URL")
+  let apiTok = Token.create[Str]("api.url", "API URL")
   let base = Smf.testBed("base", [Injector.useValue(&apiTok, "https://prod.example")])
   let mocked = TestBed.overrideValue(&base, &apiTok, "https://mock.local")
   let baseVal = Result.unwrapOr(TestBed.inject(&base, &apiTok), "")
@@ -30,7 +30,7 @@ fn checkOverrideIsolation() -> Bool {
 
 /// Verifies TestBed mounts components, flushes tracked effects, and cascades teardown.
 fn checkMountAndFlush() -> Bool {
-  let labelTok = Token.create("widget.label", "Widget Label")
+  let labelTok = Token.create[Str]("widget.label", "Widget Label")
   var bed = TestBed.configure("widget", [Injector.useValue(&labelTok, "Ready")])
   let count = Smf.signal(&bed.env, 1)
   let runs = Sync.counter(0)

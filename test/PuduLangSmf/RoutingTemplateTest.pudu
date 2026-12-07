@@ -22,7 +22,7 @@ import PuduLangSmf.Web.Template as Template
 
 /// Verifies parameterized routes, query params, redirects, guards, resolvers, route DI, and outlet rendering.
 fn checkRouter() -> Bool {
-  let roleTok = Token.create("route.role", "Route Role")
+  let roleTok = Token.create[Str]("route.role", "Route Role")
   let env = Smf.createEnvironment("router-app", [Injector.useValue(&roleTok, "guest")])
   let routes = [
     Router.route("/", "Home", fn(_ctx: &Router.RouteContext) -> H.Node { H.h1().says("Home") }),
@@ -65,7 +65,7 @@ fn checkRouter() -> Bool {
 
 /// Verifies one route injector per activation: reused by outlet and canDeactivate, disposed on navigation.
 fn checkRouteInjectorLifecycle() -> Bool {
-  let svcTok = Token.create("route.svc", "Route Service")
+  let svcTok = Token.create[Str]("route.svc", "Route Service")
   let builds = Sync.counter(0)
   let env = Smf.createEnvironment("router-life", [])
   let readSvc = fn(ctx: &Router.RouteContext) -> Str { Result.unwrapOr(Injector.inject(&ctx.injector, &svcTok), "") }

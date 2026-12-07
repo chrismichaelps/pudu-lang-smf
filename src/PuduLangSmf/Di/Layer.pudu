@@ -24,6 +24,7 @@ export type LayerError =
  * @field requires  upstream token IDs resolved before this node builds
  * @field provider  injector binding used to instantiate the service
  * @field onRelease optional teardown hook run when the built injector is destroyed
+ * @field reexport  resolves the built value from the internal injector as a typed value provider
  */
 
 @since("0.1.0")
@@ -31,7 +32,8 @@ export type LayerNode = {
   tokenId: Str,
   requires: Array[Str],
   provider: Injector.Provider,
-  onRelease: Option[Callback]
+  onRelease: Option[Callback],
+  reexport: fn(&Injector.Injector) -> Injector.Provider
 }
 
 /** @Smf.Di.Layer.ServiceLayer — composable DAG of service providers and their upstream requirements
@@ -46,79 +48,61 @@ export type ServiceLayer = {
   exposed: Set[Str]
 }
 
+/// Wraps one typed provider as a single-node layer exposing `tok`.
+fn single[T](tok: &Token.InjectionToken[T], requires: Array[Token.TokenRef], provider: Injector.Provider, onRelease: Option[Callback]) -> ServiceLayer {
+  let typed = *tok
+  let node = LayerNode {
+    tokenId: tok.id,
+    requires: requires.map(|r: Token.TokenRef| r.id),
+    provider: provider,
+    onRelease: onRelease,
+    reexport: fn(internal: &Injector.Injector) -> Injector.Provider {
+      match Injector.inject(internal, &typed) {
+        case Ok(built) => Injector.useValue(&typed, built)
+        case Err(_) => provider
+      }
+    }
+  }
+
+  ServiceLayer{nodes: [node], exposed: setOf([tok.id])}
+}
+
 /// Lifts a static value into a self-contained service layer with no upstream requirements.
 ///
 /// @param tok   token identifying the provided service
 /// @param value constant value bound to `tok`
 /// @returns a single-node layer exposing `tok`
 @since("0.1.0")
-export fn succeed(tok: &Token.InjectionToken, value: Str) -> ServiceLayer {
-  let node = LayerNode {
-    tokenId: tok.id,
-    requires: [],
-    provider: Injector.useValue(tok, value),
-    onRelease: None
-  }
-
-  ServiceLayer{nodes: [node], exposed: setOf([tok.id])}
+export fn succeed[T](tok: &Token.InjectionToken[T], value: T) -> ServiceLayer {
+  single(tok, [], Injector.useValue(tok, value), None)
 }
 
 /// Creates a service layer whose factory depends on the tokens listed in `requires`.
 ///
 /// @param tok      token identifying the produced service
-/// @param requires upstream tokens that must be resolved before `factory` runs
+/// @param requires upstream token references (`Token.ref`) that must be resolved before `factory` runs
 /// @param factory  builds the service value from the active injector
 /// @returns a single-node layer exposing `tok`
 @since("0.1.0")
-export fn fromFactory(
-  tok: &Token.InjectionToken,
-  requires: Array[Token.InjectionToken],
-  factory: fn(&Injector.Injector) -> Str
-) -> ServiceLayer {
-  var reqIds: Array[Str] = []
-
-  for req in requires {
-    reqIds = reqIds.push(req.id)
-  }
-
-  let node = LayerNode {
-    tokenId: tok.id,
-    requires: reqIds,
-    provider: Injector.useFactory(tok, factory),
-    onRelease: None
-  }
-
-  ServiceLayer{nodes: [node], exposed: setOf([tok.id])}
+export fn fromFactory[T](tok: &Token.InjectionToken[T], requires: Array[Token.TokenRef], factory: fn(&Injector.Injector) -> T) -> ServiceLayer {
+  single(tok, requires, Injector.useFactory(tok, factory), None)
 }
 
 /// Creates a scoped service layer whose `release` callback runs automatically when the built injector is destroyed.
 ///
 /// @param tok      token identifying the produced service
-/// @param requires upstream tokens that must be resolved before `acquire` runs
+/// @param requires upstream token references (`Token.ref`) that must be resolved before `acquire` runs
 /// @param acquire  builds the service value from the active injector
 /// @param release  cleanup callback registered on the built injector's `DestroyRef`
 /// @returns a single-node layer exposing `tok` with a teardown hook
 @since("0.1.0")
-export fn scoped(
-  tok: &Token.InjectionToken,
-  requires: Array[Token.InjectionToken],
-  acquire: fn(&Injector.Injector) -> Str,
+export fn scoped[T](
+  tok: &Token.InjectionToken[T],
+  requires: Array[Token.TokenRef],
+  acquire: fn(&Injector.Injector) -> T,
   release: Callback
 ) -> ServiceLayer {
-  var reqIds: Array[Str] = []
-
-  for req in requires {
-    reqIds = reqIds.push(req.id)
-  }
-
-  let node = LayerNode {
-    tokenId: tok.id,
-    requires: reqIds,
-    provider: Injector.useFactory(tok, acquire),
-    onRelease: Some(release)
-  }
-
-  ServiceLayer{nodes: [node], exposed: setOf([tok.id])}
+  single(tok, requires, Injector.useFactory(tok, acquire), Some(release))
 }
 
 /// Merges node lists, letting right-hand definitions override matching token IDs while preserving order.
@@ -281,7 +265,7 @@ export fn validate(layer: &ServiceLayer) -> Result[Array[Str], LayerError] {
 /// @param tok   token to look up
 /// @returns `true` when the token is part of the layer's public surface
 @since("0.1.0")
-export fn isExposed(layer: &ServiceLayer, tok: &Token.InjectionToken) -> Bool {
+export fn isExposed[T](layer: &ServiceLayer, tok: &Token.InjectionToken[T]) -> Bool {
   tok.id in layer.exposed
 }
 
@@ -346,12 +330,9 @@ export fn build(name: Str, layer: &ServiceLayer) -> Result[Injector.Injector, La
 
   for node in ordered {
     if node.tokenId in layer.exposed {
-      let tok = Token.create(node.tokenId, node.tokenId)
+      let reexport = node.reexport
 
-      match Injector.inject(&internalEnv, &tok) {
-        case Ok(val) => exposedProviders = exposedProviders.push(Injector.useValue(&tok, val))
-        case Err(_) => exposedProviders = exposedProviders.push(node.provider)
-      }
+      exposedProviders = exposedProviders.push(reexport(&internalEnv))
     }
   }
 
@@ -375,14 +356,14 @@ export fn build(name: Str, layer: &ServiceLayer) -> Result[Injector.Injector, La
 /// @param parent       injector providing the runtime and ancestor chain
 /// @param name         child injector name used for diagnostics
 /// @param layer        service graph to order and instantiate
-/// @param parentTokens tokens that `parent` can satisfy for this layer
+/// @param parentTokens token references that `parent` can satisfy for this layer
 /// @returns the built child injector, or a `LayerError` for missing requirements or cycles
 @since("0.1.0")
 export fn buildChild(
   parent: &Injector.Injector,
   name: Str,
   layer: &ServiceLayer,
-  parentTokens: Array[Token.InjectionToken]
+  parentTokens: Array[Token.TokenRef]
 ) -> Result[Injector.Injector, LayerError] {
   var external: Set[Str] = Set.empty()
 

@@ -31,15 +31,15 @@ fn checkStateAttributes() -> Bool {
 
 /// Verifies Layer.provideMerge wires upstream dependencies, validates topological order, and runs scoped release on destroy.
 fn checkLayerGraphAndScopedRelease() -> Bool {
-  let cfgTok = Token.create("cfg.url", "Config URL")
-  let dbTok = Token.create("db.pool", "DB Pool")
-  let repoTok = Token.create("user.repo", "User Repo")
+  let cfgTok = Token.create[Str]("cfg.url", "Config URL")
+  let dbTok = Token.create[Str]("db.pool", "DB Pool")
+  let repoTok = Token.create[Str]("user.repo", "User Repo")
   let closed = Sync.counter(0)
   let cfgLayer = Layer.succeed(&cfgTok, "postgres://local")
-  let dbLayer = Layer.scoped(&dbTok, [cfgTok], fn(inj: &Injector.Injector) -> Str {
+  let dbLayer = Layer.scoped(&dbTok, [Token.ref(&cfgTok)], fn(inj: &Injector.Injector) -> Str {
       "pool(" + Result.unwrapOr(Injector.inject(inj, &cfgTok), "missing") + ")"
     }, fn() -> () { let _ = Sync.increment(&closed, 1) })
-  let repoLayer = Layer.fromFactory(&repoTok, [dbTok], fn(inj: &Injector.Injector) -> Str {
+  let repoLayer = Layer.fromFactory(&repoTok, [Token.ref(&dbTok)], fn(inj: &Injector.Injector) -> Str {
       "repo->" + Result.unwrapOr(Injector.inject(inj, &dbTok), "missing")
     })
   let infra = Layer.provideMerge(&dbLayer, &cfgLayer)
@@ -66,15 +66,15 @@ fn checkLayerGraphAndScopedRelease() -> Bool {
 
 /// Verifies Layer.validate catches missing requirements and cyclic dependencies before build.
 fn checkLayerValidationErrors() -> Bool {
-  let aTok = Token.create("svc.a", "Service A")
-  let bTok = Token.create("svc.b", "Service B")
-  let missingLayer = Layer.fromFactory(&aTok, [bTok], fn(_inj: &Injector.Injector) -> Str { "a" })
+  let aTok = Token.create[Str]("svc.a", "Service A")
+  let bTok = Token.create[Str]("svc.b", "Service B")
+  let missingLayer = Layer.fromFactory(&aTok, [Token.ref(&bTok)], fn(_inj: &Injector.Injector) -> Str { "a" })
   let missingOk = match Layer.validate(&missingLayer) {
     case Err(Layer.MissingRequirement(svc, req)) => svc == "svc.a" && req == "svc.b"
     case _ => false
   }
-  let cycleA = Layer.fromFactory(&aTok, [bTok], fn(_inj: &Injector.Injector) -> Str { "a" })
-  let cycleB = Layer.fromFactory(&bTok, [aTok], fn(_inj: &Injector.Injector) -> Str { "b" })
+  let cycleA = Layer.fromFactory(&aTok, [Token.ref(&bTok)], fn(_inj: &Injector.Injector) -> Str { "a" })
+  let cycleB = Layer.fromFactory(&bTok, [Token.ref(&aTok)], fn(_inj: &Injector.Injector) -> Str { "b" })
   let cyclic = Layer.merge(&cycleA, &cycleB)
   let cycleOk = match Layer.validate(&cyclic) {
     case Err(Layer.CyclicLayer(_)) => true

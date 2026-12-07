@@ -240,9 +240,9 @@ fn checkComponentDirectiveTemplateAndLayout() -> Bool {
     Router.route("/", "Home", fn(_ctx: &Router.RouteContext) -> H.Node { H.p().says("Home") }),
     Router.route("**", "404", fn(_ctx: &Router.RouteContext) -> H.Node { H.p().says("404") })
   ]
-  let aTok = Token.create("svc.a", "A")
-  let bTok = Token.create("svc.b", "B")
-  let badLayer = Layer.fromFactory(&aTok, [bTok], fn(_inj: &Injector.Injector) -> Str { "a" })
+  let aTok = Token.create[Str]("svc.a", "A")
+  let bTok = Token.create[Str]("svc.b", "B")
+  let badLayer = Layer.fromFactory(&aTok, [Token.ref(&bTok)], fn(_inj: &Injector.Injector) -> Str { "a" })
   let goodLayer = Layer.succeed(&aTok, "ok")
   let goodShell = AppLayout.shell("Pudu App", "/", [AppLayout.NavItem{href: "/ok", label: "Ok"}], "Footer")
   let badDefer = Defer.DeferSpec {

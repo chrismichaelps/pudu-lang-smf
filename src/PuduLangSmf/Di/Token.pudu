@@ -1,26 +1,56 @@
-/** @Smf.Di.Token — typed tree-shakable InjectionToken and resolution InjectOptions */
+/** @Smf.Di.Token — typed tree-shakable InjectionToken[T], MultiToken[T], and resolution InjectOptions */
 @since("0.1.0")
 module PuduLangSmf.Di.Token
 
+import Std.Result as Result
+import Std.Sync as Sync
 import PuduLangSmf.Core.Kind as Kind
 
-/** @Smf.Di.Token.InjectionToken — strongly identified dependency key with optional tree-shakable factory
+/** @Smf.Di.Token.Slots — per-request typed hand-off between an erased provider binding and `inject`
  *
- * @field id         stable unique token identifier
- * @field label      human-readable token label for diagnostics
- * @field providedIn default scope where a tree-shakable factory is instantiated
- * @field multi      whether the token collects an array of registered values
- * @field factory    optional default factory used when the token is unbound
+ * @field held in-flight values keyed by request key, removed by the request that reads them
+ * @field lock serializes every read-modify-write of `held`
  */
 
 @since("0.1.0")
-export type InjectionToken = {
+export type Slots[T] = { held: Sync.Cell[Map[Str, T]], lock: Sync.Mutex }
+
+/** @Smf.Di.Token.InjectionToken — typed dependency key with an optional tree-shakable default factory
+ *
+ * @field id         stable unique token identifier
+ * @field label      human-readable token label for diagnostics
+ * @field providedIn scope that memoizes the default factory's value
+ * @field factory    optional default factory used when the token is unbound
+ * @field slots      typed hand-off used by `Injector.inject`; never read directly
+ */
+
+@since("0.1.0")
+export type InjectionToken[T] = {
   id: Str,
   label: Str,
   providedIn: Kind.ProvidedIn,
-  multi: Bool,
-  factory: Option[fn() -> Str]
+  factory: Option[fn() -> T],
+  slots: Slots[T]
 }
+
+/** @Smf.Di.Token.MultiToken — typed extension-point key collecting every registered value
+ *
+ * @field id    stable unique token identifier
+ * @field label human-readable token label for diagnostics
+ * @field slots typed hand-off used by `Injector.injectMulti`; never read directly
+ */
+
+@since("0.1.0")
+export type MultiToken[T] = { id: Str, label: Str, slots: Slots[Array[T]] }
+
+/** @Smf.Di.Token.TokenRef — type-erased token identity for dependency lists and diagnostics
+ *
+ * @field id    token identifier
+ * @field label token label
+ */
+
+@since("0.1.0")
+export type TokenRef = { id: Str, label: Str }
 
 /** @Smf.Di.Token.InjectOptions — hierarchical resolution modifiers (optional, self, skipSelf, host)
  *
@@ -38,39 +68,76 @@ export type InjectOptions = {
   host: Bool
 }
 
-/// Defines a standard dependency token without a default factory.
+/// Creates an empty typed hand-off.
+fn emptySlots[T]() -> Slots[T] { Slots{held: Sync.cell(mapOf([])), lock: Sync.mutex()} }
+
+/// Defines a typed dependency token without a default factory.
 ///
 /// @param id    stable unique token identifier
 /// @param label human-readable token label for diagnostics
 /// @returns a root-scoped single-value token
 @since("0.1.0")
-export fn create(id: Str, label: Str) -> InjectionToken {
-  InjectionToken{id: id, label: label, providedIn: Kind.Root, multi: false, factory: None}
+export fn create[T](id: Str, label: Str) -> InjectionToken[T] {
+  InjectionToken{id: id, label: label, providedIn: Kind.Root, factory: None, slots: emptySlots()}
 }
 
-/// Defines a tree-shakable token that self-provides via `factory` in the given `ProvidedIn` scope.
+/// Defines a tree-shakable token that self-provides via `factory`, memoized in the `providedIn` scope.
 ///
 /// @param id         stable unique token identifier
 /// @param label      human-readable token label for diagnostics
-/// @param providedIn default scope where `factory` is instantiated
+/// @param providedIn scope that memoizes the factory's value
 /// @param factory    zero-argument default factory used when the token is unbound
 /// @returns a single-value token with a default factory
 @since("0.1.0")
-export fn withFactory(id: Str, label: Str, providedIn: Kind.ProvidedIn, factory: fn() -> Str) -> InjectionToken {
-  InjectionToken{id: id, label: label, providedIn: providedIn, multi: false, factory: Some(factory)}
+export fn withFactory[T](id: Str, label: Str, providedIn: Kind.ProvidedIn, factory: fn() -> T) -> InjectionToken[T] {
+  InjectionToken{id: id, label: label, providedIn: providedIn, factory: Some(factory), slots: emptySlots()}
 }
 
-/// Defines a multi-provider extension-point token collecting an array of registered values.
+/// Defines a typed multi-provider extension-point token.
 ///
 /// @param id    stable unique token identifier
 /// @param label human-readable token label for diagnostics
-/// @returns an environment-scoped multi-value token
+/// @returns a token collecting every registered value
 @since("0.1.0")
-export fn multi(id: Str, label: Str) -> InjectionToken {
-  InjectionToken{id: id, label: label, providedIn: Kind.Environment, multi: true, factory: None}
+export fn multi[T](id: Str, label: Str) -> MultiToken[T] { MultiToken{id: id, label: label, slots: emptySlots()} }
+
+/// Erases a token's value type for dependency lists.
+///
+/// @param tok token to identify
+/// @returns the token's identity
+@since("0.1.0")
+export fn ref[T](tok: &InjectionToken[T]) -> TokenRef { TokenRef{id: tok.id, label: tok.label} }
+
+/// Stores `value` for the request `key`.
+///
+/// @param slots hand-off receiving the value
+/// @param key   request key owned by one in-flight resolution
+/// @param value resolved value
+@since("0.1.0")
+export fn put[T](slots: &Slots[T], key: Str, value: T) -> () {
+  let _ = Sync.withLock(&slots.lock, fn() -> () {
+      let cur = Result.unwrapOr(Sync.get(&slots.held), mapOf([]))
+      let _ = Sync.set(&slots.held, cur.insert(key, value))
+    })
 }
 
-/// Default resolution options: required, bubbles up through the full injector hierarchy.
+/// Removes and returns the value stored for the request `key`.
+///
+/// @param slots hand-off holding the value
+/// @param key   request key owned by one in-flight resolution
+/// @returns the stored value, or `None` when nothing was delivered
+@since("0.1.0")
+export fn take[T](slots: &Slots[T], key: Str) -> Option[T] {
+  Result.unwrapOr(Sync.withLock(&slots.lock, fn() -> Option[T] {
+        let cur = Result.unwrapOr(Sync.get(&slots.held), mapOf([]))
+        let found = cur.get(key)
+        let _ = Sync.set(&slots.held, cur.remove(key))
+
+        found
+      }), None)
+}
+
+/// Default resolution modifiers: required, full upward traversal.
 ///
 /// @returns options with every modifier disabled
 @since("0.1.0")
@@ -78,25 +145,25 @@ export fn defaultOptions() -> InjectOptions {
   InjectOptions{optional: false, self: false, skipSelf: false, host: false}
 }
 
-/// Optional resolution modifier: returns `Ok(None)` instead of an error when unbound.
+/// Optional resolution modifier returning `None` when the token is unbound.
 ///
 /// @returns default options with `optional` enabled
 @since("0.1.0")
 export fn optional() -> InjectOptions { InjectOptions{..defaultOptions(), optional: true} }
 
-/// Self resolution modifier: checks only the current injector without bubbling to parents.
+/// Self-only resolution modifier restricting lookup to the current injector.
 ///
 /// @returns default options with `self` enabled
 @since("0.1.0")
 export fn selfOnly() -> InjectOptions { InjectOptions{..defaultOptions(), self: true} }
 
-/// SkipSelf resolution modifier: skips the current injector and starts lookup at the parent.
+/// Skip-self resolution modifier starting lookup at the parent injector.
 ///
 /// @returns default options with `skipSelf` enabled
 @since("0.1.0")
 export fn skipSelf() -> InjectOptions { InjectOptions{..defaultOptions(), skipSelf: true} }
 
-/// Host resolution modifier: stops upward traversal at the nearest host boundary.
+/// Host-bounded resolution modifier stopping at the nearest host boundary.
 ///
 /// @returns default options with `host` enabled
 @since("0.1.0")

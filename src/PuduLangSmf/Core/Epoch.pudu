@@ -65,6 +65,13 @@ export fn bump(rt: &Runtime) -> Int { Result.unwrapOr(Sync.atomicIntFetchAdd(&rt
 @since("0.1.0")
 export fn allocId(rt: &Runtime) -> Int { Result.unwrapOr(Sync.atomicIntFetchAdd(&rt.nextId, 1), 1) }
 
+/// Identity of `rt`, distinct from every other live runtime; pairs with `allocId` to key cross-runtime state.
+///
+/// @param rt runtime to identify
+/// @returns the handle number of the runtime's identifier counter
+@since("0.1.0")
+export fn identity(rt: &Runtime) -> Int { rt.nextId.token }
+
 /// Records that the active consumer in `rt` read `producer`; no-op outside a capture frame or inside `untracked`.
 ///
 /// @param rt       runtime holding the capture stack

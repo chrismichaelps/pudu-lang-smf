@@ -1,8 +1,9 @@
-/** @Smf.Di.Injector — hierarchical dependency injection with multi-providers, modifiers, and isolated runtime */
+/** @Smf.Di.Injector — typed hierarchical dependency injection with multi-providers, modifiers, scoped defaults, and isolated runtime */
 @since("0.1.0")
 module PuduLangSmf.Di.Injector
 
 import Std.Map as Map
+import Std.Option as Option
 import Std.Result as Result
 import Std.Sync as Sync
 import PuduLangSmf.Constants.Limits as Limits
@@ -16,35 +17,38 @@ import PuduLangSmf.Di.Token as Token
 export type DiError
   = NotFound(Str)
   | AliasCycle(Str)
-  | MultiMismatch(Str)
 
-/** @Smf.Di.Injector.Provider — binding entry dispatched by Core.Kind.ProviderKind
+/** @Smf.Di.Injector.Binding — one provider instantiated in one layer; writes its value into the token hand-off
  *
- * @field kind        instantiation strategy for this provider
- * @field tokenId     identifier of the token being bound
- * @field value       literal value used by value and multi-value providers
- * @field factory     factory used by factory and multi-factory providers
- * @field aliasTarget token ID resolved by an alias provider
- * @field multi       whether the provider appends to a multi extension point
+ * @field deliver resolves the value against the binding's own layer view and stores it under the request key
+ */
+
+type Binding = { deliver: fn(&Injector, Str, Int) -> Result[(), DiError] }
+
+/** @Smf.Di.Injector.Provider — type-erased binding recipe dispatched by Core.Kind.ProviderKind
+ *
+ * @field kind    instantiation strategy for this provider
+ * @field tokenId identifier of the token being bound
+ * @field multi   whether the provider appends to a multi extension point
+ * @field bind    creates a fresh binding, with its own factory memo, for each layer that holds the provider
  */
 
 @since("0.1.0")
 export type Provider = {
   kind: Kind.ProviderKind,
   tokenId: Str,
-  value: Str,
-  factory: fn(&Injector) -> Str,
-  aliasTarget: Str,
-  multi: Bool
+  multi: Bool,
+  bind: fn() -> Binding
 }
 
 /** @Smf.Di.Injector.Layer — one node in an injector's ancestor chain */
 type Layer = {
   name: Str,
   isHost: Bool,
-  singles: Map[Str, Provider],
-  multis: Map[Str, Array[Provider]],
-  cache: Sync.Cell[Map[Str, Str]]
+  isEnvironment: Bool,
+  singles: Map[Str, Binding],
+  multis: Map[Str, Array[Binding]],
+  defaults: Sync.Cell[Map[Str, Binding]]
 }
 
 /** @Smf.Di.Injector.Injector — hierarchical DI container owning an isolated reactive Runtime and DestroyRef
@@ -63,8 +67,33 @@ export type Injector = {
   destroyHandle: DestroyRef.DestroyRef
 }
 
-/// Default empty factory for value/alias providers.
-fn noFactory(_inj: &Injector) -> Str { "" }
+/// A fresh key owned by one in-flight resolution, unique across live runtimes.
+fn requestKey(inj: &Injector) -> Str { show(Epoch.identity(&inj.rt)) + ":" + show(Epoch.allocId(&inj.rt)) }
+
+/// The injector as seen from layer `idx`: the bound layer and its ancestors only.
+fn viewFrom(inj: &Injector, idx: Int) -> Injector { Injector{..*inj, layers: inj.layers.slice(idx, inj.layers.length())} }
+
+/// A binding that builds its value once with `make` and serves the memoized value afterwards.
+fn memoBinding[T](slots: Token.Slots[T], make: fn(&Injector) -> T) -> Binding {
+  let memo: Sync.Cell[Option[T]] = Sync.cell(None)
+
+  Binding {
+    deliver: fn(view: &Injector, key: Str, _depth: Int) -> Result[(), DiError] {
+      let value = match Result.unwrapOr(Sync.get(&memo), None) {
+        case Some(held) => held
+        case None => {
+          let built = make(view)
+          let _ = Sync.set(&memo, Some(built))
+
+          built
+        }
+      }
+
+      Token.put(&slots, key, value)
+      Ok(())
+    }
+  }
+}
 
 /// Binds a constant value to `tok`.
 ///
@@ -72,28 +101,74 @@ fn noFactory(_inj: &Injector) -> Str { "" }
 /// @param value constant value returned on every resolution
 /// @returns a value provider for `tok`
 @since("0.1.0")
-export fn useValue(tok: &Token.InjectionToken, value: Str) -> Provider {
-  Provider{kind: Kind.UseValue, tokenId: tok.id, value: value, factory: noFactory, aliasTarget: "", multi: false}
+export fn useValue[T](tok: &Token.InjectionToken[T], value: T) -> Provider {
+  let slots = tok.slots
+
+  Provider {
+    kind: Kind.UseValue,
+    tokenId: tok.id,
+    multi: false,
+    bind: fn() -> Binding {
+      Binding {
+        deliver: fn(_view: &Injector, key: Str, _depth: Int) -> Result[(), DiError] {
+          Token.put(&slots, key, value)
+          Ok(())
+        }
+      }
+    }
+  }
 }
 
-/// Binds a factory function to `tok`, memoized per injector layer.
+/// Binds a factory to `tok`, built once per layer that holds the provider; its dependencies resolve from that layer.
 ///
 /// @param tok  token receiving the binding
-/// @param make factory invoked once per layer and cached
+/// @param make factory invoked once per layer and memoized
 /// @returns a factory provider for `tok`
 @since("0.1.0")
-export fn useFactory(tok: &Token.InjectionToken, make: fn(&Injector) -> Str) -> Provider {
-  Provider{kind: Kind.UseFactory, tokenId: tok.id, value: "", factory: make, aliasTarget: "", multi: false}
+export fn useFactory[T](tok: &Token.InjectionToken[T], make: fn(&Injector) -> T) -> Provider {
+  let slots = tok.slots
+
+  Provider{kind: Kind.UseFactory, tokenId: tok.id, multi: false, bind: fn() -> Binding { memoBinding(slots, make) }}
 }
 
-/// Aliases `tok` to resolve through `target`.
+/// Aliases `tok` to resolve through `target`, which must carry the same value type.
 ///
 /// @param tok    token receiving the alias binding
 /// @param target token whose resolved value is returned
 /// @returns an alias provider for `tok`
 @since("0.1.0")
-export fn useExisting(tok: &Token.InjectionToken, target: &Token.InjectionToken) -> Provider {
-  Provider{kind: Kind.UseExisting, tokenId: tok.id, value: "", factory: noFactory, aliasTarget: target.id, multi: false}
+export fn useExisting[T](tok: &Token.InjectionToken[T], target: &Token.InjectionToken[T]) -> Provider {
+  let slots = tok.slots
+  let aliased = *target
+
+  Provider {
+    kind: Kind.UseExisting,
+    tokenId: tok.id,
+    multi: false,
+    bind: fn() -> Binding {
+      Binding {
+        deliver: fn(view: &Injector, key: Str, depth: Int) -> Result[(), DiError] {
+          let value = resolveAt(view, &aliased, Token.defaultOptions(), depth + 1) ?
+
+          Token.put(&slots, key, value)
+          Ok(())
+        }
+      }
+    }
+  }
+}
+
+/// Appends a binding that adds one entry to the request's collected array.
+fn appendBinding[T](slots: Token.Slots[Array[T]], make: fn(&Injector) -> T) -> Binding {
+  Binding {
+    deliver: fn(view: &Injector, key: Str, _depth: Int) -> Result[(), DiError] {
+      let entry = make(view)
+      let sofar = Option.unwrapOr(Token.take(&slots, key), [])
+
+      Token.put(&slots, key, sofar.push(entry))
+      Ok(())
+    }
+  }
 }
 
 /// Appends a value to a multi-provider extension-point token.
@@ -102,49 +177,53 @@ export fn useExisting(tok: &Token.InjectionToken, target: &Token.InjectionToken)
 /// @param value value appended to the collected array
 /// @returns a multi-value provider for `tok`
 @since("0.1.0")
-export fn useMultiValue(tok: &Token.InjectionToken, value: Str) -> Provider {
-  Provider{kind: Kind.Multi, tokenId: tok.id, value: value, factory: noFactory, aliasTarget: "", multi: true}
+export fn useMultiValue[T](tok: &Token.MultiToken[T], value: T) -> Provider {
+  let slots = tok.slots
+
+  Provider{kind: Kind.Multi, tokenId: tok.id, multi: true, bind: fn() -> Binding { appendBinding(slots, fn(_view: &Injector) -> T { value }) }}
 }
 
-/// Appends a factory entry to a multi-provider extension-point token.
+/// Appends a factory entry to a multi-provider extension-point token; the factory runs on every collection.
 ///
 /// @param tok  multi token receiving the entry
 /// @param make factory producing the appended value
 /// @returns a multi-factory provider for `tok`
 @since("0.1.0")
-export fn useMultiFactory(tok: &Token.InjectionToken, make: fn(&Injector) -> Str) -> Provider {
-  Provider{kind: Kind.Multi, tokenId: tok.id, value: "", factory: make, aliasTarget: "", multi: true}
+export fn useMultiFactory[T](tok: &Token.MultiToken[T], make: fn(&Injector) -> T) -> Provider {
+  let slots = tok.slots
+
+  Provider{kind: Kind.Multi, tokenId: tok.id, multi: true, bind: fn() -> Binding { appendBinding(slots, make) }}
 }
 
-/// Builds one injector layer from a list of providers.
-fn buildLayer(name: Str, isHost: Bool, providers: Array[Provider]) -> Layer {
-  var singles: Map[Str, Provider] = Map.empty()
-  var multis: Map[Str, Array[Provider]] = Map.empty()
+/// Builds one injector layer, instantiating a fresh binding for every provider.
+fn buildLayer(name: Str, isHost: Bool, isEnvironment: Bool, providers: Array[Provider]) -> Layer {
+  var singles: Map[Str, Binding] = mapOf([])
+  var multis: Map[Str, Array[Binding]] = mapOf([])
 
   for prov in providers {
-    if prov.multi || prov.kind == Kind.Multi {
-      let existing = Map.getOr(&multis, prov.tokenId, [])
+    let make = prov.bind
 
-      multis = Map.insert(&multis, prov.tokenId, existing.push(prov))
+    if prov.multi {
+      multis = multis.insert(prov.tokenId, Map.getOr(&multis, prov.tokenId, []).push(make()))
     } else {
-      singles = Map.insert(&singles, prov.tokenId, prov)
+      singles = singles.insert(prov.tokenId, make())
     }
   }
 
-  Layer{name: name, isHost: isHost, singles: singles, multis: multis, cache: Sync.cell(Map.empty())}
+  Layer{name: name, isHost: isHost, isEnvironment: isEnvironment, singles: singles, multis: multis, defaults: Sync.cell(mapOf([]))}
 }
 
 /// Creates a root `EnvironmentInjector` owning its own isolated reactive `Runtime` and `DestroyRef`.
 ///
 /// @param name      environment name used for diagnostics
 /// @param providers root provider bindings
-/// @returns a root injector with a single host layer
+/// @returns a root injector with a single environment layer
 @since("0.1.0")
 export fn createEnvironment(name: Str, providers: Array[Provider]) -> Injector {
   Injector {
     name: name,
     rt: Epoch.create(),
-    layers: [buildLayer(name, true, providers)],
+    layers: [buildLayer(name, true, true, providers)],
     destroyHandle: DestroyRef.create()
   }
 }
@@ -169,7 +248,7 @@ fn attach(parent: &Injector, local: Layer) -> Injector {
 /// @returns a child injector whose teardown cascades from `parent`
 @since("0.1.0")
 export fn createChild(parent: &Injector, name: Str, providers: Array[Provider]) -> Injector {
-  attach(parent, buildLayer(name, false, providers))
+  attach(parent, buildLayer(name, false, false, providers))
 }
 
 /// Creates a host-boundary child injector (stops `hostOnly` resolution).
@@ -180,70 +259,104 @@ export fn createChild(parent: &Injector, name: Str, providers: Array[Provider]) 
 /// @returns a host injector whose teardown cascades from `parent`
 @since("0.1.0")
 export fn createHost(parent: &Injector, name: Str, providers: Array[Provider]) -> Injector {
-  attach(parent, buildLayer(name, true, providers))
+  attach(parent, buildLayer(name, true, false, providers))
 }
 
-/// Evaluates one provider using the `ProviderKind` factory dispatch table.
-/// Zero-allocation const factory table for direct (non-alias) provider evaluation.
-const DIRECT_EVAL: Map[Kind.ProviderKind, fn(&Injector, &Layer, &Provider) -> Result[Str, DiError]] = mapOf([
-    (Kind.UseValue, fn(_inj: &Injector, _layer: &Layer, prov: &Provider) -> Result[Str, DiError] { Ok(prov.value) }),
-    (Kind.UseFactory, fn(inj: &Injector, layer: &Layer, prov: &Provider) -> Result[Str, DiError] {
-        let cached = Result.unwrapOr(Sync.get(&layer.cache), Map.empty())
-
-        match cached.get(prov.tokenId) {
-          case Some(v) => Ok(v)
-          case None => {
-            let make = prov.factory
-            let built = make(inj)
-            let latest = Result.unwrapOr(Sync.get(&layer.cache), Map.empty())
-            let _ = Sync.set(&layer.cache, Map.insert(&latest, prov.tokenId, built))
-
-            Ok(built)
-          }
-        }
-      }),
-    (Kind.Multi, fn(inj: &Injector, _layer: &Layer, prov: &Provider) -> Result[Str, DiError] {
-        if !prov.value.isEmpty() { Ok(prov.value) } else {
-          let make = prov.factory
-
-          Ok(make(inj))
-        }
-      })
-  ])
-
-/// Evaluates one provider without per-lookup table allocation.
-fn evalProvider(inj: &Injector, layer: &Layer, prov: &Provider, depth: Int) -> Result[Str, DiError] {
-  if prov.kind == Kind.UseExisting {
-    return resolveById(inj, prov.aliasTarget, Token.defaultOptions(), depth + 1)
-  }
-
-  match DIRECT_EVAL.get(prov.kind) {
-    case Some(run) => run(inj, layer, prov)
-    case None => Err(NotFound(prov.tokenId))
-  }
-}
-
-/// Resolves a single-provider token ID across the injector's layers honoring `InjectOptions`.
-fn resolveById(inj: &Injector, id: Str, opts: Token.InjectOptions, depth: Int) -> Result[Str, DiError] {
-  if depth > Limits.MAX_ALIAS_DEPTH { return Err(AliasCycle(id)) }
-
-  let start = if opts.skipSelf { 1 } else { 0 }
-  var idx = start
+/// Index of the nearest environment layer, falling back to the root.
+fn nearestEnvironment(inj: &Injector) -> Option[Int] {
+  var idx = 0
 
   while idx < inj.layers.length() {
-    let layer = inj.layers[idx]
-
-    if let Some(prov) = layer.singles.get(id) {
-      return evalProvider(inj, &layer, &prov, depth)
-    }
-
-    if opts.self { return Err(NotFound(id)) }
-    if opts.host && layer.isHost { return Err(NotFound(id)) }
+    if inj.layers[idx].isEnvironment { return Some(idx) }
 
     idx = idx + 1
   }
 
-  Err(NotFound(id))
+  Some(inj.layers.length() - 1)
+}
+
+/// `ProvidedIn` scope to the layer index memoizing a token's default factory; `None` builds on every request.
+const SCOPE_ANCHORS: Map[Kind.ProvidedIn, fn(&Injector) -> Option[Int]] = mapOf([
+    (Kind.Root, fn(inj: &Injector) -> Option[Int] { Some(inj.layers.length() - 1) }),
+    (Kind.Environment, nearestEnvironment),
+    (Kind.Feature, fn(_inj: &Injector) -> Option[Int] { Some(0) }),
+    (Kind.Transient, fn(_inj: &Injector) -> Option[Int] { None })
+  ])
+
+/// Finds the binding for `id` honoring `opts`, returning the layer index that holds it.
+fn findSingle(inj: &Injector, id: Str, opts: Token.InjectOptions) -> Option[(Int, Binding)] {
+  var idx = if opts.skipSelf { 1 } else { 0 }
+
+  while idx < inj.layers.length() {
+    let layer = inj.layers[idx]
+
+    if let Some(found) = layer.singles.get(id) { return Some((idx, found)) }
+    if opts.self { return None }
+    if opts.host && layer.isHost { return None }
+
+    idx = idx + 1
+  }
+
+  None
+}
+
+/// Delivers `binding`'s value from layer `idx` and reads it back typed.
+fn deliverFrom[T](inj: &Injector, tok: &Token.InjectionToken[T], idx: Int, binding: Binding, depth: Int) -> Result[T, DiError] {
+  let key = requestKey(inj)
+  let run = binding.deliver
+
+  match run(&viewFrom(inj, idx), key, depth) {
+    case Ok(_) => match Token.take(&tok.slots, key) {
+      case Some(value) => Ok(value)
+      case None => Err(NotFound(tok.id))
+    }
+    case Err(e) => {
+      let _ = Token.take(&tok.slots, key)
+
+      Err(e)
+    }
+  }
+}
+
+/// Resolves `tok` through the token's default factory, memoized in the layer its `providedIn` scope names.
+fn resolveDefault[T](inj: &Injector, tok: &Token.InjectionToken[T], make: fn() -> T, depth: Int) -> Result[T, DiError] {
+  let anchor = match SCOPE_ANCHORS.get(tok.providedIn) {
+    case Some(pick) => pick(inj)
+    case None => None
+  }
+
+  match anchor {
+    case None => Ok(make())
+    case Some(idx) => {
+      let layer = inj.layers[idx]
+      let known = Result.unwrapOr(Sync.get(&layer.defaults), mapOf([]))
+      let binding = match known.get(tok.id) {
+        case Some(existing) => existing
+        case None => {
+          let created = memoBinding(tok.slots, fn(_view: &Injector) -> T { make() })
+          let latest = Result.unwrapOr(Sync.get(&layer.defaults), mapOf([]))
+          let _ = Sync.set(&layer.defaults, latest.insert(tok.id, created))
+
+          created
+        }
+      }
+
+      deliverFrom(inj, tok, idx, binding, depth)
+    }
+  }
+}
+
+/// Resolves a single-provider token across the injector's layers honoring `InjectOptions`.
+fn resolveAt[T](inj: &Injector, tok: &Token.InjectionToken[T], opts: Token.InjectOptions, depth: Int) -> Result[T, DiError] {
+  if depth > Limits.MAX_ALIAS_DEPTH { return Err(AliasCycle(tok.id)) }
+
+  match findSingle(inj, tok.id, opts) {
+    case Some(found) => deliverFrom(inj, tok, found[0], found[1], depth)
+    case None => match tok.factory {
+      case Some(make) => if opts.self || opts.host { Err(NotFound(tok.id)) } else { resolveDefault(inj, tok, make, depth) }
+      case None => Err(NotFound(tok.id))
+    }
+  }
 }
 
 /// Resolves `tok` in `inj` using explicit `InjectOptions`.
@@ -253,19 +366,10 @@ fn resolveById(inj: &Injector, id: Str, opts: Token.InjectOptions, depth: Int) -
 /// @param opts traversal modifiers controlling optional, self, skip-self, and host behavior
 /// @returns the resolved value, `Ok(None)` for an unbound optional token, or a `DiError`
 @since("0.1.0")
-export fn injectWith(inj: &Injector, tok: &Token.InjectionToken, opts: Token.InjectOptions) -> Result[Option[Str], DiError] {
-  if tok.multi { return Err(MultiMismatch(tok.id)) }
-
-  match resolveById(inj, tok.id, opts, 0) {
+export fn injectWith[T](inj: &Injector, tok: &Token.InjectionToken[T], opts: Token.InjectOptions) -> Result[Option[T], DiError] {
+  match resolveAt(inj, tok, opts, 0) {
     case Ok(found) => Ok(Some(found))
-    case Err(NotFound(_)) => match tok.factory {
-      case Some(make) => if opts.self || opts.host {
-        if opts.optional { Ok(None) } else { Err(NotFound(tok.id)) }
-      } else {
-        Ok(Some(make()))
-      }
-      case None => if opts.optional { Ok(None) } else { Err(NotFound(tok.id)) }
-    }
+    case Err(NotFound(id)) => if opts.optional { Ok(None) } else { Err(NotFound(id)) }
     case Err(other) => Err(other)
   }
 }
@@ -274,15 +378,10 @@ export fn injectWith(inj: &Injector, tok: &Token.InjectionToken, opts: Token.Inj
 ///
 /// @param inj injector tree to search
 /// @param tok token to resolve
-/// @returns the resolved value, or `DiError` when unbound or ambiguous
+/// @returns the resolved value, or `DiError` when unbound or cyclic
 @since("0.1.0")
-export fn inject(inj: &Injector, tok: &Token.InjectionToken) -> Result[Str, DiError] {
-  let found = injectWith(inj, tok, Token.defaultOptions()) ?
-
-  match found {
-    case Some(v) => Ok(v)
-    case None => Err(NotFound(tok.id))
-  }
+export fn inject[T](inj: &Injector, tok: &Token.InjectionToken[T]) -> Result[T, DiError] {
+  resolveAt(inj, tok, Token.defaultOptions(), 0)
 }
 
 /// Resolves an optional token `tok` in `inj`, returning `None` when unbound.
@@ -291,9 +390,9 @@ export fn inject(inj: &Injector, tok: &Token.InjectionToken) -> Result[Str, DiEr
 /// @param tok token to resolve
 /// @returns the resolved value, or `None` when unbound
 @since("0.1.0")
-export fn injectOptional(inj: &Injector, tok: &Token.InjectionToken) -> Option[Str] {
-  match injectWith(inj, tok, Token.optional()) {
-    case Ok(found) => found
+export fn injectOptional[T](inj: &Injector, tok: &Token.InjectionToken[T]) -> Option[T] {
+  match resolveAt(inj, tok, Token.defaultOptions(), 0) {
+    case Ok(found) => Some(found)
     case Err(_) => None
   }
 }
@@ -304,21 +403,20 @@ export fn injectOptional(inj: &Injector, tok: &Token.InjectionToken) -> Option[S
 /// @param tok multi token whose entries are collected
 /// @returns every registered value in root-to-local order
 @since("0.1.0")
-export fn injectMulti(inj: &Injector, tok: &Token.InjectionToken) -> Array[Str] {
-  var collected: Array[Str] = []
+export fn injectMulti[T](inj: &Injector, tok: &Token.MultiToken[T]) -> Array[T] {
+  let key = requestKey(inj)
   var idx = inj.layers.length() - 1
 
   while idx >= 0 {
-    let layer = inj.layers[idx]
-
-    for prov in Map.getOr(&layer.multis, tok.id, []) {
-      if let Ok(v) = evalProvider(inj, &layer, &prov, 0) { collected = collected.push(v) }
+    for binding in Map.getOr(&inj.layers[idx].multis, tok.id, []) {
+      let run = binding.deliver
+      let _ = run(&viewFrom(inj, idx), key, 0)
     }
 
     idx = idx - 1
   }
 
-  collected
+  Option.unwrapOr(Token.take(&tok.slots, key), [])
 }
 
 /// Executes `action` with `inj` passed as the active injection context.

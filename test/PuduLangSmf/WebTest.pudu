@@ -22,7 +22,7 @@ import PuduLangSmf.Web.InspectorStyles as Styles
 
 /// Verifies declarative Component mounting with scoped DI, content projection, host attrs, styles, and lifecycle hooks.
 fn checkComponentAndLayout() -> Bool {
-  let labelTok = Token.create("card.label", "Card Label")
+  let labelTok = Token.create[Str]("card.label", "Card Label")
   let env = Smf.createEnvironment("app", [Injector.useValue(&labelTok, "Root")])
   let events = Sync.counter(0)
   let spec = Component.Spec {

@@ -21,14 +21,14 @@ Composable dependency graph layers for structured service wiring, topological va
 export type LayerError = MissingRequirement(Str, Str) | CyclicLayer(Str)
 export type LayerNode
 export type ServiceLayer
-export fn succeed(tok: &Token.InjectionToken, value: Str) -> ServiceLayer
-export fn fromFactory(tok: &Token.InjectionToken, requires: Array[Token.InjectionToken], factory: fn(&Injector.Injector) -> Str) -> ServiceLayer
-export fn scoped(tok: &Token.InjectionToken, requires: Array[Token.InjectionToken], acquire: fn(&Injector.Injector) -> Str, release: fn() -> ()) -> ServiceLayer
+export fn succeed[T](tok: &Token.InjectionToken[T], value: T) -> ServiceLayer
+export fn fromFactory[T](tok: &Token.InjectionToken[T], requires: Array[Token.TokenRef], factory: fn(&Injector.Injector) -> T) -> ServiceLayer
+export fn scoped[T](
 export fn merge(left: &ServiceLayer, right: &ServiceLayer) -> ServiceLayer
 export fn provide(target: &ServiceLayer, dependency: &ServiceLayer) -> ServiceLayer
 export fn provideMerge(target: &ServiceLayer, dependency: &ServiceLayer) -> ServiceLayer
 export fn requirements(layer: &ServiceLayer) -> Array[Str]
-export fn isExposed(layer: &ServiceLayer, tok: &Token.InjectionToken) -> Bool
+export fn isExposed[T](layer: &ServiceLayer, tok: &Token.InjectionToken[T]) -> Bool
 export fn validate(layer: &ServiceLayer) -> Result[Array[Str], LayerError]
 export fn inspect(layer: &ServiceLayer) -> Validation.ValidationResult
 export fn build(name: Str, layer: &ServiceLayer) -> Result[Injector.Injector, LayerError]
@@ -48,6 +48,8 @@ Each `ServiceLayer` stores a list of `LayerNode` descriptors declaring its provi
 
 - **Q:** Why model service wiring as composable `ServiceLayer` values in addition to flat provider arrays?
   **A:** Flat provider lists hide upstream dependencies until runtime lookup fails. Composable layers make dependencies explicit, catch missing tokens and cycles before construction, and tie scoped release hooks directly to `DestroyRef`. _Rejected:_ flat unordered provider arrays as the only composition tool.
+- **Q:** How does `build` re-export typed values?
+  **A:** Each node carries a `reexport` closure created with its typed token; `build` resolves the value from the internal injector and binds it as a typed value provider in the exposed environment. Requirement lists take `Token.TokenRef` because they only need identity. _Rejected:_ rebuilding a token from its string ID, which loses the type.
 
 ## Referenced by
 

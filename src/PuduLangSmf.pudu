@@ -46,21 +46,21 @@ export fn createEnvironment(name: Str, providers: Array[Injector.Provider]) -> I
 /// @param value constant value bound to `tok`
 /// @returns a single-node layer exposing only `tok`
 @since("0.1.0")
-export fn layerSucceed(tok: &Token.InjectionToken, value: Str) -> Layer.ServiceLayer {
+export fn layerSucceed[T](tok: &Token.InjectionToken[T], value: T) -> Layer.ServiceLayer {
   Layer.succeed(tok, value)
 }
 
 /// Creates a service layer whose factory depends on upstream tokens.
 ///
 /// @param tok      token identifying the produced service
-/// @param requires upstream tokens that must be resolved before `factory` runs
+/// @param requires upstream token references (`Token.ref`) that must be resolved before `factory` runs
 /// @param factory  builds the service value from the active injector
 /// @returns a single-node layer exposing `tok`
 @since("0.1.0")
-export fn layerFrom(
-  tok: &Token.InjectionToken,
-  requires: Array[Token.InjectionToken],
-  factory: fn(&Injector.Injector) -> Str
+export fn layerFrom[T](
+  tok: &Token.InjectionToken[T],
+  requires: Array[Token.TokenRef],
+  factory: fn(&Injector.Injector) -> T
 ) -> Layer.ServiceLayer {
   Layer.fromFactory(tok, requires, factory)
 }
@@ -68,15 +68,15 @@ export fn layerFrom(
 /// Creates a scoped service layer with an automatic release hook on injector teardown.
 ///
 /// @param tok      token identifying the produced service
-/// @param requires upstream tokens that must be resolved before `acquire` runs
+/// @param requires upstream token references (`Token.ref`) that must be resolved before `acquire` runs
 /// @param acquire  builds the service value from the active injector
 /// @param release  cleanup callback registered on the built injector's `DestroyRef`
 /// @returns a single-node layer exposing `tok` with a teardown hook
 @since("0.1.0")
-export fn layerScoped(
-  tok: &Token.InjectionToken,
-  requires: Array[Token.InjectionToken],
-  acquire: fn(&Injector.Injector) -> Str,
+export fn layerScoped[T](
+  tok: &Token.InjectionToken[T],
+  requires: Array[Token.TokenRef],
+  acquire: fn(&Injector.Injector) -> T,
   release: Callback
 ) -> Layer.ServiceLayer {
   Layer.scoped(tok, requires, acquire, release)
@@ -128,7 +128,7 @@ export fn buildLayer(name: Str, layer: &Layer.ServiceLayer) -> Result[Injector.I
 /// @param label human-readable token label for diagnostics
 /// @returns a root-scoped token without a default factory
 @since("0.1.0")
-export fn token(id: Str, label: Str) -> Token.InjectionToken { Token.create(id, label) }
+export fn token[T](id: Str, label: Str) -> Token.InjectionToken[T] { Token.create(id, label) }
 
 /// Creates a generic writable reactive signal inside `env`'s reactive runtime.
 ///

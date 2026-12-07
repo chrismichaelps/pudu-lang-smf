@@ -18,11 +18,17 @@ typed tree-shakable InjectionToken and resolution InjectOptions
 ### Signatures
 
 ```pudu
-export type InjectionToken
+export type Slots[T]
+export type InjectionToken[T]
+export type MultiToken[T]
+export type TokenRef
 export type InjectOptions
-export fn create(id: Str, label: Str) -> InjectionToken
-export fn withFactory(id: Str, label: Str, providedIn: Kind.ProvidedIn, factory: fn() -> Str) -> InjectionToken
-export fn multi(id: Str, label: Str) -> InjectionToken
+export fn create[T](id: Str, label: Str) -> InjectionToken[T]
+export fn withFactory[T](id: Str, label: Str, providedIn: Kind.ProvidedIn, factory: fn() -> T) -> InjectionToken[T]
+export fn multi[T](id: Str, label: Str) -> MultiToken[T]
+export fn ref[T](tok: &InjectionToken[T]) -> TokenRef
+export fn put[T](slots: &Slots[T], key: Str, value: T) -> ()
+export fn take[T](slots: &Slots[T], key: Str) -> Option[T]
 export fn defaultOptions() -> InjectOptions
 export fn optional() -> InjectOptions
 export fn selfOnly() -> InjectOptions
@@ -32,7 +38,7 @@ export fn hostOnly() -> InjectOptions
 
 ## Algorithm
 
-Implements `PuduLangSmf.Di.Token` within its assigned pure dependency layer, preserving typed contracts, lifecycle attributes, and zero upward dependencies.
+Tokens carry their value type. Each token owns a `Slots[T]` hand-off: a mutex-guarded map from request key to value. An erased provider binding writes its typed value under the request key with `put`, and the resolving call removes it with `take`, so values cross the type-erased injector layers without casts or string encoding. `MultiToken[T]` collects into `Slots[Array[T]]`. `TokenRef` is the erased identity used in dependency lists. `multi` tokens are a separate type, so a multi token can never be resolved as a single value.
 
 ## Negative Logic (Prohibited Paths)
 
@@ -43,6 +49,10 @@ Implements `PuduLangSmf.Di.Token` within its assigned pure dependency layer, pre
 
 - **Q:** Why keep `PuduLangSmf.Di.Token` isolated in its own pure layer module?
   **A:** Separating `PuduLangSmf.Di.Token` preserves acyclic dependency layers, keeps every module well below 500 lines, and makes root-cause analysis immediate. _Rejected:_ collapsing unrelated concerns into monolithic files.
+- **Q:** How do typed values cross type-erased layers without a dynamic type?
+  **A:** A layer stores bindings whose closures were created with the token's typed `Slots[T]`; a binding delivers by writing into that slot under a key owned by one request, and `inject[T]` reads it back through the same typed token. _Rejected:_ string-encoding every value, which pushed parsing and type errors to every call site.
+- **Q:** Why a request key instead of one slot per token?
+  **A:** Concurrent resolutions of one token from different injectors or tasks would overwrite a single slot. Keys combine `Epoch.identity` with a runtime-local ID, unique across live runtimes. _Rejected:_ a per-token lock held across resolution, which deadlocks on alias chains.
 
 ## Referenced by
 

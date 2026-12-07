@@ -21,7 +21,7 @@ type Account = { handle: Str }
 
 /// Runs a complete end-to-end SMF showcase and prints the summary line.
 fn main() -> Int {
-  let apiToken = Token.create("api.url", "API endpoint")
+  let apiToken = Token.create[Str]("api.url", "API endpoint")
   let env = Smf.createEnvironment("app", [Injector.useValue(&apiToken, "https://api.pudu.org")])
   let endpoint = match Injector.inject(&env, &apiToken) {
     case Ok(u) => u

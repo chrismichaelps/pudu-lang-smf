@@ -12,13 +12,13 @@ import PuduLangSmf.Di.Token as Token
 
 /// Runs the dependency injection test suite.
 fn main() -> Int {
-  let apiUrl = Token.create("api.url", "API URL")
-  let primaryUrl = Token.create("api.primary", "Primary URL")
-  let theme = Token.withFactory("ui.theme", "Theme", Kind.Root, fn() -> Str { "system" })
-  let plugins = Token.multi("app.plugins", "Plugins")
-  let missing = Token.create("missing.dep", "Missing")
+  let apiUrl = Token.create[Str]("api.url", "API URL")
+  let primaryUrl = Token.create[Str]("api.primary", "Primary URL")
+  let theme = Token.withFactory[Str]("ui.theme", "Theme", Kind.Root, fn() -> Str { "system" })
+  let plugins = Token.multi[Str]("app.plugins", "Plugins")
+  let missing = Token.create[Str]("missing.dep", "Missing")
   let factoryCalls = Sync.counter(0)
-  let logger = Token.create("sys.logger", "Logger")
+  let logger = Token.create[Str]("sys.logger", "Logger")
   let rootEnv = Injector.createEnvironment("root", [
       Injector.useValue(&apiUrl, "https://api.pudu.local"),
       Injector.useExisting(&primaryUrl, &apiUrl),

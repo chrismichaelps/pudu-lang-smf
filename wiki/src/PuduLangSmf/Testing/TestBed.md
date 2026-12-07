@@ -20,8 +20,8 @@ Isolated testing harness for DI provider overrides, component mounting, and dete
 ```pudu
 export type TestBed = { env: Injector.Injector, effects: Array[Effect.EffectRef] }
 export fn configure(name: Str, providers: Array[Injector.Provider]) -> TestBed
-export fn overrideValue(bed: &TestBed, tok: &Token.InjectionToken, value: Str) -> TestBed
-export fn inject(bed: &TestBed, tok: &Token.InjectionToken) -> Result[Str, Injector.DiError]
+export fn overrideValue[T](bed: &TestBed, tok: &Token.InjectionToken[T], value: T) -> TestBed
+export fn inject[T](bed: &TestBed, tok: &Token.InjectionToken[T]) -> Result[T, Injector.DiError]
 export fn mount(bed: &TestBed, spec: &Component.Spec, slots: Map[Str, H.Node]) -> Component.ComponentRef
 export fn trackEffect(bed: &TestBed, eff: Effect.EffectRef) -> TestBed
 export fn flush(bed: &TestBed) -> Int
