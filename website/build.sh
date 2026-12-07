@@ -7,6 +7,9 @@ root="$(dirname "$here")"
 generator="$(cd "${1:?usage: build.sh <path to pudu-lang-docgen>}" && pwd)"
 
 cd "$root"
+# The release notes live at the repository root as history; the generator reads content only inside website/.
+rm -rf website/release-notes
+cp -R release-notes website/release-notes
 mkdir -p website/template/public/banners
 pudu run website/Banners.pudu
 pudu run website/Styles.pudu

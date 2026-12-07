@@ -20,3 +20,4 @@ website/docs/api/
 
 # Vercel prebuilt output.
 .vercel/
+website/release-notes/

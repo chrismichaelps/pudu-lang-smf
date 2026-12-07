@@ -11,7 +11,7 @@ aliases: [Banners]
 
 ## Purpose
 
-Draws one line-art banner per page as SVG, the shared API banner, the social card, and the stylesheet that places each drawing on its page.
+Draws one line-art banner per shared page family and per written page as SVG, the social card, and the stylesheet that places each drawing on its page.
 
 ## Interface
 
@@ -42,7 +42,7 @@ fn main() -> Int
 
 ## Algorithm
 
-`VIEW_BOX` is `0 0 360 240`, the canvas every scene is drawn on. `drawing` takes the subject's `Props.Scene` (falling back to a calm scene at (180, 200) with no objects), starts with the half clip, adds the scene's objects, and places the mascot last so it stands in front of them. `mascotIn` wears the scene's mood and scales the mascot to `MASCOT_SCALE`, 55 hundredths, which is 0.55. It translates the drawing so the mascot's `SPLIT_X` and `FOOT_Y` land on the scene's perch point. `main` writes the shared API drawing, then one SVG per `Pages.PAGES` entry named from its path with folders joined by dashes, and appends one background rule per page to `banners.css`. It then writes the 1200 by 630 social card (`social.svg`) and the stylesheet. The social card is a navy gradient from `SOCIAL_FROM` to `SOCIAL_TO`, the title and lead in white, and the overview drawing at the right. A failed write goes to stderr and makes the exit code 1.
+`VIEW_BOX` is `0 0 360 240`, the canvas every scene is drawn on. `drawing` takes the subject's `Props.Scene` (falling back to a calm scene at (180, 200) with no objects), starts with the half clip, adds the scene's objects, and places the mascot last so it stands in front of them. `mascotIn` wears the scene's mood and scales the mascot to `MASCOT_SCALE`, 55 hundredths, which is 0.55. It translates the drawing so the mascot's `SPLIT_X` and `FOOT_Y` land on the scene's perch point. `main` writes one drawing per `Pages.SHARED` family (the API and release-notes drawings) with a rule keyed on the family's path prefix, then one SVG per `Pages.PAGES` entry named from its path with folders joined by dashes, and appends one background rule per page to `banners.css`. It then writes the 1200 by 630 social card (`social.svg`) and the stylesheet. The social card is a navy gradient from `SOCIAL_FROM` to `SOCIAL_TO`, the title and lead in white, and the overview drawing at the right. A failed write goes to stderr and makes the exit code 1.
 
 ## Negative Logic (Prohibited Paths)
 

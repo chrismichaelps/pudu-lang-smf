@@ -15,7 +15,7 @@ Overview | Install | Essentials | Signals | Computed | Linked | Effects | Pipes
   | Injection | Tokens | Providers | Hierarchy | Layers
   | Templates | Routing | Attributes | Store | Resources | Forms | Rendering
   | Security | Performance | Testing | Inspector | Ecosystem | StyleGuide | Access
-  | Reference | Cli | Errors | Diagnostics | Releases | Versions | Update | Configurations | Migrations | Api | Donate
+  | Reference | Cli | Errors | Diagnostics | Releases | Versions | Update | Configurations | Migrations | Api | Donate | Notes
 
 /** @Website.Art.Props.Scene — the mascot's mood, the point its hooves rest on, and the objects drawn under it */
 export type Scene = { mood: Mood, perchX: Int, perchY: Int, things: Array[Part] }
@@ -98,5 +98,6 @@ export const SCENES: Map[Art, Scene] = mapOf([
     (Configurations, calm(205, 130, [window(140, 130, 130, 80, GREEN_SOFT), toggle(156, 172, true), toggle(196, 172, false), toggle(236, 172, true), confetti([(110, 120), (320, 110), (300, 214)])])),
     (Migrations, calm(160, 170, [crate(130, 170, 60, 40, FUR_LIGHT), crate(262, 150, 60, 40, BLUE_SOFT), [dotted("M196 180 C220 160 236 150 256 160", INK, 2)], confetti([(110, 140), (330, 120), (220, 214)])])),
     (Api, calm(220, 160, [braces(140, 110, 82, 150), card(180, 160, 80, 34, BLUE), spool(260, 120, 40), confetti([(110, 120), (330, 200), (200, 90)])])),
-    (Donate, scene(Love, 175, 150, [crate(140, 150, 70, 48, FUR_LIGHT), coin(240, 188, 20, FUR), coin(276, 180, 16, FUR_LIGHT), heart(272, 112, RED), confetti([(110, 130), (330, 150), (210, 90)])]))
+    (Donate, scene(Love, 175, 150, [crate(140, 150, 70, 48, FUR_LIGHT), coin(240, 188, 20, FUR), coin(276, 180, 16, FUR_LIGHT), heart(272, 112, RED), confetti([(110, 130), (330, 150), (210, 90)])])),
+    (Notes, calm(150, 118, [book(108, 118, 84, 62, BLUE_SOFT), card(222, 148, 72, 46, GREEN_SOFT), star(300, 96, FUR), pencil(258, 108, 40, -35), confetti([(118, 212), (332, 176), (204, 88)])]))
   ])

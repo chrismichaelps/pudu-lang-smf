@@ -6,6 +6,8 @@ description: The versioning scheme, lifecycle attributes, preview feature gates,
 > [!NOTE]
 > This page explains how SMF numbers its releases, which lifecycle attributes mark a stable or preview API, and which preview feature names a project must list. The [Update guide](update-guide.md) turns these rules into upgrade steps.
 
+For the notes of each pre-release and release, see the [Release notes](../../release-notes/index.md).
+
 ## Current version
 
 The package version is `0.1.0`, declared in `pudu.toml`. It requires Pudu `>=0.1.4 <0.2.0`. The changelog at `wiki/CHANGELOG.md` records changes by date. Every recorded entry so far belongs to the `0.1.0` line, so there is no earlier release to upgrade from.

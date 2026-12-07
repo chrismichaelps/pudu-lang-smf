@@ -22,6 +22,7 @@ fn heroRules() -> Array[S.Statement] {
     rule(".smf-hero-lead", [("max-width", "56ch"), ("margin", "0"), ("font-size", "14px"), ("line-height", "22.4px"), ("letter-spacing", "-0.14px"), ("color", "var(--secondary-contrast)")]),
     rule(".smf-hero-art", [("margin", "8px 8px 8px 0"), ("background-repeat", "no-repeat"), ("background-position", "right center"), ("background-size", "contain")]),
     rule(".smf-hero-edit", [("position", "absolute"), ("top", "16px"), ("right", "16px"), ("display", "grid"), ("place-items", "center"), ("width", "36px"), ("height", "36px"), ("border-radius", "50%"), ("color", "var(--quaternary-contrast)"), ("transition", "color .2s var(--ease), background-color .2s var(--ease)")]),
+    rule(".smf-hero[data-page^=\"releases/\"] .smf-hero-edit", [("display", "none")]),
     rule(".smf-hero-edit svg", [("width", "20px"), ("height", "20px"), ("fill", "none"), ("stroke", "currentColor"), ("stroke-width", "1.8"), ("stroke-linecap", "round"), ("stroke-linejoin", "round")]),
     rule(".smf-hero-edit:hover", [("color", "var(--primary-contrast)"), ("background", "var(--senary-contrast)")]),
     rule(".smf-hero[data-page=\"index.html\"]", [("min-height", "276px"), ("background", "var(--hero-gradient)")]),

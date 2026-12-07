@@ -24,7 +24,7 @@ export type Art =
   | Injection | Tokens | Providers | Hierarchy | Layers
   | Templates | Routing | Attributes | Store | Resources | Forms | Rendering
   | Security | Performance | Testing | Inspector | Ecosystem | StyleGuide | Access
-  | Reference | Cli | Errors | Diagnostics | Releases | Versions | Update | Configurations | Migrations | Api | Donate
+  | Reference | Cli | Errors | Diagnostics | Releases | Versions | Update | Configurations | Migrations | Api | Donate | Notes
 export type Scene = { mood: Mood, perchX: Int, perchY: Int, things: Array[Part] }
 fn scene(mood: Mood, x: Int, y: Int, groups: Array[Array[Part]]) -> Scene
 fn calm(x: Int, y: Int, groups: Array[Array[Part]]) -> Scene
@@ -36,7 +36,7 @@ export const SCENES: Map[Art, Scene]
 
 ## Algorithm
 
-`Art` is a closed union of 49 kinds, one per banner subject, and `SCENES` holds one `Scene` for each of them. `scene` builds a `Scene` from a mood, a perch point, and object groups, and `layers` flattens the groups in order into `things`. `calm` is `scene` with the `Calm` mood. The scenes that need another mood set it explicitly: `Love` for overview, providers, donate, and the others marked with a heart, and `Busy` for signals, effects, and performance. Shared helpers draw repeated pieces: `waves` opens three broadcast arcs for signals, `toggle` draws a switch track with its knob on or off, and `palette` draws a four-well paint palette for styling. Every scene is drawn on a 360 by 240 canvas. Objects come from `Art.Things`, and nearly every scene scatters a confetti of small paper squares around its edges. `Banners.drawing` looks up each subject and falls back to a calm scene at (180, 200) with no objects.
+`Art` is a closed union of 50 kinds, one per banner subject, and `SCENES` holds one `Scene` for each of them. `Notes` is the banner of the release-notes pages: a book, a card, a star, and a pencil, shared by every page under `releases/`. `scene` builds a `Scene` from a mood, a perch point, and object groups, and `layers` flattens the groups in order into `things`. `calm` is `scene` with the `Calm` mood. The scenes that need another mood set it explicitly: `Love` for overview, providers, donate, and the others marked with a heart, and `Busy` for signals, effects, and performance. Shared helpers draw repeated pieces: `waves` opens three broadcast arcs for signals, `toggle` draws a switch track with its knob on or off, and `palette` draws a four-well paint palette for styling. Every scene is drawn on a 360 by 240 canvas. Objects come from `Art.Things`, and nearly every scene scatters a confetti of small paper squares around its edges. `Banners.drawing` looks up each subject and falls back to a calm scene at (180, 200) with no objects.
 
 ## Negative Logic (Prohibited Paths)
 

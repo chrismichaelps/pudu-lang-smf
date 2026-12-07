@@ -5,14 +5,11 @@ import Art.Props {Art}
 import Art.Props {Components, Anatomy, Selectors, Styling, Inputs, Outputs, Projection, Host, Lifecycle, Directives, Layout}
 import Art.Props {Injection, Tokens, Providers, Hierarchy, Layers, Templates, Routing, Attributes, Store, Resources, Forms, Rendering}
 import Art.Props {Overview, Install, Essentials, Signals, Computed, Linked, Effects, Pipes}
-import Art.Props {Reference, Cli, Errors, Diagnostics, Releases, Versions, Update, Configurations, Migrations, Api, Donate}
+import Art.Props {Reference, Cli, Errors, Diagnostics, Releases, Versions, Update, Configurations, Migrations, Api, Donate, Notes}
 import Art.Props {Security, Performance, Testing, Inspector, Ecosystem, StyleGuide, Access}
 
-/// Path prefix shared by every generated API page.
-export const API_PREFIX: Str = "api/"
-
-/// Banner subject shared by every generated API page.
-export const API_ART: Art = Api
+/// Page families that share one drawing: output path prefix, banner subject, and the drawing's file name.
+export const SHARED: Array[(Str, Art, Str)] = [("api/", Api, "api.svg"), ("releases/", Notes, "releases.svg")]
 
 /// Each written page's output path and banner subject; every page has its own drawing.
 export const PAGES: Array[(Str, Art)] = [

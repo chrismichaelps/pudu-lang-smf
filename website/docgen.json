@@ -23,6 +23,14 @@
           "**/*.yml"
         ],
         "src": "docs"
+      },
+      {
+        "files": [
+          "**/*.md",
+          "**/*.yml"
+        ],
+        "src": "release-notes",
+        "dest": "releases"
       }
     ],
     "resource": [
@@ -71,12 +79,12 @@
       ],
       "_appFaviconPath": "favicon.png",
       "_appLogoPath": "logo.png",
-      "_baseUrl": "https://pudu-lang-smf.vercel.app/",
+      "_baseUrl": "https://pudu-lang-smf.dev/",
       "_appOgImagePath": "social.png",
       "_appTouchIconPath": "logo.png"
     },
     "sitemap": {
-      "baseUrl": "https://pudu-lang-smf.vercel.app/",
+      "baseUrl": "https://pudu-lang-smf.dev/",
       "priority": "0.5",
       "changefreq": "weekly",
       "fileOptions": {
