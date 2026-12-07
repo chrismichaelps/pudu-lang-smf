@@ -1,51 +1,346 @@
 ---
 title: Signal Routing
-description: Nested route trees, parameterized paths, query strings, activation and deactivation guards, resolvers, and reactive navigation.
+description: Nested route trees, typed path parameters, query strings, guards, resolvers, async navigation with cancellation, and route validation.
 ---
 
-<div class="smf-banner">
-  <span class="smf-banner-kicker">Application Architecture</span>
-  <h1>Signal Routing</h1>
-  <p class="smf-banner-lead">Drive navigation with reactive signals, nested route trees, typed path parameters, route guards, and pre-render data resolvers.</p>
-</div>
+## What the router does
 
-## Route Trees & Parameters
+`PuduLangSmf.Web.Router` maps a URL to a branch of a route tree and keeps the result in reactive signals. The active path, the active parameters, the resolved data, and the page title are all signals, so a page that reads them updates when a navigation succeeds. A navigation either activates a new branch, is rejected by a guard, is redirected, or is cancelled by a newer navigation. Nothing activates until the whole branch has passed.
 
-`PuduLangSmf.Web.Router` models routes as pure data with support for static segments, `:param` captures, wildcard `**` fallbacks, redirects, and nested child routes.
+The route tree is ordinary data. `PuduLangSmf.Web.Route` defines each route, `PuduLangSmf.Web.RoutePath` matches URLs against patterns, and `PuduLangSmf.Web.Router` runs navigations. A router is created from an environment injector, a route table, and a starting URL.
 
 ```pudu
-let router = Smf.createRouter(&env, [
-  Router.route("/", "Home", fn(_ctx: &Router.RouteContext) -> H.Node { H.h1().says("Home") }),
-  Router.route("/users/:id", "User", fn(ctx: &Router.RouteContext) -> H.Node {
-    let id = Option.unwrapOr(ctx.params.get("id"), "unknown")
-    H.h1().says("User " + id)
+import Std.Html.Build as H
+import Std.Html as Html
+import Std.Map as Map
+import PuduLangSmf as Smf
+import PuduLangSmf.Web.Route as Route
+import PuduLangSmf.Web.Router as Router
+
+let env = Smf.createEnvironment("app", [])
+
+let routes = [
+  Route.route("/", "Home", fn(_ctx: &Route.RouteContext) -> H.Node { H.h1().says("Home") }),
+  Route.route("/users/:id<int>", "User", fn(ctx: &Route.RouteContext) -> H.Node {
+    H.h1().says("User " + Map.getOr(&ctx.params, "id", ""))
   })
-], "/")
+]
+
+let router = Smf.createRouter(&env, routes, "/")
+let page = Html.render(&Router.outlet(&router).html())
 ```
 
-## Guards & Resolvers
+## Route definitions
 
-- **Activation guards (`canActivate`)** intercept navigation before entering a route and may allow, block, or redirect.
-- **Deactivation guards (`canDeactivate`)** prevent leaving routes with unsaved changes.
-- **Resolvers** populate `ctx.data` before the route view renders.
+`Route.route(path, title, render)` builds a route with no children, guards, resolvers, providers, or redirect. Override any field with struct spread.
 
-## Reactive Navigation State
+```pudu
+let admin = Route.Route {
+  ..Route.route("/admin", "Admin", fn(ctx: &Route.RouteContext) -> H.Node { H.h1().says("Admin") }),
+  canActivate: [fn(_ctx: &Route.RouteContext) -> Bool { isSignedIn() }]
+}
+```
 
-The active path, parameters, and resolved data live in `WritableSignal` fields on `Router`, so `Router.activeTitle` and `Router.outlet` stay synchronized whenever `Router.navigate` succeeds.
+The `title` is the document title for the route. `Router.activeTitle` returns the title of the deepest matched route that sets one, so a parent route with a title is overridden by a child route with a title.
 
-## Related Guides
+## Path patterns
 
-<div class="smf-grid">
-  <a class="smf-card" href="components.html">
-    <span class="smf-card-title">Components &amp; Directives</span>
-    <span class="smf-card-desc">Render route views inside AppLayout shells.</span>
-  </a>
-  <a class="smf-card" href="resources.html">
-    <span class="smf-card-title">Resources &amp; HTTP</span>
-    <span class="smf-card-desc">Load route data with ResourceRef and HttpResource.</span>
-  </a>
-  <a class="smf-card" href="../api/PuduLangSmf/Web/Router.html">
-    <span class="smf-card-title">API: Web.Router</span>
-    <span class="smf-card-desc">Full reference for Route, Snapshot, guards, and navigation.</span>
-  </a>
-</div>
+A pattern is split on `/`. Each segment is one of the following.
+
+| Segment | Example | Matches |
+| --- | --- | --- |
+| Static text | `users` | Exactly that text. |
+| Text parameter | `:name` or `:name<text>` | Any non-empty segment. |
+| Slug parameter | `:repo<slug>` | Lowercase letters, digits, and inner hyphens. |
+| Integer parameter | `:id<int>` | A decimal integer. |
+| Rest | `**` as the last segment | Every remaining URL segment, joined with `/`. |
+
+Parameters are stored by name in `ctx.params`, read with `Map.getOr(&ctx.params, "id", "")`. The rest segment is stored under the key `"**"`. `Route.intParam(ctx, "id")` parses an integer parameter and returns `Option[Int]`.
+
+```pudu
+let docs = Route.route("/files/**", "Files", fn(ctx: &Route.RouteContext) -> H.Node {
+  H.p().says("Path: " + Map.getOr(&ctx.params, "**", ""))
+})
+```
+
+A segment with an unknown kind, such as `:id<uuid>`, is malformed. A malformed segment never matches, and `Smf.validateRoutes` rejects the table.
+
+## Specificity ranking
+
+Sibling routes are tried from most specific to least specific. `RoutePath.ordered` compares the segments of two patterns from the left. The first segment that differs decides, and routes that tie keep their declaration order.
+
+| Segment kind | Rank |
+| --- | --- |
+| Static text | 4 |
+| `:name<int>` | 3 |
+| `:name<slug>` | 2 |
+| `:name` or `:name<text>` | 1 |
+| End of pattern | -1 |
+| Trailing `**` | -2 |
+
+Because the end of a pattern ranks above a trailing `**`, an exact route beats a rest route with the same prefix. Consider four siblings:
+
+```pudu
+let users = [
+  Route.route("/users/**", "Rest", restPage),
+  Route.route("/users/:name", "Named", namedPage),
+  Route.route("/users/:id<int>", "Numbered", numberedPage),
+  Route.route("/users/new", "Create", createPage)
+]
+```
+
+The URL `/users/new` matches `Create`, since a static segment outranks every parameter. `/users/42` matches `Numbered`, since an integer outranks text. `/users/ada` matches `Named`. `/users/ada/settings` matches `Rest`, since only the rest pattern consumes two segments.
+
+> [!NOTE]
+> A static segment outranks a parameter even when the parameter is declared first. Declaration order only breaks ties between routes whose segments rank the same.
+
+## Nested routes and outlets
+
+A route with `children` matches its own pattern and then one of its children against the remaining segments. Child patterns are relative, so they do not repeat the parent's prefix.
+
+```pudu
+let orgShell = fn(ctx: &Route.RouteContext) -> H.Node {
+  H.section().holding([
+    H.h1().says("Org " + Map.getOr(&ctx.params, "org", "")),
+    ctx.outlet
+  ])
+}
+
+let org = Route.Route {
+  ..Route.route("/orgs/:org", "Organization", orgShell),
+  children: [
+    Route.route("/", "Overview", overviewPage),
+    Route.route("/repos/:repo<slug>", "Repository", repoPage)
+  ]
+}
+```
+
+A parent renders around `ctx.outlet`, which holds the rendered child. `Router.outlet` draws the active branch from the leaf upward, and each level is wrapped in `<div data-smf-outlet="<pattern>">`. A parent route that has no matching child does not match at all. In the example above, `/orgs/acme` matches the child whose pattern is `/`.
+
+Parameters from parent levels are merged into the child's `params`, so a repository page can read both `org` and `repo`. Data from parent resolvers is merged into `ctx.data` the same way.
+
+### Lazy children
+
+`Route.lazy` defers building the child table until the first time the route matches. The builder runs once, and its result is cached for every later navigation.
+
+```pudu
+let docs = Route.lazy("/docs", "Docs", orgShell, fn() -> Array[Route.Route] {
+  [Route.route("/:page", "Page", docPage)]
+})
+```
+
+`Route.childrenOf` returns the eager or lazy children, and `Route.isParent` reports whether a route routes into children. Lazy children are not built by `Smf.validateRoutes`, so validate the eager part of a table separately if it matters.
+
+## Guards
+
+Guards are predicates over `&Route.RouteContext`. They return `true` to allow the navigation.
+
+- **`canActivate`** runs for every level that is entered, before its resolvers. A false result rejects the navigation with `GuardRejected("canActivate:<pattern>")`.
+- **`canDeactivate`** runs only for levels that are being left. A false result rejects the navigation with `GuardRejected("canDeactivate:<pattern>")`.
+
+```pudu
+let editor = Route.Route {
+  ..Route.route("/edit", "Edit", editPage),
+  canDeactivate: [fn(ctx: &Route.RouteContext) -> Bool { !hasUnsavedChanges(ctx) }]
+}
+```
+
+`canDeactivate` is checked against the levels that the navigation changes. Moving between two children of the same parent leaves only the child, so the parent's guard does not run. The initial navigation, which happens in `Smf.createRouter`, skips `canDeactivate` because nothing is being left.
+
+## Resolvers
+
+A resolver loads one named value before its level activates. The value is stored in `ctx.data` under its name, and is visible to the level's render function and to the levels below it.
+
+```pudu
+let profile = Route.Route {
+  ..Route.route("/users/:id<int>", "Profile", profilePage),
+  resolvers: [
+    ("bio", fn(ctx: &Route.RouteContext) -> Str {
+      "bio-" + Map.getOr(&ctx.params, "id", "")
+    })
+  ]
+}
+```
+
+When a level has two or more resolvers, they run concurrently through `Concurrent.mapBounded`. Every resolver receives the same snapshot of the route context taken before the resolvers start.
+
+## Redirects
+
+`Route.redirect(path, target)` creates a route that does not render. The navigation follows the target instead, and the outcome reports the final URL.
+
+```pudu
+let legacy = Route.redirect("/legacy", "/users/42?tab=billing")
+```
+
+A redirect target is checked by `Security.isSafeRoutePath`, and a route that redirects to itself is rejected by validation. A navigation follows at most `Limits.MAX_REDIRECTS` (10) redirects and then reports `GuardRejected("redirect-loop:<url>")`.
+
+## Query strings
+
+The query string is split off before matching. `RoutePath.splitQuery` reads at most `Limits.MAX_QUERY_PAIRS` (64) `key=value` pairs. Pairs without exactly one `=`, or with an empty key, are ignored. The query map is available as `ctx.query`.
+
+```pudu
+let tab = Map.getOr(&ctx.query, "tab", "overview")
+```
+
+## Navigation outcomes
+
+`Router.navigate` returns a `NavOutcome`.
+
+| Outcome | Meaning |
+| --- | --- |
+| `Navigated(url)` | The branch activated at `url`. |
+| `Redirected(url)` | A redirect route sent the navigation to `url`, which activated. |
+| `GuardRejected(reason)` | A guard, resolver, or safety check stopped the navigation. The reason names the cause, such as `canActivate:/admin` or `unsafe-url:...`. |
+| `NotFound(path)` | No route matched the path. |
+| `Cancelled(url)` | The navigation was superseded or aborted before it activated. |
+
+Rejected and cancelled navigations leave the current branch in place, so the page keeps showing what it showed before.
+
+## Async navigation and cancellation
+
+`Router.navigate` runs on the calling thread and returns when the outcome is known. Slow guards or resolvers then block the caller, so use `Router.navigateAsync` when the caller must stay responsive.
+
+```pudu
+let pending = Router.navigateAsync(&router, "/reports/q4")
+
+let outcome = Router.awaitNavigation(&pending)
+```
+
+`navigateAsync` returns a `Navigation` handle with a `stop` token and an `outcome` future. `awaitNavigation` blocks until the outcome settles. If the navigation thread fails, the outcome is `GuardRejected("navigation-failed")`.
+
+Only one navigation can activate at a time. Starting a new navigation fires the stop token of the one in flight with the reason `superseded`, and that older navigation settles as `Cancelled`. `Router.cancelNavigation` fires the token with the reason `aborted`. A navigation that has already activated is not affected by cancellation.
+
+```pudu
+let slow = Router.navigateAsync(&router, "/slow")
+let fast = Router.navigate(&router, "/fast")
+
+let slowOutcome = Router.awaitNavigation(&slow)
+```
+
+Inside a resolver or a render function, check `Cancel.stopped(&ctx.stop)` before doing expensive work. `ctx.stop` fires when the navigation is superseded or cancelled, or when the route is left.
+
+## Route injectors and lifecycle
+
+Each activated level gets a child injector under the level above it. Its providers come from `Route.providers`, and the injector is available as `ctx.injector`. The injector lives as long as the level is active, so a service registered by a route is reused by its render function, its guards, and its children.
+
+```pudu
+import PuduLangSmf.Di.Injector as Injector
+
+let roleTok = Smf.token[Str]("route.role", "Route Role")
+
+let account = Route.Route {
+  ..Route.route("/account", "Account", accountPage),
+  providers: [Injector.useValue(&roleTok, "member")]
+}
+```
+
+When a level is left, its stop token fires with the reason `deactivated`, and its injector is destroyed. Shared levels, where the pattern and parameters match, are kept and not re-entered. `Router.dispose` releases every active level when the router is discarded.
+
+## Reactive state
+
+The router keeps `currentPath`, `activeParams`, and `activeData` as writable signals, and `Router.activeTitle(&router)` returns a computed title. A page that reads these updates when a navigation succeeds, and stays on the previous branch when one is rejected or cancelled.
+
+## Validating a route table
+
+`Smf.validateRoutes` checks the eager route tree before it is mounted. It reports five groups of failures, each with a stable code.
+
+| Check | Code | Failure |
+| --- | --- | --- |
+| Paths | `SMF_ROUTE_PATH` | A path is unsafe or is not a safe in-app route path. |
+| Patterns | `SMF_ROUTE_PARAM` | A parameter kind is unknown, or `**` appears before the last segment. |
+| Redirects | `SMF_ROUTE_REDIRECT` | A redirect target is unsafe or points at its own route. |
+| Duplicates | `SMF_ROUTE_DUPLICATE` | Two siblings share the same pattern. |
+| Depth | `SMF_ROUTE_DEPTH` | The tree nests deeper than `Limits.MAX_ROUTE_DEPTH` (16). |
+
+```pudu
+let check = Smf.validateRoutes(&routes)
+
+if !check.isValid {
+  // report the failures listed in check
+}
+```
+
+## Worked example
+
+This example builds a small application with a shell, an organization section with a typed repository parameter, a guarded editor, and a redirect from an old address.
+
+```pudu
+import Std.Html.Build as H
+import Std.Html as Html
+import Std.Map as Map
+import PuduLangSmf as Smf
+import PuduLangSmf.Web.Route as Route
+import PuduLangSmf.Web.Router as Router
+
+fn shell(ctx: &Route.RouteContext) -> H.Node {
+  H.main().holding([H.nav().says("Menu"), ctx.outlet])
+}
+
+fn repoPage(ctx: &Route.RouteContext) -> H.Node {
+  let org = Map.getOr(&ctx.params, "org", "")
+  let repo = Map.getOr(&ctx.params, "repo", "")
+
+  H.article().says(org + "/" + repo)
+}
+
+let routes = [
+  Route.route("/", "Home", fn(_ctx: &Route.RouteContext) -> H.Node { H.h1().says("Home") }),
+  Route.redirect("/legacy", "/orgs/acme/overview"),
+  Route.Route {
+    ..Route.route("/orgs/:org", "Organization", shell),
+    children: [
+      Route.route("/overview", "Overview", fn(_ctx: &Route.RouteContext) -> H.Node { H.p().says("Overview") }),
+      Route.route("/repos/:repo<slug>", "Repository", repoPage)
+    ]
+  }
+]
+
+let env = Smf.createEnvironment("workspace", [])
+let router = Smf.createRouter(&env, routes, "/orgs/acme/repos/core")
+let legacy = Router.navigate(&router, "/legacy")
+```
+
+After the initial navigation, `legacy` is `Redirected("/orgs/acme/overview")`, and the outlet shows the overview page inside the organization shell.
+
+## Common mistakes
+
+- **Building child patterns with the parent prefix.** Children are matched after the parent. Write `/repos/:repo<slug>` under `/orgs/:org`, not `/orgs/:org/repos/...`.
+- **Expecting a parent to match alone.** A parent with children matches only when one of its children also matches.
+- **Reading an integer parameter as text.** Use `Route.intParam(ctx, "id")` to get an `Option[Int]`. The raw parameter is always a string.
+- **Putting `**` before the end.** A rest segment must be last. `Smf.validateRoutes` rejects anything else.
+- **Relying on `canDeactivate` for the first load.** It does not run on the initial navigation, because nothing is being left.
+- **Mutating state in a guard.** Guards and resolvers should only read. A navigation can be superseded or rejected after they run.
+- **Ignoring `Cancelled`.** A navigation superseded by a newer one returns `Cancelled`. Treat it as "a newer navigation won", not as an error.
+
+## Functions and types
+
+| Name | Module | Purpose |
+| --- | --- | --- |
+| `Route.route` | `Web.Route` | Creates a route with a path, title, and render function. |
+| `Route.redirect` | `Web.Route` | Creates a route that sends the navigation to another URL. |
+| `Route.lazy` | `Web.Route` | Creates a parent whose children are built on first match. |
+| `Route.childrenOf` | `Web.Route` | Returns the eager or lazily built children. |
+| `Route.isParent` | `Web.Route` | Reports whether a route has children. |
+| `Route.intParam` | `Web.Route` | Reads an integer parameter as `Option[Int]`. |
+| `RoutePath.splitQuery` | `Web.RoutePath` | Separates the path from the query map. |
+| `RoutePath.segmentsOf` | `Web.RoutePath` | Splits a path or pattern into its segments. |
+| `RoutePath.parseSegment` | `Web.RoutePath` | Parses one pattern segment into static, parameter, rest, or malformed. |
+| `RoutePath.ordered` | `Web.RoutePath` | Sorts sibling routes from most to least specific. |
+| `RoutePath.matchTree` | `Web.RoutePath` | Matches a path against a route tree and returns the levels. |
+| `Smf.createRouter` | root facade | Creates a router at a starting URL. |
+| `Router.navigate` | `Web.Router` | Navigates on the calling thread. |
+| `Router.navigateAsync` | `Web.Router` | Navigates on a background thread and returns a handle. |
+| `Router.awaitNavigation` | `Web.Router` | Waits for a navigation handle to settle. |
+| `Router.cancelNavigation` | `Web.Router` | Aborts a navigation that has not activated. |
+| `Router.activeTitle` | `Web.Router` | Returns a computed title for the active branch. |
+| `Router.outlet` | `Web.Router` | Renders the active branch, leaf first. |
+| `Router.dispose` | `Web.Router` | Releases every active level. |
+| `RouteCheck.validateRoutes` | `Web.RouteCheck` | Validates the eager route tree. |
+| `Smf.validateRoutes` | root facade | Facade entry point for `RouteCheck.validateRoutes`. |
+
+## Next steps
+
+- [Components](components.md) for the host components that render route views.
+- [Templates](templates.md) for the helpers used inside route render functions.
+- [Security](security.md) for how route paths and redirects are checked.
+- [Performance](performance.md) for the cost of route activation and reactive reads.

@@ -1,41 +1,159 @@
 ---
 title: CLI & Tooling Reference
-description: Everyday Pudu CLI and SMF repository commands for building, checking, testing, auditing dependency layers, and generating documentation.
+description: Every Pudu command the SMF repository runs in CI and locally, with what each command checks and when it fails.
 ---
 
-<div class="smf-banner">
-  <span class="smf-banner-kicker">Reference &rsaquo; Tooling</span>
-  <h1>CLI &amp; Tooling Reference</h1>
-  <p class="smf-banner-lead">Standard commands for dependency management, static analysis, test execution, architectural layer auditing, and documentation site builds.</p>
-</div>
+> [!TIP]
+> This page lists each command in the CI workflow, in the order CI runs it, with the reason each step exists. Run the [local sequence](#running-the-ci-sequence-locally) before you open a pull request, and use [Extended diagnostics](diagnostics.md) to read a layer or layout failure.
 
-## Package & Compilation Commands
+## Toolchain setup
 
-| Command | Purpose |
-| --- | --- |
-| `pudu install` | Resolves and installs all dependencies declared in `pudu.toml`. |
-| `pudu check <files...>` | Type-checks modules, attributes, derives, and trait bounds without executing code. |
-| `pudu fmt --check <dirs...>` | Verifies canonical formatting across source, test, tool, and example files. |
-| `pudu lint <dirs...>` | Runs compiler lint checks including unused bindings, dropped values, and unstable feature usage. |
-| `pudu test test` | Compiles and executes every test suite under `test/`. |
-| `pudu run examples/ReactiveApp.pudu` | Executes the end-to-end sample application. |
+The CI workflow pins the compiler with `PUDU_VERSION: "0.1.4"`. Its install step does four things in order: it downloads the published Linux archive for that version and the matching `.sha256` file from the compiler's GitHub release, verifies the archive with `sha256sum -c`, extracts it into the runner's temporary folder, and adds the archive's `bin` directory to the path. A download that fails the checksum stops the job before any Pudu command runs.
 
-## SMF Architectural Audit Tools
-
-SMF ships dedicated Pudu scripts under `tools/` to enforce module boundaries:
+Run `pudu version` first to confirm which compiler is on your path. Install the package's dependencies before any other command. CI uses the locked form so that the resolved versions match the lock file.
 
 ```bash
-# Audit all 32 shipped modules against the acyclic layer catalog
-pudu run tools/Layers.pudu
-
-# Run the unit test suite for the layer graph analyzer itself
-pudu test tools/LayersTest.pudu
+pudu version
+pudu install
+pudu install --locked
 ```
 
-## Documentation Site Generation
+## Commands run by CI
 
-Generate typed CSS (`website/Styles.pudu`), typed client scripts (`website/Scripts.pudu`), and static HTML + search index into `website/_site/`:
+The CI workflow runs on pushes and pull requests to `main` and `dev`. It runs the steps below in order. A failing step fails the job, and the later steps do not run.
+
+| Step | Command | What it checks |
+| --- | --- | --- |
+| Version | `pudu version` | Prints the compiler version that the job installed. |
+| Install | `pudu install --locked` | Resolves the dependencies from the lock file. |
+| Check | `pudu check $(find src test tools examples bench -name '*.pudu')` | Every `.pudu` file in the source, test, tool, example, and benchmark folders type-checks. Nothing is executed. |
+| Format | `pudu fmt --check src test tools examples bench` | Every file matches canonical formatting. The step fails when a file differs. |
+| Lint | `pudu lint src test tools examples bench` | Compiler lint checks over the same folders. |
+| Dependency layers | `pudu run tools/Layers.pudu` | Each module under `src` respects the layer catalog. See [Extended diagnostics](diagnostics.md). |
+| Dependency layers suite | `pudu test tools/LayersTest.pudu` | Unit tests for the layer analyzer. |
+| Test | `pudu test test` | Every suite under `test/`, including the package layout, vault parity, security fuzz, route fuzz, and hydration round-trip suites. |
+| Examples | `pudu run examples/<name>.pudu > /dev/null` | Each file in `examples/` runs to completion. Output is discarded. |
+| Browser bridge | `node tools/bridge/harness.mjs` | The browser bridge runs against a server-rendered fixture. This step uses Node 22. |
+
+The `check`, `fmt`, and `lint` steps read the same five folders. Add a new folder to all three commands together, or a file in that folder can pass one check and fail another.
+
+> [!WARNING]
+> A passing test run does not prove that the format and lint checks pass. CI fails on each step separately, so run every command in the table.
+
+## Running the CI sequence locally
+
+This script runs the steps in CI order and stops at the first failure. Run it from the repository root with the same compiler version CI uses.
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+
+pudu version
+pudu install --locked
+pudu check $(find src test tools examples bench -name '*.pudu')
+pudu fmt --check src test tools examples bench
+pudu lint src test tools examples bench
+pudu run tools/Layers.pudu
+pudu test tools/LayersTest.pudu
+pudu test test
+
+for example in examples/*.pudu; do
+  pudu run "$example" > /dev/null
+done
+
+node tools/bridge/harness.mjs
+```
+
+The script does not install Node 22 or check the compiler version against the CI pin. Confirm both before you rely on the result.
+
+## Commands for everyday work
+
+```bash
+pudu test test
+pudu run tools/Layers.pudu
+pudu test tools/LayersTest.pudu
+pudu run examples/ReactiveApp.pudu > /dev/null
+pudu fmt src test tools examples bench
+```
+
+`pudu fmt` without `--check` rewrites files to canonical formatting. Run it, then run `pudu fmt --check` to confirm that the rewritten files pass.
+
+`pudu run examples/ReactiveApp.pudu` runs the end-to-end sample application. Its exit code is the signal to check. The output is discarded because the sample prints a large page.
+
+## Layer gate arguments
+
+`tools/Layers.pudu` reads a source root from its first argument. When no argument is given, it reads `src`. Pass a different root to check a copy of the tree.
+
+```bash
+pudu run tools/Layers.pudu src
+```
+
+The gate exits with status `0` only when every module passes the catalog and every file in the root could be read. Any failure exits with status `1`.
+
+## Reading a failure
+
+| Step that failed | Where to look |
+| --- | --- |
+| `check` | The file and line the compiler reports. Fix the type or attribute error in that file. |
+| `fmt --check` | Run `pudu fmt` on the listed folders, then commit the rewritten files. |
+| `lint` | The lint message gives the location of the finding. Fix the code at that location. |
+| `run tools/Layers.pudu` | The report names the module and the import that broke the catalog. See [Extended diagnostics](diagnostics.md). |
+| `test tools/LayersTest.pudu` | The failing check names the analyzer behaviour it tests. |
+| `test test` | The failing suite name tells you whether it is a layout, vault, security, route, or hydration failure. |
+| `run examples/...` | The example that failed prints its error to standard error, because only standard output is discarded. |
+| Browser bridge | The harness output names the bridge behaviour that failed. |
+
+## Troubleshooting
+
+### The checksum step fails in CI
+
+The archive or its `.sha256` file did not match. Do not edit the checksum step to skip it. Confirm the `PUDU_VERSION` value, then rerun the job so the download is repeated.
+
+### `fmt --check` fails only on one folder
+
+The folder is in the list for `fmt` but its files differ from canonical formatting. Run `pudu fmt` on that folder, review the diff, and commit the result with the change that caused it.
+
+### The examples step fails with no output
+
+The example's error is written to standard error, and the step discards only standard output. Run the failing example directly with `pudu run examples/<name>.pudu` to see the message.
+
+### The checks pass locally but CI fails
+
+Compare `pudu version` on your machine with the `PUDU_VERSION` value. A newer local compiler can accept syntax that the pinned compiler rejects. See [Version compatibility](versions.md).
+
+## Documentation site
+
+The documentation site is built with `pudu-lang-docgen`, which is a separate checkout. Pass its path to `build.sh`.
 
 ```bash
 ./website/build.sh ../pudu-lang-docgen
 ```
+
+The script runs these steps in order:
+
+| Step | What it does |
+| --- | --- |
+| `pudu run website/Banners.pudu` | Writes the banner images under `website/template/public/banners`. |
+| `pudu run website/Styles.pudu` | Generates the site CSS from typed Pudu values. |
+| `pudu run website/Scripts.pudu` | Generates the site client scripts. |
+| `rsvg-convert` | Renders `social.svg` to the 1200 by 630 `social.png`. This needs `rsvg-convert` on the path. |
+| Docgen build | Copies the generator into `website/.cache`, applies a one-line patch to its server module, and writes the site to `website/_site`. |
+
+The build deletes `website/_site` and `website/.docgen/cache` before it runs. Do not keep manual edits in those folders.
+
+Build the site after any change to `website/docs`, because the docs pages are the content the generator publishes from `website/docs`.
+
+## Commands that CI does not run
+
+| Command | Purpose |
+| --- | --- |
+| `pudu fmt src test tools examples bench` | Rewrites files to canonical formatting. Run it before you commit. |
+| `pudu lint <dir>` on a single folder | Narrows lint output while you fix one area. |
+| `pudu test <file>` | Runs one suite, such as `pudu test test/PuduLangSmf/SecurityTest.pudu`, for a focused check. |
+| `pudu run tools/Layers.pudu <root>` | Checks a copy of the source tree, as described in the layer gate section. |
+
+## Next steps
+
+- Read [Extended diagnostics](diagnostics.md) for the layer and layout rules.
+- Read [Version compatibility](versions.md) for the compiler range and the CI pin.
+- Read the [Update guide](update-guide.md) for the checks to run when you upgrade a project.

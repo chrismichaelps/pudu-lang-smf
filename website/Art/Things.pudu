@@ -1,0 +1,289 @@
+/** @Website.Art.Things — line-art objects the banner scenes are built from: thin ink on paper with one flat accent each */
+module Art.Things
+
+import Art.Ink {FUR, FUR_LIGHT, ANTLER, ANTLER_LIGHT, RED, INK, WHITE, BLUE, BLUE_SOFT, GREEN, GREEN_SOFT, PAPER}
+import Art.Ink {Part, rect, tilted, circle, ellipse, blob, stroke, inked, line}
+
+/// Gear tooth directions: x and y in hundredths of the radius, and the tooth's turn in degrees.
+const TEETH: Array[(Int, Int, Int)] = [(0, -100, 0), (71, -71, 45), (100, 0, 90), (71, 71, 135), (0, 100, 180), (-71, 71, 225), (-100, 0, 270), (-71, -71, 315)]
+
+/// Number text for a path.
+fn n(v: Int) -> Str { show(v) }
+
+/// A point in path syntax.
+fn pt(x: Int, y: Int) -> Str { n(x) + " " + n(y) }
+
+/// A horizontal ink rule from `x0` to `x1` at height `y`.
+fn rule(x0: Int, x1: Int, y: Int) -> Part { line("M" + pt(x0, y) + " H" + n(x1)) }
+
+/// A shape outlined on paper.
+fn paper(part: Part) -> Part { inked(part, PAPER) }
+
+/// The same parts turned by `deg` around a centre.
+fn turned(parts: Array[Part], deg: Int, cx: Int, cy: Int) -> Array[Part] {
+  let turn = ("transform", "rotate(" + n(deg) + " " + pt(cx, cy) + ")")
+
+  parts.map(|p: Part| Part{tag: p.tag, attrs: p.attrs.push(turn)})
+}
+
+/// Small outline squares scattered around a scene.
+export fn confetti(points: Array[(Int, Int)]) -> Array[Part] { points.map(|p: (Int, Int)| paper(rect(p[0], p[1], 5, 5, 0, PAPER))) }
+
+/// An application window: frame, title bar with three dots, an accent block, and text lines.
+export fn window(x: Int, y: Int, w: Int, h: Int, accent: Str) -> Array[Part] {
+  [
+    paper(rect(x, y, w, h, 5, PAPER)),
+    rule(x, x + w, y + 13),
+    paper(circle(x + 8, y + 7, 2, PAPER)),
+    paper(circle(x + 15, y + 7, 2, PAPER)),
+    paper(circle(x + 22, y + 7, 2, PAPER)),
+    inked(rect(x + w - 42, y + 21, 30, 11, 2, accent), accent),
+    rule(x + 10, x + w / 2 - 4, y + 25),
+    rule(x + 10, x + w - 14, y + 40),
+    rule(x + 10, x + w - 28, y + 48)
+  ]
+}
+
+/// A desktop monitor: a window on a stand.
+export fn monitor(x: Int, y: Int, w: Int, h: Int, accent: Str) -> Array[Part] {
+  [paper(rect(x + w / 2 - 7, y + h, 14, 12, 0, PAPER)), paper(rect(x + w / 2 - 26, y + h + 12, 52, 5, 2, PAPER))].concat(window(x, y, w, h, accent))
+}
+
+/// A terminal: a dark window with a prompt and a cursor.
+export fn terminal(x: Int, y: Int, w: Int, h: Int) -> Array[Part] {
+  [
+    inked(rect(x, y, w, h, 5, INK), INK),
+    circle(x + 8, y + 8, 2, RED),
+    circle(x + 15, y + 8, 2, FUR),
+    circle(x + 22, y + 8, 2, GREEN),
+    stroke("M" + pt(x + 10, y + 22) + " L" + pt(x + 16, y + 27) + " L" + pt(x + 10, y + 32), GREEN, 2),
+    rect(x + 21, y + 29, 12, 3, 1, WHITE),
+    rect(x + 10, y + 40, w - 30, 3, 1, BLUE_SOFT),
+    rect(x + 10, y + 48, w - 44, 3, 1, BLUE_SOFT)
+  ]
+}
+
+/// A wire globe: outline, two meridians, the equator, and two parallels.
+export fn globe(cx: Int, cy: Int, r: Int) -> Array[Part] {
+  let half = r * 87 / 100
+
+  [
+    paper(circle(cx, cy, r, PAPER)),
+    inked(ellipse(cx, cy, r / 2, r, 0, "none"), "none"),
+    line("M" + pt(cx, cy - r) + " V" + n(cy + r)),
+    rule(cx - r, cx + r, cy),
+    rule(cx - half, cx + half, cy - r / 2),
+    rule(cx - half, cx + half, cy + r / 2)
+  ]
+}
+
+/// A gear: eight teeth, the wheel in `fill`, and a paper hub.
+export fn gear(cx: Int, cy: Int, r: Int, fill: Str) -> Array[Part] {
+  let teeth = TEETH.map(|t: (Int, Int, Int)| inked(tilted(cx + t[0] * r / 100 - 5, cy + t[1] * r / 100 - 5, 10, 10, 2, t[2], fill), fill))
+
+  teeth.concat([inked(circle(cx, cy, r, fill), fill), paper(circle(cx, cy, r / 3, PAPER))])
+}
+
+/// A filled card with two white text lines.
+export fn card(x: Int, y: Int, w: Int, h: Int, fill: Str) -> Array[Part] {
+  [inked(rect(x, y, w, h, 4, fill), fill), stroke("M" + pt(x + 8, y + 11) + " H" + n(x + w - 12), WHITE, 2), stroke("M" + pt(x + 8, y + 18) + " H" + n(x + w - 22), WHITE, 2)]
+}
+
+/// A closed book: pages behind a cover in `fill`, a spine, and a label.
+export fn book(x: Int, y: Int, w: Int, h: Int, fill: Str) -> Array[Part] {
+  [paper(rect(x + 4, y + 4, w, h, 3, PAPER)), inked(rect(x, y, w, h, 3, fill), fill), line("M" + pt(x + 7, y) + " V" + n(y + h)), paper(rect(x + 13, y + 10, w - 20, 8, 1, PAPER))]
+}
+
+/// A shield of width `s` with a check mark.
+export fn shield(cx: Int, y: Int, s: Int, fill: Str) -> Array[Part] {
+  let d = "M" + pt(cx, y) + " L" + pt(cx + s / 2, y + s / 5) + " C" + pt(cx + s / 2, y + s * 3 / 5) + " " + pt(cx + s / 4, y + s * 9 / 10) + " " + pt(cx, y + s * 11 / 10) + " C" + pt(cx - s / 4, y + s * 9 / 10) + " " + pt(cx - s / 2, y + s * 3 / 5) + " " + pt(cx - s / 2, y + s / 5) + " Z"
+
+  [inked(blob(d, fill), fill), stroke("M" + pt(cx - s / 6, y + s / 2) + " L" + pt(cx - s / 20, y + s * 31 / 50) + " L" + pt(cx + s / 5, y + s * 7 / 20), WHITE, 3)]
+}
+
+/// A signpost: a pole with plates pointing either way.
+export fn signpost(x: Int, y: Int) -> Array[Part] {
+  [
+    paper(rect(x, y, 6, 72, 1, PAPER)),
+    inked(blob("M" + pt(x - 2, y + 8) + " H" + n(x + 36) + " L" + pt(x + 44, y + 16) + " L" + pt(x + 36, y + 24) + " H" + n(x - 2) + " Z", BLUE), BLUE),
+    inked(blob("M" + pt(x + 8, y + 30) + " H" + n(x - 30) + " L" + pt(x - 38, y + 38) + " L" + pt(x - 30, y + 46) + " H" + n(x + 8) + " Z", FUR_LIGHT), FUR_LIGHT),
+    paper(rect(x - 9, y + 70, 24, 5, 2, PAPER))
+  ]
+}
+
+/// A sprout in a pot; `y` is the pot's rim.
+export fn sprout(x: Int, y: Int) -> Array[Part] {
+  [
+    line("M" + pt(x + 15, y - 4) + " V" + n(y - 30)),
+    inked(ellipse(x + 7, y - 26, 9, 5, -30, GREEN), GREEN),
+    inked(ellipse(x + 23, y - 33, 9, 5, 30, GREEN_SOFT), GREEN_SOFT),
+    inked(blob("M" + pt(x, y) + " H" + n(x + 30) + " L" + pt(x + 26, y + 24) + " H" + n(x + 4) + " Z", FUR), FUR),
+    inked(rect(x - 3, y - 6, 36, 7, 2, ANTLER_LIGHT), ANTLER_LIGHT)
+  ]
+}
+
+/// A bar chart standing on a baseline at `y`.
+export fn bars(x: Int, y: Int) -> Array[Part] {
+  [
+    inked(rect(x, y - 24, 12, 24, 2, BLUE_SOFT), BLUE_SOFT),
+    inked(rect(x + 18, y - 40, 12, 40, 2, BLUE), BLUE),
+    inked(rect(x + 36, y - 30, 12, 30, 2, FUR_LIGHT), FUR_LIGHT),
+    inked(rect(x + 54, y - 50, 12, 50, 2, GREEN_SOFT), GREEN_SOFT),
+    rule(x - 6, x + 72, y)
+  ]
+}
+
+/// Linked nodes: ink links between point pairs, then a ring per point.
+export fn graph(points: Array[(Int, Int)], links: Array[(Int, Int)], fill: Str) -> Array[Part] {
+  let wires = links.map(|l: (Int, Int)| line("M" + pt(points[l[0]][0], points[l[0]][1]) + " L" + pt(points[l[1]][0], points[l[1]][1])))
+
+  wires.concat(points.map(|p: (Int, Int)| inked(circle(p[0], p[1], 6, fill), fill)))
+}
+
+/// A clipboard with a checklist of `done` ticked rows out of three.
+export fn clipboard(x: Int, y: Int, w: Int, h: Int, done: Int) -> Array[Part] {
+  var out = [inked(rect(x, y, w, h, 4, ANTLER_LIGHT), ANTLER_LIGHT), paper(rect(x + 5, y + 8, w - 10, h - 13, 2, PAPER)), inked(rect(x + w / 2 - 10, y - 4, 20, 9, 3, INK), INK)]
+  var row = 0
+
+  while row < 3 {
+    let top = y + 18 + row * 14
+    let fill = if row < done { GREEN } else { PAPER }
+
+    out = out.push(inked(rect(x + 11, top, 7, 7, 1, fill), fill)).push(rule(x + 23, x + w - 12, top + 4))
+    row = row + 1
+  }
+
+  out
+}
+
+/// A magnifying glass: a handle and a lens.
+export fn magnifier(cx: Int, cy: Int, r: Int) -> Array[Part] {
+  [inked(tilted(cx + r * 6 / 10, cy + r * 6 / 10, 8, r, 3, -45, INK), INK), paper(circle(cx, cy, r, PAPER)), inked(circle(cx, cy, r - 5, BLUE_SOFT), BLUE_SOFT)]
+}
+
+/// Rounded slabs stacked upward from `y`, each narrower than the last.
+export fn slabs(x: Int, y: Int, w: Int, fills: Array[Str]) -> Array[Part] {
+  var out: Array[Part] = []
+  var at = 0
+
+  while at < fills.length() {
+    out = out.push(inked(rect(x + at * 7, y - at * 17, w - at * 14, 15, 7, fills[at]), fills[at]))
+    at = at + 1
+  }
+
+  out
+}
+
+/// A crate with a lid and a paper band.
+export fn crate(x: Int, y: Int, w: Int, h: Int, fill: Str) -> Array[Part] {
+  [inked(rect(x, y, w, h, 3, fill), fill), paper(rect(x + w / 2 - 6, y, 12, h, 0, PAPER)), rule(x, x + w, y + 10)]
+}
+
+/// A cloud whose base starts at `x`, `y`.
+export fn cloud(x: Int, y: Int, fill: Str) -> Array[Part] {
+  [inked(blob("M" + pt(x + 12, y) + " a12 12 0 0 1 2 -23 a16 16 0 0 1 30 -6 a12 12 0 0 1 18 14 a9 9 0 0 1 -2 15 Z", fill), fill)]
+}
+
+/// A rocket: flame, fins, body, and window.
+export fn rocket(x: Int, y: Int) -> Array[Part] {
+  [
+    inked(blob("M" + pt(x + 10, y + 58) + " L" + pt(x + 16, y + 74) + " L" + pt(x + 22, y + 58) + " Z", FUR), FUR),
+    inked(blob("M" + pt(x + 3, y + 38) + " L" + pt(x - 8, y + 58) + " H" + n(x + 6) + " Z", RED), RED),
+    inked(blob("M" + pt(x + 29, y + 38) + " L" + pt(x + 40, y + 58) + " H" + n(x + 26) + " Z", RED), RED),
+    paper(blob("M" + pt(x + 16, y) + " C" + pt(x + 30, y + 12) + " " + pt(x + 32, y + 40) + " " + pt(x + 28, y + 58) + " H" + n(x + 4) + " C" + pt(x, y + 40) + " " + pt(x + 2, y + 12) + " " + pt(x + 16, y) + " Z", PAPER)),
+    inked(circle(x + 16, y + 26, 6, BLUE), BLUE)
+  ]
+}
+
+/// A lightning bolt.
+export fn bolt(x: Int, y: Int) -> Array[Part] {
+  [inked(blob("M" + pt(x + 18, y) + " L" + pt(x, y + 30) + " H" + n(x + 12) + " L" + pt(x + 6, y + 52) + " L" + pt(x + 28, y + 20) + " H" + n(x + 16) + " L" + pt(x + 24, y) + " Z", FUR), FUR)]
+}
+
+/// A pair of braces `gap` apart, `h` tall.
+export fn braces(x: Int, y: Int, h: Int, gap: Int) -> Array[Part] {
+  let mid = y + h / 2
+  let open = "M" + pt(x + 10, y) + " C" + pt(x + 2, y) + " " + pt(x + 7, mid - 4) + " " + pt(x, mid) + " C" + pt(x + 7, mid + 4) + " " + pt(x + 2, y + h) + " " + pt(x + 10, y + h)
+  let right = x + gap
+  let close = "M" + pt(right, y) + " C" + pt(right + 8, y) + " " + pt(right + 3, mid - 4) + " " + pt(right + 10, mid) + " C" + pt(right + 3, mid + 4) + " " + pt(right + 8, y + h) + " " + pt(right, y + h)
+
+  [stroke(open, INK, 3), stroke(close, INK, 3)]
+}
+
+/// A coin with an inner ring.
+export fn coin(cx: Int, cy: Int, r: Int, fill: Str) -> Array[Part] { [inked(circle(cx, cy, r, fill), fill), inked(circle(cx, cy, r - 5, "none"), "none")] }
+
+/// Two interlocked chain links.
+export fn chain(x: Int, y: Int) -> Array[Part] {
+  [stroke("M" + pt(x + 8, y) + " H" + n(x + 26) + " a8 8 0 0 1 0 16 H" + n(x + 8) + " a8 8 0 0 1 0 -16 Z", BLUE, 4), stroke("M" + pt(x + 28, y + 8) + " H" + n(x + 46) + " a8 8 0 0 1 0 16 H" + n(x + 28) + " a8 8 0 0 1 0 -16 Z", FUR, 4)]
+}
+
+/// A wall calendar with ringed binding and a dotted month.
+export fn calendar(x: Int, y: Int, w: Int, h: Int) -> Array[Part] {
+  var out = [paper(rect(x, y, w, h, 4, PAPER)), inked(rect(x, y, w, 13, 3, RED), RED), inked(rect(x + 10, y - 5, 4, 10, 2, INK), INK), inked(rect(x + w - 14, y - 5, 4, 10, 2, INK), INK)]
+  var at = 0
+
+  while at < 8 {
+    let fill = if at == 5 { BLUE } else { BLUE_SOFT }
+
+    out = out.push(circle(x + 10 + (at % 4) * (w - 20) / 3, y + 24 + (at / 4) * 14, 3, fill))
+    at = at + 1
+  }
+
+  out
+}
+
+/// A warning sign of side `s`.
+export fn warning(x: Int, y: Int, s: Int) -> Array[Part] {
+  [inked(blob("M" + pt(x + s / 2, y) + " L" + pt(x + s, y + s * 87 / 100) + " H" + n(x) + " Z", FUR_LIGHT), FUR_LIGHT), rect(x + s / 2 - 2, y + s / 3, 4, s / 3, 2, INK), circle(x + s / 2, y + s * 72 / 100, 2, INK)]
+}
+
+/// A house: walls, roof, and door.
+export fn house(x: Int, y: Int, w: Int) -> Array[Part] {
+  let wall = w * 6 / 10
+
+  [paper(rect(x, y + w / 2, w, wall, 2, PAPER)), inked(blob("M" + pt(x - 6, y + w / 2) + " L" + pt(x + w / 2, y) + " L" + pt(x + w + 6, y + w / 2) + " Z", RED), RED), inked(rect(x + w / 2 - 7, y + w / 2 + wall - 20, 14, 20, 2, FUR), FUR)]
+}
+
+/// A small heart centred on `cx`, `cy`.
+export fn heart(cx: Int, cy: Int, fill: Str) -> Array[Part] {
+  [inked(blob("M" + pt(cx, cy + 9) + " C" + pt(cx - 12, cy + 1) + " " + pt(cx - 8, cy - 9) + " " + pt(cx, cy - 4) + " C" + pt(cx + 8, cy - 9) + " " + pt(cx + 12, cy + 1) + " " + pt(cx, cy + 9) + " Z", fill), fill)]
+}
+
+/// A small five-pointed star centred on `cx`, `cy`.
+export fn star(cx: Int, cy: Int, fill: Str) -> Array[Part] {
+  let d = "M0 -9 L2.6 -2.8 L9 -2.8 L3.9 1.1 L5.6 7.6 L0 3.9 L-5.6 7.6 L-3.9 1.1 L-9 -2.8 L-2.6 -2.8 Z"
+
+  [inked(Part{tag: "path", attrs: [("d", d), ("transform", "translate(" + pt(cx, cy) + ")")]}, fill)]
+}
+
+/// A pencil `len` long, turned by `deg` around its middle.
+export fn pencil(x: Int, y: Int, len: Int, deg: Int) -> Array[Part] {
+  let parts = [
+    inked(rect(x - 8, y, 9, 10, 2, RED), RED),
+    inked(rect(x, y, len, 10, 1, FUR_LIGHT), FUR_LIGHT),
+    paper(blob("M" + pt(x + len, y) + " L" + pt(x + len + 11, y + 5) + " L" + pt(x + len, y + 10) + " Z", PAPER)),
+    inked(circle(x + len + 9, y + 5, 1, INK), INK)
+  ]
+
+  turned(parts, deg, x + len / 2, y + 5)
+}
+
+/// A heartbeat trace in a window.
+export fn pulse(x: Int, y: Int, w: Int, h: Int) -> Array[Part] {
+  let mid = y + h / 2 + 6
+
+  [paper(rect(x, y, w, h, 5, PAPER)), rule(x, x + w, y + 13), stroke("M" + pt(x + 8, mid) + " H" + n(x + 24) + " L" + pt(x + 30, mid - 14) + " L" + pt(x + 38, mid + 12) + " L" + pt(x + 44, mid) + " H" + n(x + w - 8), RED, 2)]
+}
+
+/// A paper puzzle piece with a tab on top.
+export fn piece(x: Int, y: Int, s: Int, fill: Str) -> Array[Part] {
+  let tab = s / 4
+
+  [inked(blob("M" + pt(x, y) + " H" + n(x + s / 2 - tab / 2) + " a" + n(tab / 2) + " " + n(tab / 2) + " 0 1 1 " + n(tab) + " 0 H" + n(x + s) + " V" + n(y + s) + " H" + n(x) + " Z", fill), fill)]
+}
+
+/// A spool of thread: two flanges and a core.
+export fn spool(x: Int, y: Int, h: Int) -> Array[Part] {
+  [inked(rect(x + 4, y + 4, 22, h - 8, 2, GREEN_SOFT), GREEN_SOFT), inked(rect(x, y, 30, 6, 2, ANTLER), ANTLER), inked(rect(x, y + h - 6, 30, 6, 2, ANTLER), ANTLER)]
+}

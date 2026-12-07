@@ -3,7 +3,7 @@
     - name: Overview
       href: index.md
     - name: API Reference
-      href: ../api/
+      href: api.md
     - name: CLI & Tooling Reference
       href: cli.md
     - name: Error Encyclopedia

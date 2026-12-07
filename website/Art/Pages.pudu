@@ -1,0 +1,68 @@
+/** @Website.Art.Pages — the banner subject of every published page */
+module Art.Pages
+
+import Art.Props {Art}
+import Art.Props {Components, Anatomy, Selectors, Styling, Inputs, Outputs, Projection, Host, Lifecycle, Directives, Layout}
+import Art.Props {Injection, Tokens, Providers, Hierarchy, Layers, Templates, Routing, Attributes, Store, Resources, Forms, Rendering}
+import Art.Props {Overview, Install, Essentials, Signals, Computed, Linked, Effects, Pipes}
+import Art.Props {Reference, Cli, Errors, Diagnostics, Releases, Versions, Update, Configurations, Migrations, Api, Donate}
+import Art.Props {Security, Performance, Testing, Inspector, Ecosystem, StyleGuide, Access}
+
+/// Path prefix shared by every generated API page.
+export const API_PREFIX: Str = "api/"
+
+/// Banner subject shared by every generated API page.
+export const API_ART: Art = Api
+
+/// Each written page's output path and banner subject; every page has its own drawing.
+export const PAGES: Array[(Str, Art)] = [
+  ("index.html", Overview),
+  ("guide/installation.html", Install),
+  ("guide/essentials.html", Essentials),
+  ("guide/signals.html", Signals),
+  ("guide/signals/computed.html", Computed),
+  ("guide/signals/linked.html", Linked),
+  ("guide/signals/effects.html", Effects),
+  ("guide/signals/track-and-pipes.html", Pipes),
+  ("guide/components.html", Components),
+  ("guide/components/index.html", Anatomy),
+  ("guide/components/selectors.html", Selectors),
+  ("guide/components/styling.html", Styling),
+  ("guide/components/inputs.html", Inputs),
+  ("guide/components/outputs.html", Outputs),
+  ("guide/components/content-projection.html", Projection),
+  ("guide/components/host-elements.html", Host),
+  ("guide/components/lifecycle.html", Lifecycle),
+  ("guide/components/directives.html", Directives),
+  ("guide/components/layout.html", Layout),
+  ("guide/di.html", Injection),
+  ("guide/di/tokens.html", Tokens),
+  ("guide/di/providers.html", Providers),
+  ("guide/di/hierarchical.html", Hierarchy),
+  ("guide/layers.html", Layers),
+  ("guide/templates.html", Templates),
+  ("guide/routing.html", Routing),
+  ("guide/attributes.html", Attributes),
+  ("guide/store.html", Store),
+  ("guide/resources.html", Resources),
+  ("guide/forms.html", Forms),
+  ("guide/rendering.html", Rendering),
+  ("guide/security.html", Security),
+  ("guide/performance.html", Performance),
+  ("guide/testing.html", Testing),
+  ("guide/inspector.html", Inspector),
+  ("guide/ecosystem.html", Ecosystem),
+  ("guide/style-guide.html", StyleGuide),
+  ("guide/accessibility.html", Access),
+  ("reference/index.html", Reference),
+  ("reference/api.html", Api),
+  ("reference/cli.html", Cli),
+  ("reference/errors.html", Errors),
+  ("reference/diagnostics.html", Diagnostics),
+  ("reference/releases.html", Releases),
+  ("reference/versions.html", Versions),
+  ("reference/update-guide.html", Update),
+  ("reference/configurations.html", Configurations),
+  ("reference/migrations.html", Migrations),
+  ("donate.html", Donate)
+]

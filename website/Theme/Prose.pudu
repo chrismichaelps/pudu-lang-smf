@@ -1,0 +1,111 @@
+/** @Website.Theme.Prose — the page hero, reading type, code, tables, alerts, the pager, and the footer */
+module Theme.Prose
+
+import Std.Web.Style as S
+import Theme.Rule {rule}
+
+/// The hero on top of every page, and the overview's gradient variant.
+fn heroRules() -> Array[S.Statement] {
+  [
+    rule(".main", [("padding", "0 48px 48px")]),
+    rule(".main > *", [("max-width", "var(--content-width)"), ("margin-inline", "auto")]),
+    rule(".smf-hero", [("position", "relative"), ("display", "grid"), ("grid-template-columns", "minmax(0, 1fr) minmax(200px, 46%)"), ("min-height", "236px"), ("margin-top", "48px"), ("margin-bottom", "32px"), ("border-radius", "10px"), ("background", "var(--septenary-contrast)"), ("overflow", "hidden")]),
+    rule(".smf-hero-copy", [("align-self", "center"), ("padding", "28px 8px 28px 36px")]),
+    rule(".smf-hero .breadcrumb ol", [("display", "flex"), ("flex-wrap", "wrap"), ("margin", "0 0 8px"), ("padding", "0"), ("list-style", "none"), ("font-size", "14px"), ("color", "var(--tertiary-contrast)")]),
+    rule(".smf-hero .breadcrumb li:nth-child(-n+2), .smf-hero .breadcrumb li:last-child", [("display", "none")]),
+    rule(".smf-hero .breadcrumb li::after, .smf-hero .breadcrumb li::before", [("content", "none")]),
+    rule(".smf-hero .breadcrumb li:nth-child(n+4)::before", [("content", "\"›\""), ("margin", "0 10px"), ("color", "var(--quaternary-contrast)")]),
+    rule(".smf-hero .breadcrumb a", [("color", "var(--tertiary-contrast)"), ("text-decoration", "none")]),
+    rule(".smf-hero .breadcrumb a:hover", [("color", "var(--primary-contrast)")]),
+    rule(".smf-hero .breadcrumb span", [("color", "var(--primary-contrast)")]),
+    rule(".smf-hero-title", [("margin", "0 0 12px"), ("font", "500 36px/1.2 var(--font-display)"), ("letter-spacing", "-0.01em"), ("color", "var(--primary-contrast)"), ("text-wrap", "balance")]),
+    rule(".smf-hero-lead", [("max-width", "56ch"), ("margin", "0"), ("font-size", "14px"), ("line-height", "22.4px"), ("letter-spacing", "-0.14px"), ("color", "var(--secondary-contrast)")]),
+    rule(".smf-hero-art", [("margin", "8px 8px 8px 0"), ("background-repeat", "no-repeat"), ("background-position", "right center"), ("background-size", "contain")]),
+    rule(".smf-hero-edit", [("position", "absolute"), ("top", "16px"), ("right", "16px"), ("display", "grid"), ("place-items", "center"), ("width", "36px"), ("height", "36px"), ("border-radius", "50%"), ("color", "var(--quaternary-contrast)"), ("transition", "color .2s var(--ease), background-color .2s var(--ease)")]),
+    rule(".smf-hero-edit svg", [("width", "20px"), ("height", "20px"), ("fill", "none"), ("stroke", "currentColor"), ("stroke-width", "1.8"), ("stroke-linecap", "round"), ("stroke-linejoin", "round")]),
+    rule(".smf-hero-edit:hover", [("color", "var(--primary-contrast)"), ("background", "var(--senary-contrast)")]),
+    rule(".smf-hero[data-page=\"index.html\"]", [("min-height", "276px"), ("background", "var(--hero-gradient)")]),
+    rule(".smf-hero[data-page=\"index.html\"] .smf-hero-copy", [("padding", "72px 16px 72px 40px")]),
+    rule(".smf-hero[data-page=\"index.html\"] .breadcrumb", [("display", "none")]),
+    rule(".smf-hero[data-page=\"index.html\"] .smf-hero-title, .smf-hero[data-page=\"index.html\"] .smf-hero-lead", [("color", "#ffffff")]),
+    rule(".smf-hero[data-page=\"index.html\"] .smf-hero-edit", [("color", "rgb(255 255 255 / .7)")]),
+    rule(".smf-hero[data-page=\"index.html\"] .smf-hero-edit:hover", [("color", "#ffffff"), ("background", "rgb(255 255 255 / .12)")]),
+    rule(".page-actions", [("display", "flex"), ("justify-content", "flex-end"), ("margin", "-20px auto 16px"), ("font-size", "13px"), ("color", "var(--quaternary-contrast)")]),
+    rule(".content > h1:first-child, .content .smf-banner", [("display", "none")])
+  ]
+}
+
+/// Reading type: paragraphs, headings, lists, links, and inline code.
+fn typeRules() -> Array[S.Statement] {
+  [
+    rule(".content", [("font-size", "14px"), ("line-height", "22.4px"), ("letter-spacing", "-0.14px"), ("color", "var(--primary-contrast)")]),
+    rule(".content p, .content ul, .content ol, .content dl", [("margin", "0 0 14px"), ("font-size", "14px"), ("line-height", "22.4px")]),
+    rule(".content h2", [("margin", "48px 0 12px"), ("padding", "0"), ("border", "0"), ("font", "500 30px/1.25 var(--font-display)"), ("letter-spacing", "-0.01em")]),
+    rule(".content h3", [("margin", "32px 0 8px"), ("font", "500 24px/1.3 var(--font-display)")]),
+    rule(".content h4", [("margin", "24px 0 8px"), ("font", "500 20px/1.3 var(--font-display)")]),
+    rule(".content .anchor::before", [("content", "\"#\""), ("color", "var(--quaternary-contrast)")]),
+    rule(".content li::marker", [("color", "var(--quaternary-contrast)")]),
+    rule(".content a", [("color", "var(--link)"), ("font-weight", "500"), ("text-decoration", "underline"), ("text-underline-offset", "3px"), ("text-decoration-thickness", "1px")]),
+    rule(".content a:hover", [("color", "var(--accent-line)"), ("text-decoration-thickness", "2px")]),
+    rule(".content :not(pre) > code", [("padding", "1px 5px"), ("border-radius", "4px"), ("background", "var(--code-inline-bg)"), ("color", "var(--code-inline-ink)"), ("font", "400 13px var(--font-mono)")]),
+    rule(".content a code", [("color", "inherit")]),
+    rule(".content a[href^=\"https://paypal.me/\"]", [("display", "inline-flex"), ("align-items", "center"), ("gap", "8px"), ("padding", "10px 20px"), ("border-radius", "8px"), ("background", "var(--navy)"), ("color", "#ffffff"), ("font-weight", "500"), ("text-decoration", "none"), ("transition", "background-color .2s var(--ease), transform .2s var(--ease)")]),
+    rule(".content a[href^=\"https://paypal.me/\"]:hover", [("background", "var(--brand-deep)"), ("color", "#ffffff"), ("transform", "translateY(-1px)")]),
+    rule(".content strong", [("font-weight", "600")]),
+    rule(".content hr", [("margin", "40px 0"), ("border-top", "1px solid var(--senary-contrast)")])
+  ]
+}
+
+/// Code blocks, tables, blockquotes, and alerts.
+fn blockRules() -> Array[S.Statement] {
+  [
+    rule(".content pre, .content .code-block", [("margin", "16px 0 24px"), ("border", "1px solid var(--senary-contrast)"), ("border-radius", "4px"), ("background", "var(--octonary-contrast)")]),
+    rule(".content .code-block pre", [("margin", "0"), ("border", "0")]),
+    rule(".content pre", [("padding", "16px 20px"), ("overflow-x", "auto")]),
+    rule(".content pre code", [("padding", "0"), ("background", "none"), ("color", "var(--code-ink)"), ("font", "400 13.5px/1.7 var(--font-mono)")]),
+    rule(".content .code-header", [("padding", "8px 16px"), ("border-bottom", "1px solid var(--senary-contrast)"), ("color", "var(--quaternary-contrast)"), ("font-size", "12px")]),
+    rule(".content table", [("font-size", "14px"), ("border", "1px solid var(--senary-contrast)"), ("border-radius", "4px"), ("border-collapse", "separate"), ("border-spacing", "0"), ("overflow", "hidden")]),
+    rule(".content th", [("background", "var(--septenary-contrast)"), ("border-bottom", "1px solid var(--senary-contrast)"), ("font-weight", "500")]),
+    rule(".content th, .content td", [("padding", "10px 14px")]),
+    rule(".content tr:last-child td", [("border-bottom", "0")]),
+    rule(".content blockquote, .content .alert", [("margin", "24px 0"), ("padding", "14px 18px"), ("border", "1px solid var(--senary-contrast)"), ("border-left", "4px solid var(--accent-line)"), ("border-radius", "4px"), ("background", "var(--octonary-contrast)"), ("color", "var(--secondary-contrast)")]),
+    rule(".content .alert-tip", [("border-left-color", "var(--leaf)"), ("background", "color-mix(in srgb, var(--leaf) 7%, var(--page-background))")]),
+    rule(".content .alert-note, .content .alert-important", [("border-left-color", "var(--accent-line)"), ("background", "color-mix(in srgb, var(--brand) 6%, var(--page-background))")]),
+    rule(".content .alert-warning", [("border-left-color", "var(--fur)"), ("background", "color-mix(in srgb, var(--fur) 9%, var(--page-background))")]),
+    rule(".content .alert-caution", [("border-left-color", "var(--ember)"), ("background", "color-mix(in srgb, var(--ember) 7%, var(--page-background))")]),
+    rule(".content .alert-title", [("margin-bottom", "4px"), ("color", "var(--primary-contrast)"), ("font-weight", "600")]),
+    rule(".content .alert > :last-child, .content blockquote > :last-child", [("margin-bottom", "0")])
+  ]
+}
+
+/// The pager and the footer.
+fn endRules() -> Array[S.Statement] {
+  [
+    rule(".pager", [("margin-top", "56px"), ("padding-top", "24px"), ("border-top", "1px solid var(--senary-contrast)")]),
+    rule(".pager-link", [("padding", "16px 20px"), ("border", "1px solid var(--senary-contrast)"), ("border-radius", "10px"), ("background", "var(--page-background)"), ("text-decoration", "none"), ("transition", "border-color .2s var(--ease), background-color .2s var(--ease)")]),
+    rule(".pager-link:hover", [("border-color", "var(--quinary-contrast)"), ("background", "var(--octonary-contrast)")]),
+    rule(".pager-link:hover .pager-title", [("color", "var(--accent-ink)")]),
+    rule(".pager-label", [("color", "var(--quaternary-contrast)"), ("font-size", "13px")]),
+    rule(".pager-title", [("color", "var(--primary-contrast)"), ("font-weight", "500")]),
+    rule(".smf-footer", [("margin-top", "72px"), ("padding", "40px 0 8px"), ("border-top", "1px solid var(--senary-contrast)")]),
+    rule(".smf-footer-columns", [("display", "grid"), ("grid-template-columns", "repeat(4, minmax(0, 1fr))"), ("gap", "24px")]),
+    rule(".smf-footer h2", [("margin", "0 0 12px"), ("color", "var(--primary-contrast)"), ("font", "500 14px/22.4px var(--font)")]),
+    rule(".smf-footer ul", [("margin", "0"), ("padding", "0"), ("list-style", "none")]),
+    rule(".smf-footer li", [("margin", "0 0 6px")]),
+    rule(".smf-footer a", [("color", "var(--quaternary-contrast)"), ("font-size", "14px"), ("line-height", "22.4px"), ("text-decoration", "none"), ("transition", "color .2s var(--ease)")]),
+    rule(".smf-footer a:hover", [("color", "var(--primary-contrast)")]),
+    rule(".smf-footer-legal", [("margin", "32px 0 0"), ("color", "var(--quaternary-contrast)"), ("font-size", "13px"), ("line-height", "20px")]),
+    rule(".smf-footer-legal a", [("font-size", "13px"), ("text-decoration", "underline"), ("text-underline-offset", "3px")]),
+    S.media("(max-width: 900px)", [
+        rule(".main", [("padding", "0 20px 40px")]),
+        rule(".smf-hero", [("grid-template-columns", "minmax(0, 1fr) 140px"), ("min-height", "180px"), ("margin-top", "24px")]),
+        rule(".smf-hero-title", [("font-size", "28px")]),
+        rule(".smf-hero[data-page=\"index.html\"] .smf-hero-copy", [("padding", "40px 8px 40px 24px")]),
+        rule(".smf-footer-columns", [("grid-template-columns", "repeat(2, minmax(0, 1fr))")])
+      ]),
+    S.media("(max-width: 560px)", [rule(".smf-hero", [("grid-template-columns", "minmax(0, 1fr)")]), rule(".smf-hero-art", [("display", "none")])])
+  ]
+}
+
+/// Every prose rule, in cascade order.
+export fn sheet() -> Array[S.Statement] { heroRules().concat(typeRules()).concat(blockRules()).concat(endRules()) }

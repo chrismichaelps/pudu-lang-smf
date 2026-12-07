@@ -1,0 +1,49 @@
+---
+type: module
+path: "@root/website/Theme/Prose.pudu"
+fidelity: Active
+grammar: "[[grammar/pudu]]"
+tags: [module]
+aliases: [Theme.Prose]
+---
+
+# Theme.Prose
+
+## Purpose
+
+The page hero with its edit pencil and shortened breadcrumb, reading type, code, tables, alerts, the PayPal donate button, the pager, and the four-column footer.
+
+## Interface
+
+### Signatures
+
+```pudu
+fn heroRules() -> Array[S.Statement]
+fn typeRules() -> Array[S.Statement]
+fn blockRules() -> Array[S.Statement]
+fn endRules() -> Array[S.Statement]
+export fn sheet() -> Array[S.Statement]
+```
+
+## Algorithm
+
+`sheet` concatenates four groups in order. `heroRules` sets the main padding, the content width, and the `.smf-hero` grid with a fixed art column, where `Banners` places each drawing through `background-image` on `.smf-hero-art`. The hero's edit pencil sits in the top-right corner as a 36 pixel round button, and the overview's hero uses the navy-to-brand gradient with white text. The breadcrumb hides its first two items and its last item, and puts a chevron before each item from the fourth onward. `typeRules` sets reading text, and it styles a link to `https://paypal.me/` as a navy pill button that lifts on hover. `blockRules` covers code, tables, and alerts. The alert colours are leaf for tip, brand for note and important, fur for warning, and ember for caution. `endRules` covers the pager and the footer, which is four columns that fold to two at 900 pixels. Under 560 pixels the hero drops to one column and hides its drawing. The footer copyright sits in `span.smf-copy`, and its year is updated in the browser by the site script.
+
+## Negative Logic (Prohibited Paths)
+
+- Never set a reading width other than `var(--content-width)` on `.main > *`.
+- Never override the hero grid per page; a page's drawing comes from `Banners` alone.
+- Never style the donate button outside its PayPal link selector; the button is the link, not a separate component.
+
+## Grill Log
+
+- **Q:** Why fix the hero's art column instead of letting it grow with the page?
+  **A:** A fixed column keeps every banner the same size across pages. _Rejected:_ a fluid art width set per page.
+- **Q:** Why style the donate button from the link instead of a template?
+  **A:** The style keys on the PayPal link's address, so the donate page needs no template change beyond its link. _Rejected:_ a dedicated donate template partial.
+- **Q:** Why four footer columns?
+  **A:** The footer has four headed columns, Learn, Reference, Community, and Support, which fit the content width in one row. _Rejected:_ a single stacked list.
+
+## Referenced by
+
+[[src/website/_MOC]]
