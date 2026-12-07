@@ -1,0 +1,157 @@
+/** @Smf.Web.Route — declarative route definitions, their navigation context, and route table validation */
+@since("0.1.0")
+module PuduLangSmf.Web.Route
+
+import Std.Concurrent.Cancel as Cancel
+import Std.Html.Build as H
+import Std.Set as Set
+import PuduLangSmf.Core.Callback {Predicate}
+import PuduLangSmf.Core.Security as Security
+import PuduLangSmf.Di.Injector as Injector
+import PuduLangValidator.Result as Validation
+import PuduLangValidator.Validator as Validator
+
+/** @Smf.Web.Route.Params — string map of path parameters, query parameters, or resolved route data */
+@since("0.1.0")
+export type Params = Map[Str, Str]
+
+/** @Smf.Web.Route.RouteContext — matched route parameters, query map, resolved data, route-scoped Injector, and stop token
+ *
+ * @field path     cleaned path that matched the route
+ * @field params   path parameters extracted from the matched pattern
+ * @field query    query-string parameters
+ * @field data     values produced by the route's resolvers
+ * @field injector route-scoped injector owning route providers
+ * @field stop     fires when the navigation is superseded or cancelled, or the active route is left
+ */
+
+@since("0.1.0")
+export type RouteContext = {
+  path: Str,
+  params: Params,
+  query: Params,
+  data: Params,
+  injector: Injector.Injector,
+  stop: Cancel.Token
+}
+
+/** @Smf.Web.Route.Resolver — loads one named value for `RouteContext.data` before the route activates */
+@since("0.1.0")
+export type Resolver = fn(&RouteContext) -> Str
+
+/** @Smf.Web.Route.Renderer — renders a route body from its `RouteContext` */
+@since("0.1.0")
+export type Renderer = fn(&RouteContext) -> H.Node
+
+/** @Smf.Web.Route.Route — declarative route definition with guards, data resolvers, providers, and renderer
+ *
+ * @field path          pattern matched against the clean path, supporting `:param` and `**`
+ * @field title         document title used by `activeTitle`
+ * @field redirectTo    optional target that replaces this route
+ * @field providers     providers scoped to the route's child injector
+ * @field canActivate   guards that must pass before entering the route
+ * @field canDeactivate guards that must pass before leaving the route
+ * @field resolvers     `(name, loader)` pairs populating `RouteContext.data`, run concurrently
+ * @field render        renders the route body from its `RouteContext`
+ */
+
+@since("0.1.0")
+export type Route = {
+  path: Str,
+  title: Str,
+  redirectTo: Option[Str],
+  providers: Array[Injector.Provider],
+  canActivate: Array[Predicate[RouteContext]],
+  canDeactivate: Array[Predicate[RouteContext]],
+  resolvers: Array[(Str, Resolver)],
+  render: Renderer
+}
+
+/// Creates a declarative `Route` with `path`, `title`, and `render`; override guards/resolvers/providers via spread.
+///
+/// @param path   route pattern, supporting `:param` segments and `**`
+/// @param title  document title used by `activeTitle`
+/// @param render renders the route body from its `RouteContext`
+/// @returns a route with no redirect, providers, guards, or resolvers
+@since("0.1.0")
+export fn route(path: Str, title: Str, render: Renderer) -> Route {
+  Route {
+    path: path,
+    title: title,
+    redirectTo: None,
+    providers: [],
+    canActivate: [],
+    canDeactivate: [],
+    resolvers: [],
+    render: render
+  }
+}
+
+/// Renders nothing; the body of redirect routes.
+fn blank(_ctx: &RouteContext) -> H.Node { H.nothing() }
+
+/// Creates a redirect route from `path` to `target`.
+///
+/// @param path   source route pattern
+/// @param target redirect destination, validated as a safe route path
+/// @returns a route that redirects instead of rendering
+@since("0.1.0")
+export fn redirect(path: Str, target: Str) -> Route {
+  Route {
+    ..route(path, "", blank),
+    redirectTo: Some(target)
+  }
+}
+
+/// Checks that every route path is `"**"` or a safe in-app route path.
+fn allRoutePathsSafe(routes: Array[Route]) -> Bool {
+  for r in routes {
+    if r.path != "**" && !Security.isSafeRoutePath(r.path) { return false }
+  }
+
+  true
+}
+
+/// Checks that every redirect target is safe and does not self-redirect.
+fn allRedirectsSafe(routes: Array[Route]) -> Bool {
+  for r in routes {
+    if let Some(dest) = r.redirectTo {
+      if dest == r.path || !Security.isSafeRoutePath(dest) { return false }
+    }
+  }
+
+  true
+}
+
+/// Checks that no two routes share the same path pattern.
+fn noDuplicatePaths(routes: Array[Route]) -> Bool {
+  var seen: Set[Str] = Set.empty()
+
+  for r in routes {
+    if r.path in seen { return false }
+
+    seen = Set.insert(&seen, r.path)
+  }
+
+  true
+}
+
+/// Builds the declarative `PuduLangValidator` schema for route tables.
+fn routesValidator() -> Validator.Validator[Array[Route]] {
+  Security.schema([
+      Security.check("paths", |rs: Array[Route]| rs, allRoutePathsSafe, "SMF_ROUTE_PATH", "Route table contains an unsafe or malformed path"),
+      Security.check("redirects", |rs: Array[Route]| rs, allRedirectsSafe, "SMF_ROUTE_REDIRECT", "Route table contains an unsafe or self-referencing redirect"),
+      Security.check("duplicates", |rs: Array[Route]| rs, noDuplicatePaths, "SMF_ROUTE_DUPLICATE", "Route table contains duplicate path patterns")
+    ])
+}
+
+/// Validates a route table using `PuduLangValidator` before mounting a `Router`.
+///
+/// @param routes route definitions to validate
+/// @returns a validation result listing path, redirect, or duplicate violations
+@since("0.1.0")
+export fn validateRoutes(routes: &Array[Route]) -> Validation.ValidationResult {
+  let validator = routesValidator()
+
+  Validator.validate(&validator, *routes)
+}

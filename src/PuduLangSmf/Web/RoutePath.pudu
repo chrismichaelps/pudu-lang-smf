@@ -1,0 +1,81 @@
+/** @Smf.Web.RoutePath — URL splitting and route pattern matching, free of router state */
+@since("0.1.0")
+module PuduLangSmf.Web.RoutePath
+
+import Std.Map as Map
+import PuduLangSmf.Constants.Limits as Limits
+import PuduLangSmf.Web.Route as Route
+
+/// Splits a URL into its clean path and query map.
+///
+/// @param raw URL, including any query string
+/// @returns the path before `?` and up to the first 64 well-formed `key=value` pairs
+@since("0.1.0")
+export fn splitQuery(raw: Str) -> (Str, Route.Params) {
+  let parts = raw.split("?")
+  let clean = parts[0]
+  var query: Route.Params = Map.empty()
+
+  if parts.length() > 1 {
+    var count = 0
+
+    for pair in parts[1].split("&") {
+      if count >= Limits.MAX_QUERY_PAIRS { break }
+
+      let kv = pair.split("=")
+
+      if kv.length() == 2 && !kv[0].isEmpty() {
+        query = Map.insert(&query, kv[0], kv[1])
+        count = count + 1
+      }
+    }
+  }
+
+  (clean, query)
+}
+
+/// Matches a route pattern (supporting `:param` segments and `**`) against a clean path.
+///
+/// @param pattern route pattern
+/// @param path    clean path without a query string
+/// @returns the extracted path parameters, or `None` when the pattern does not match
+@since("0.1.0")
+export fn matchPattern(pattern: Str, path: Str) -> Option[Route.Params] {
+  if pattern == "**" { return Some(Map.empty()) }
+
+  let pSegs = pattern.split("/").filter(|s: Str| !s.isEmpty())
+  let uSegs = path.split("/").filter(|s: Str| !s.isEmpty())
+
+  if pSegs.length() != uSegs.length() { return None }
+
+  var params: Route.Params = Map.empty()
+  var idx = 0
+
+  while idx < pSegs.length() {
+    let seg = pSegs[idx]
+
+    if seg.startsWith(":") {
+      params = Map.insert(&params, seg.drop(1), uSegs[idx])
+    } else if seg != uSegs[idx] {
+      return None
+    }
+
+    idx = idx + 1
+  }
+
+  Some(params)
+}
+
+/// Finds the first route whose pattern matches `cleanPath`.
+///
+/// @param routes    route table in declaration order
+/// @param cleanPath clean path without a query string
+/// @returns the matched route and its path parameters
+@since("0.1.0")
+export fn findRoute(routes: &Array[Route.Route], cleanPath: Str) -> Option[(Route.Route, Route.Params)] {
+  for r in *routes {
+    if let Some(params) = matchPattern(r.path, cleanPath) { return Some((r, params)) }
+  }
+
+  None
+}

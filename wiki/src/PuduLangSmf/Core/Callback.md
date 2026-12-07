@@ -11,7 +11,7 @@ aliases: [PuduLangSmf.Core.Callback]
 
 ## Purpose
 
-shared callback function types so every hook, listener, and cleanup reads as a callback
+shared callback function types so every hook, derivation, comparator, key, projection, and loader reads by its role
 
 ## Interface
 
@@ -20,17 +20,26 @@ shared callback function types so every hook, listener, and cleanup reads as a c
 ```pudu
 export type Callback = fn() -> ()
 export type CallbackOf[A] = fn(A) -> ()
+export type Thunk[T] = fn() -> T
+export type Transform[T] = fn(T) -> T
+export type Mapper[I, O] = fn(I) -> O
+export type Equality[T] = fn(&T, &T) -> Bool
+export type Predicate[T] = fn(&T) -> Bool
+export type Projection[S, R] = fn(&S) -> R
+export type KeyOf[T] = fn(&T) -> Str
 ```
 
-Adopted by `Core.DestroyRef`, `Signals.Effect`, `Signals.Binding`, `Di.Layer`, `Web.Component`, and the root `Smf` facade.
+Role aliases owned by a module sit next to that module's records and are not part of this module: `Web.Component.Renderer`, `Web.Route.Renderer`, `Web.Route.Resolver`, `Web.Directive.Enhancer`, `Web.Template.ItemRenderer[T]`, `Signals.Linked.Compute[S, T]`, and the private `Di.Injector.Deliver`.
 
 ## Algorithm
 
-Pure type aliases with no runtime behaviour. `Callback` is a zero-argument side-effect function; `CallbackOf[A]` receives one value or context. Value-returning functions (factories, transforms, derivations) are not callbacks and keep their `fn(...) -> T` types.
+Pure type aliases with no runtime behaviour. `Callback` is a zero-argument side-effect function; `CallbackOf[A]` receives one value or context. Value-returning functions are not callbacks. `Thunk[T]` produces a value on demand, `Transform[T]` maps `T` to `T`, `Mapper[I, O]` converts `I` to `O`, `Equality[T]` and `Predicate[T]` take borrowed values and return `Bool`, `Projection[S, R]` reads a derived value `R` from a borrowed source `S` without copying it, and `KeyOf[T]` extracts a `Str` identity. Each alias is used only where its role applies.
 
 ## Negative Logic (Prohibited Paths)
 
-- Never spell a void-returning function type as `fn(...) -> ()` in `src/`; use `Callback` or `CallbackOf[A]` (imported as `import PuduLangSmf.Core.Callback {Callback, CallbackOf}`).
+- Never spell a function type inline in a `src/` signature; use a shared alias from this module or a role alias next to its owner.
+- Never spell a void-returning function type as `fn(...) -> ()`; use `Callback` or `CallbackOf[A]`.
+- Never use `Callback` for a function that must return a value.
 - Never import effectful `Std.*` modules; every shipped layer is pure.
 - Never violate the layer catalog in `tools/Layers/Catalog.pudu`.
 
@@ -38,7 +47,38 @@ Pure type aliases with no runtime behaviour. `Callback` is a zero-argument side-
 
 - **Q:** Why a dedicated `Core.Callback` module instead of repeating `fn() -> ()`?
   **A:** One named vocabulary makes every hook readable at a glance ("callback") and gives a single place to evolve the contract. Placed in `Core` so every upper layer may import it. _Rejected:_ per-module aliases, which would fragment the name.
+- **Q:** Why are the shared function types named by role instead of by shape?
+  **A:** Shared function types are named by role so hooks, derivations, comparators, keys, and projections read the same everywhere. A type is reused only when its role matches, not just its shape. _Rejected:_ one generic function alias reused for every purpose.
+- **Q:** Why add `Projection[S, R]` separately from `Mapper[I, O]`?
+  **A:** A projection borrows its source (`&S`), so a store can read state without copying it. A mapper takes its input by value. The two roles differ in ownership, so they get different names.
+- **Q:** Why must every function type be an alias rather than inline?
+  **A:** An inline type hides its role and cannot be found by name. A named alias next to its owner makes the role greppable and keeps signatures short.
+
+## Related
+
+- [[src/PuduLangSmf/Core/Background]] — `run` takes a `Thunk[T]`.
+- [[src/PuduLangSmf/Resource/Resource]] — `Loader`, `Thunk`, and `Mapper` types.
+- [[src/PuduLangSmf/Signals/Linked]] — `Equality` and `Transform`.
+- [[src/PuduLangSmf/Store/SignalStore]] — `Projection` and `Transform`.
+- [[src/PuduLangSmf/Web/Template]] — `KeyOf`, `Mapper`, and `Thunk`.
+- [[src/PuduLangSmf/Web/Component]] — `Callback` and `CallbackOf`.
+- [[src/PuduLangSmf/Web/Route]] — `Predicate` guards.
+- [[src/PuduLangSmf/Core/Security]] — `Mapper` for check selectors.
+- [[src/PuduLangSmf/Di/Injector]] — `Thunk` for defaults.
+- [[src/PuduLangSmf/Testing/Fixtures]] — returns `Callback` and `Thunk` values.
+- [[src/PuduLangSmf]] — the facade uses the shared aliases.
 
 ## Referenced by
 
+[[src/PuduLangSmf/Core/Background]]
+[[src/PuduLangSmf/Core/Security]]
 [[src/PuduLangSmf/Core/_MOC]]
+[[src/PuduLangSmf/Di/Injector]]
+[[src/PuduLangSmf/Resource/Resource]]
+[[src/PuduLangSmf/Signals/Linked]]
+[[src/PuduLangSmf/Store/SignalStore]]
+[[src/PuduLangSmf/Testing/Fixtures]]
+[[src/PuduLangSmf/Web/Component]]
+[[src/PuduLangSmf/Web/Route]]
+[[src/PuduLangSmf/Web/Template]]
+[[src/PuduLangSmf]]

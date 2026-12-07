@@ -1,0 +1,239 @@
+/** @Test.TypedDi.Suite — verifies typed tokens end to end, per-layer factory scope, providedIn memoization, alias cycles, and concurrent resolution */
+module PuduLangSmf.TypedDiTest
+
+import Std.Concurrent as Concurrent
+import Std.Io as Io
+import Std.Option as Option
+import Std.Result as Result
+import Std.Sync as Sync
+import Std.Test as Test
+import PuduLangSmf.Core.Kind as Kind
+import PuduLangSmf.Core.Security as Security
+import PuduLangSmf.Di.Injector as Injector
+import PuduLangSmf.Di.Layer as Layer
+import PuduLangSmf.Di.Token as Token
+import PuduLangSmf.Testing.Fixtures as Fixtures
+import PuduLangValidator.Validator as Validator
+
+/** @Test.TypedDi.Config — structured service value proving tokens carry their own type */
+type Config = { host: Str, port: Int }
+
+/** @Test.TypedDi.ValueFacts — values each provider kind resolved with its own type */
+type ValueFacts = { host: Option[Str], port: Option[Int], alias: Option[Int], weights: Array[Int] }
+
+/** @Test.TypedDi.ScopeFacts — values a child resolves when it shadows a factory dependency */
+type ScopeFacts = { greeting: Option[Str], name: Option[Str] }
+
+/** @Test.TypedDi.MemoFacts — factory build counts observed per `providedIn` anchor */
+type MemoFacts = {
+  rootA: Option[Int],
+  rootB: Option[Int],
+  transient1: Option[Int],
+  transient2: Option[Int],
+  featureA1: Option[Int],
+  featureA2: Option[Int],
+  featureB: Option[Int]
+}
+
+/** @Test.TypedDi.ConcurrencyFacts — outcome of parallel resolution across separate injectors */
+type ConcurrencyFacts = { ran: Bool, mismatches: Int }
+
+/** @Test.TypedDi.LayerFacts — values a typed layer build exposes */
+type LayerFacts = { url: Option[Str], port: Option[Int] }
+
+/// Every provider kind resolves with the token's own type.
+fn valueSchema() -> Validator.Validator[ValueFacts] {
+  Security.schema([
+      Security.check("host", |f: ValueFacts| f.host, |v: Option[Str]| v == Some("localhost"), "RecordValue", "A record token must resolve its value."),
+      Security.check("port", |f: ValueFacts| f.port, |v: Option[Int]| v == Some(8081), "FactoryValue", "An integer factory must read its record dependency."),
+      Security.check("alias", |f: ValueFacts| f.alias, |v: Option[Int]| v == Some(8081), "AliasValue", "An alias must resolve its target."),
+      Security.check("weights", |f: ValueFacts| f.weights, |xs: Array[Int]| xs == [3, 4, 5], "MultiValues", "A multi token must collect every layer in order.")
+    ])
+}
+
+/// Factories resolve dependencies from the layer that binds them.
+fn scopeSchema() -> Validator.Validator[ScopeFacts] {
+  Security.schema([
+      Security.check("greeting", |f: ScopeFacts| f.greeting, |v: Option[Str]| v == Some("hi root"), "FactoryScope", "A factory must read its own layer, not the requester's."),
+      Security.check("name", |f: ScopeFacts| f.name, |v: Option[Str]| v == Some("child"), "ChildShadow", "The child must still see its own shadowing value.")
+    ])
+}
+
+/// Root and feature anchors build once each; transient rebuilds on every request.
+fn memoSchema() -> Validator.Validator[MemoFacts] {
+  Security.schema([
+      Security.check("rootA", |f: MemoFacts| f.rootA, |v: Option[Int]| v == Some(1), "RootFirst", "The root factory must build on first use."),
+      Security.check("rootB", |f: MemoFacts| f.rootB, |v: Option[Int]| v == Some(1), "RootShared", "Sibling injectors must share the root value."),
+      Security.check("transient1", |f: MemoFacts| f.transient1, |v: Option[Int]| v == Some(2), "TransientFirst", "A transient factory must build on request."),
+      Security.check("transient2", |f: MemoFacts| f.transient2, |v: Option[Int]| v == Some(3), "TransientAgain", "A transient factory must rebuild on every request."),
+      Security.check("featureA1", |f: MemoFacts| f.featureA1, |v: Option[Int]| v == Some(4), "FeatureFirst", "A feature factory must build per injector."),
+      Security.check("featureA2", |f: MemoFacts| f.featureA2, |v: Option[Int]| v == Some(4), "FeatureMemo", "A feature value must be reused within its injector."),
+      Security.check("featureB", |f: MemoFacts| f.featureB, |v: Option[Int]| v == Some(5), "FeatureSibling", "A sibling injector must build its own feature value.")
+    ])
+}
+
+/// Parallel resolution finishes and never crosses values.
+fn concurrencySchema() -> Validator.Validator[ConcurrencyFacts] {
+  Security.schema([
+      Security.check("ran", |f: ConcurrencyFacts| f.ran, Fixtures.holds, "WorkersRan", "Every worker must finish."),
+      Security.check("mismatches", |f: ConcurrencyFacts| f.mismatches, |n: Int| n == 0, "NoCrossing", "No worker may read another injector's value.")
+    ])
+}
+
+/// A typed layer build exposes the factory's value and re-exports its dependency.
+fn layerSchema() -> Validator.Validator[LayerFacts] {
+  Security.schema([
+      Security.check("url", |f: LayerFacts| f.url, |v: Option[Str]| v == Some("db:5432"), "LayerFactory", "The factory layer must read the merged port."),
+      Security.check("port", |f: LayerFacts| f.port, |v: Option[Int]| v == Some(5432), "LayerReexport", "provideMerge must re-export the dependency.")
+    ])
+}
+
+/// Verifies record- and integer-typed tokens resolve through value, factory, alias, and multi providers.
+fn checkTypedValues() -> Bool {
+  let cfgTok = Token.create[Config]("app.config", "Config")
+  let portTok = Token.create[Int]("app.port", "Port")
+  let aliasTok = Token.create[Int]("app.port.alias", "Port alias")
+  let weights = Token.multi[Int]("app.weights", "Weights")
+  let env = Injector.createEnvironment("typed", [
+      Injector.useValue(&cfgTok, Config{host: "localhost", port: 8080}),
+      Injector.useFactory(&portTok, fn(inj: &Injector.Injector) -> Int {
+          match Injector.inject(inj, &cfgTok) {
+            case Ok(cfg) => cfg.port + 1
+            case Err(_) => 0
+          }
+        }),
+      Injector.useExisting(&aliasTok, &portTok),
+      Injector.useMultiValue(&weights, 3),
+      Injector.useMultiFactory(&weights, fn(_inj: &Injector.Injector) -> Int { 4 })
+    ])
+  let child = Injector.createChild(&env, "child", [Injector.useMultiValue(&weights, 5)])
+  let facts = ValueFacts {
+    host: Option.map(Injector.injectOptional(&child, &cfgTok), |cfg: Config| cfg.host),
+    port: Injector.injectOptional(&child, &portTok),
+    alias: Injector.injectOptional(&child, &aliasTok),
+    weights: Injector.injectMulti(&child, &weights)
+  }
+  let schema = valueSchema()
+
+  Validator.validate(&schema, facts).isValid
+}
+
+/// Verifies a factory resolves its dependencies from the layer it is bound at, not from the requester.
+fn checkFactoryScope() -> Bool {
+  let nameTok = Token.create[Str]("svc.name", "Name")
+  let greetTok = Token.create[Str]("svc.greet", "Greeting")
+  let env = Injector.createEnvironment("scope", [
+      Injector.useValue(&nameTok, "root"),
+      Injector.useFactory(&greetTok, fn(inj: &Injector.Injector) -> Str { "hi " + Result.unwrapOr(Injector.inject(inj, &nameTok), "?") })
+    ])
+  let child = Injector.createChild(&env, "child", [Injector.useValue(&nameTok, "child")])
+
+  let facts = ScopeFacts{greeting: Injector.injectOptional(&child, &greetTok), name: Injector.injectOptional(&child, &nameTok)}
+  let schema = scopeSchema()
+
+  Validator.validate(&schema, facts).isValid
+}
+
+/// Verifies `providedIn` memoization: root and feature scopes build once per anchor, transient on every request.
+fn checkProvidedIn() -> Bool {
+  let builds = Sync.counter(0)
+  let count = fn() -> Int { Result.unwrapOr(Sync.increment(&builds, 1), 0) }
+  let rootTok = Token.withFactory[Int]("scope.root", "Root", Kind.Root, count)
+  let env = Injector.createEnvironment("provided", [])
+  let a = Injector.createChild(&env, "a", [])
+  let b = Injector.createChild(&env, "b", [])
+  let r1 = Injector.inject(&a, &rootTok)
+  let r2 = Injector.inject(&b, &rootTok)
+  let transientTok = Token.withFactory[Int]("scope.transient", "Transient", Kind.Transient, count)
+  let t1 = Injector.inject(&a, &transientTok)
+  let t2 = Injector.inject(&a, &transientTok)
+  let featureTok = Token.withFactory[Int]("scope.feature", "Feature", Kind.Feature, count)
+  let f1 = Injector.inject(&a, &featureTok)
+  let f2 = Injector.inject(&a, &featureTok)
+  let f3 = Injector.inject(&b, &featureTok)
+
+  let facts = MemoFacts {
+    rootA: Result.ok(r1),
+    rootB: Result.ok(r2),
+    transient1: Result.ok(t1),
+    transient2: Result.ok(t2),
+    featureA1: Result.ok(f1),
+    featureA2: Result.ok(f2),
+    featureB: Result.ok(f3)
+  }
+  let schema = memoSchema()
+
+  Validator.validate(&schema, facts).isValid
+}
+
+/// Verifies alias cycles report `AliasCycle` instead of recursing.
+fn checkAliasCycle() -> Bool {
+  let aTok = Token.create[Str]("cycle.a", "A")
+  let bTok = Token.create[Str]("cycle.b", "B")
+  let env = Injector.createEnvironment("cycle", [Injector.useExisting(&aTok, &bTok), Injector.useExisting(&bTok, &aTok)])
+
+  match Injector.inject(&env, &aTok) {
+    case Err(Injector.AliasCycle(_)) => true
+    case _ => false
+  }
+}
+
+/// Verifies concurrent resolution of one token from separate injectors never crosses values.
+fn checkConcurrentResolution() -> Bool {
+  let idTok = Token.create[Int]("req.id", "Request ID")
+  let mismatches = Sync.counter(0)
+  let worker = |n: Int| fn() -> () {
+    let env = Injector.createEnvironment("req", [Injector.useValue(&idTok, n)])
+    var i = 0
+
+    while i < 100 {
+      if Injector.inject(&env, &idTok) != Ok(n) { let _ = Sync.increment(&mismatches, 1) }
+
+      i = i + 1
+    }
+  }
+  let ran = Concurrent.parallel(&[worker(1), worker(2), worker(3), worker(4), worker(5), worker(6)])
+
+  let facts = ConcurrencyFacts{ran: ran == Ok(()), mismatches: Result.unwrapOr(Sync.count(&mismatches), -1)}
+  let schema = concurrencySchema()
+
+  Validator.validate(&schema, facts).isValid
+}
+
+/// Verifies typed layers re-export built values and keep requirement lists type-erased.
+fn checkTypedLayer() -> Bool {
+  let portTok = Token.create[Int]("layer.port", "Port")
+  let urlTok = Token.create[Str]("layer.url", "URL")
+  let portLayer = Layer.succeed(&portTok, 5432)
+  let urlLayer = Layer.fromFactory(&urlTok, [Token.ref(&portTok)], fn(inj: &Injector.Injector) -> Str {
+      "db:" + show(Result.unwrapOr(Injector.inject(inj, &portTok), 0))
+    })
+
+  let built = Result.ok(Layer.build("typed-layer", &Layer.provideMerge(&urlLayer, &portLayer)))
+  let facts = LayerFacts {
+    url: Option.andThen(built, |env: Injector.Injector| Injector.injectOptional(&env, &urlTok)),
+    port: Option.andThen(built, |env: Injector.Injector| Injector.injectOptional(&env, &portTok))
+  }
+  let schema = layerSchema()
+
+  Validator.validate(&schema, facts).isValid
+}
+
+/// Runs the typed dependency injection test suite.
+fn main() -> Int {
+  let checks = Test.suite("TypedDi", &[
+      Test.that("record, integer, alias, and multi tokens resolve with their own types", checkTypedValues()),
+      Test.that("factories resolve dependencies from their own layer", checkFactoryScope()),
+      Test.that("providedIn memoizes per scope anchor and transient rebuilds", checkProvidedIn()),
+      Test.that("alias cycles report AliasCycle", checkAliasCycle()),
+      Test.that("concurrent resolution never crosses values between injectors", checkConcurrentResolution()),
+      Test.that("typed layers re-export built values", checkTypedLayer())
+    ])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}

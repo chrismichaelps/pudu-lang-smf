@@ -33,3 +33,67 @@ export const ATTR_INSPECTOR: Str = "data-smf-inspector"
 /// Default title for the interactive state inspector workspace.
 @since("0.1.0")
 export const INSPECTOR_TITLE: Str = "SMF Reactive State Inspector"
+
+/// HTML data attribute carrying a deferred block's DOM identifier.
+@since("0.1.0")
+export const ATTR_DEFER: Str = "data-smf-defer"
+
+/// HTML data attribute naming the trigger that reveals a deferred block.
+@since("0.1.0")
+export const ATTR_DEFER_TRIGGER: Str = "data-smf-trigger"
+
+/// HTML data attribute naming the trigger that hydrates a revealed deferred block.
+@since("0.1.0")
+export const ATTR_DEFER_HYDRATE: Str = "data-smf-hydrate"
+
+/// HTML data attribute set to `"true"` once a deferred block shows its content.
+@since("0.1.0")
+export const ATTR_DEFER_READY: Str = "data-smf-ready"
+
+/// HTML data attribute set to `"true"` once a deferred block accepts actions and input.
+@since("0.1.0")
+export const ATTR_DEFER_HYDRATED: Str = "data-smf-hydrated"
+
+/// HTML data attribute marking the `<template>` holding a deferred block's content.
+@since("0.1.0")
+export const ATTR_DEFER_CONTENT: Str = "data-smf-defer-content"
+
+/// HTML data attribute naming a mounted component's host element by its selector.
+@since("0.1.0")
+export const ATTR_COMPONENT: Str = "data-smf-component"
+
+/// HTML data attribute marking the router outlet, valued with the active route pattern or `not-found`.
+@since("0.1.0")
+export const ATTR_OUTLET: Str = "data-smf-outlet"
+
+/// HTML data attribute carrying a keyed list item's identity.
+@since("0.1.0")
+export const ATTR_KEY: Str = "data-smf-key"
+
+/// HTML data attribute marking a filterable inspector row.
+@since("0.1.0")
+export const ATTR_SIGNAL_ROW: Str = "data-smf-signal-row"
+
+/// HTML data attribute marking the search input that filters inspector rows.
+@since("0.1.0")
+export const ATTR_FILTER: Str = "data-smf-filter"
+
+/// Cancellation reason given to work replaced by a newer load or navigation.
+@since("0.1.0")
+export const CANCEL_SUPERSEDED: Str = "superseded"
+
+/// Cancellation reason given to work stopped by an explicit abort.
+@since("0.1.0")
+export const CANCEL_ABORTED: Str = "aborted"
+
+/// Cancellation reason given to a route's work when the route is left or disposed.
+@since("0.1.0")
+export const CANCEL_DEACTIVATED: Str = "deactivated"
+
+/// Most `key=value` query pairs read from one URL; later pairs are ignored.
+@since("0.1.0")
+export const MAX_QUERY_PAIRS: Int = 64
+
+/// Most redirects one navigation follows before it is rejected as a loop.
+@since("0.1.0")
+export const MAX_REDIRECTS: Int = 10

@@ -19,8 +19,8 @@ lazy memoized derived signals with automatic dependency tracking
 
 ```pudu
 export type Computed[T]
-export fn create[T](rt: &Epoch.Runtime, derive: fn() -> T) -> Computed[T]
-export fn createWith[T](rt: &Epoch.Runtime, derive: fn() -> T, equal: fn(&T, &T) -> Bool) -> Computed[T]
+export fn create[T](rt: &Epoch.Runtime, derive: Thunk[T]) -> Computed[T]
+export fn createWith[T](rt: &Epoch.Runtime, derive: Thunk[T], equal: Equality[T]) -> Computed[T]
 export fn peek[T](comp: &Computed[T]) -> T
 export fn version[T](comp: &Computed[T]) -> Int
 export fn get[T](comp: &Computed[T]) -> T
@@ -40,7 +40,12 @@ Implements `PuduLangSmf.Signals.Computed` within its assigned pure dependency la
 
 - **Q:** Why keep `PuduLangSmf.Signals.Computed` isolated in its own pure layer module?
   **A:** Separating `PuduLangSmf.Signals.Computed` preserves acyclic dependency layers, keeps every module well below 500 lines, and makes root-cause analysis immediate. _Rejected:_ collapsing unrelated concerns into monolithic files.
+- **Q:** Can a panicking derive leave the computed reporting a false cycle?
+  **A:** Only for a runtime shared across tasks, which is outside the contract: a panic aborts the owning task, and tracked evaluation is task-confined. See [[src/PuduLangSmf/Core/Epoch]]. _Rejected:_ clearing the flag with a cleanup hook, which panics do not run in this layer.
+- **Q:** Why do signatures use the shared Callback types?
+  **A:** Signatures use the shared Callback types so each function-typed parameter reads by its role.
 
 ## Referenced by
 
 [[src/PuduLangSmf/Signals/_MOC]]
+

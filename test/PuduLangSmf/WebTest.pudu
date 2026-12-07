@@ -9,20 +9,114 @@ import Std.Sync as Sync
 import Std.Test as Test
 import Std.Web.Style as S
 import Std.Web.Style.Select as Sel
+import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Di.Token as Token
 import PuduLangSmf.Signals.Signal as Signal
 import PuduLangSmf as Smf
+import PuduLangSmf.Testing.Fixtures as Fixtures
 import PuduLangSmf.Web.AppLayout as AppLayout
 import PuduLangSmf.Web.BridgeScript as Bridge
 import PuduLangSmf.Web.Component as Component
 import PuduLangSmf.Web.Defer as Defer
 import PuduLangSmf.Web.Hydration as Hydration
 import PuduLangSmf.Web.InspectorStyles as Styles
+import PuduLangValidator.Validator as Validator
+
+/** @Test.Web.RenderFacts — server-rendered hydration, bridge, style, inspector, and defer output */
+type RenderFacts = { json: Str, scriptHtml: Str, runtime: Str, styles: Str, inspector: Str, deferred: Str }
+
+/** @Test.Web.ComponentFacts — mounted component, page, and workspace markup plus lifecycle hook total */
+type ComponentFacts = { component: Str, page: Str, workspace: Str, events: Int }
+
+/// The hydration snapshot carries the epoch and every named signal.
+fn hydrationSchema() -> Validator.Validator[RenderFacts] {
+  Security.schema([
+      Security.check("epoch", |f: RenderFacts| f.json, |json: Str| json.contains("\"epoch\":"), "SnapshotEpoch", "The snapshot must carry the epoch."),
+      Security.check("signal", |f: RenderFacts| f.json, |json: Str| json.contains("\"name\":\"query\""), "SnapshotSignal", "The snapshot must name each signal.")
+    ])
+}
+
+/// The state script cannot close its own tag.
+fn stateScriptSchema() -> Validator.Validator[RenderFacts] {
+  Security.schema([
+      Security.check("breakout", |f: RenderFacts| f.scriptHtml, |html: Str| !html.contains("</script>\""), "NoBreakout", "Signal text must not close the script tag."),
+      Security.check("escaped", |f: RenderFacts| f.scriptHtml, |html: Str| html.contains("\\u003c/script\\u003e"), "Escaped", "Angle brackets must be Unicode-escaped.")
+    ])
+}
+
+/// The bridge runtime is a self-invoking program exposing `__smf`.
+fn runtimeSchema() -> Validator.Validator[RenderFacts] {
+  Security.schema([
+      Security.check("iife", |f: RenderFacts| f.runtime, |js: Str| js.startsWith("(()=>\{"), "RuntimeIife", "The runtime must be a self-invoking arrow."),
+      Security.check("api", |f: RenderFacts| f.runtime, |js: Str| js.contains("__smf"), "RuntimeApi", "The runtime must expose its API.")
+    ])
+}
+
+/// The inspector stylesheet declares its layers and scopes to the inspector root.
+fn stylesSchema() -> Validator.Validator[RenderFacts] {
+  Security.schema([
+      Security.check("layers", |f: RenderFacts| f.styles, |css: Str| css.contains("@layer smf.base, smf.layout, smf.components;"), "StyleLayers", "The stylesheet must declare its cascade layers."),
+      Security.check("scope", |f: RenderFacts| f.styles, |css: Str| css.contains("[data-smf-inspector]"), "StyleScope", "Rules must scope to the inspector root.")
+    ])
+}
+
+/// The inspector page renders its landmarks, signal rows, and state.
+fn inspectorSchema() -> Validator.Validator[RenderFacts] {
+  Security.schema([
+      Security.check("skipLink", |f: RenderFacts| f.inspector, |html: Str| html.contains("Skip to content"), "SkipLink", "The page must offer a skip link."),
+      Security.check("root", |f: RenderFacts| f.inspector, |html: Str| html.contains("data-smf-inspector"), "InspectorRoot", "The page must mark the inspector root."),
+      Security.check("rows", |f: RenderFacts| f.inspector, |html: Str| html.contains("data-smf-signal-row"), "SignalRows", "Each signal must render a row."),
+      Security.check("state", |f: RenderFacts| f.inspector, |html: Str| html.contains("data-smf-state"), "StateScript", "The page must embed the state.")
+    ])
+}
+
+/// Deferred blocks announce their reveal and hydration triggers.
+fn deferTriggerSchema() -> Validator.Validator[RenderFacts] {
+  Security.schema([
+      Security.check("id", |f: RenderFacts| f.deferred, |html: Str| html.contains("data-smf-defer=\"chart\""), "DeferId", "The block must carry its ID."),
+      Security.check("trigger", |f: RenderFacts| f.deferred, |html: Str| html.contains("data-smf-trigger=\"viewport\""), "DeferTrigger", "The block must carry its reveal trigger."),
+      Security.check("hydrate", |f: RenderFacts| f.deferred, |html: Str| html.contains("data-smf-hydrate=\"interaction\""), "DeferHydrate", "The block must carry its hydration trigger.")
+    ])
+}
+
+/// Pending blocks show the placeholder and keep content inert until revealed.
+fn deferContentSchema() -> Validator.Validator[RenderFacts] {
+  Security.schema([
+      Security.check("placeholder", |f: RenderFacts| f.deferred, |html: Str| html.contains("Loading chart..."), "DeferPlaceholder", "A pending block must show its placeholder."),
+      Security.check("template", |f: RenderFacts| f.deferred, |html: Str| html.contains("<template data-smf-defer-content=\"true\"><p>Chart ready</p></template>"), "DeferTemplate", "Content must wait in an inert template."),
+      Security.check("unhydrated", |f: RenderFacts| f.deferred, |html: Str| html.contains("data-smf-hydrated=\"false\""), "DeferUnhydrated", "A pending block must start unhydrated.")
+    ])
+}
+
+/// The bridge delegates clicks to actions and boots deferred blocks.
+fn delegationSchema() -> Validator.Validator[RenderFacts] {
+  Security.schema([
+      Security.check("click", |f: RenderFacts| f.runtime, |js: Str| js.contains("document.addEventListener(\"click\""), "DelegatedClick", "Clicks must be delegated from the document."),
+      Security.check("onAction", |f: RenderFacts| f.runtime, |js: Str| js.contains("onAction:onAction"), "OnActionApi", "The API must expose onAction."),
+      Security.check("viewport", |f: RenderFacts| f.runtime, |js: Str| js.contains("IntersectionObserver"), "ViewportScheduler", "The runtime must schedule viewport blocks.")
+    ])
+}
+
+/// Components render scoped providers, projection, host attributes, and styles; pages and workspaces differ in chrome.
+fn componentSchema() -> Validator.Validator[ComponentFacts] {
+  Security.schema([
+      Security.check("marker", |f: ComponentFacts| f.component, |html: Str| html.contains("data-smf-component=\"smf-card\""), "ComponentMarker", "The host must name its selector."),
+      Security.check("hostAttr", |f: ComponentFacts| f.component, |html: Str| html.contains("role=\"region\""), "HostAttr", "Host attributes must render."),
+      Security.check("scoped", |f: ComponentFacts| f.component, |html: Str| html.contains("Scoped Card"), "ScopedProvider", "Component providers must shadow the environment."),
+      Security.check("projected", |f: ComponentFacts| f.component, |html: Str| html.contains("Projected body"), "Projection", "Projected content must replace the fallback."),
+      Security.check("styles", |f: ComponentFacts| f.component, |html: Str| html.contains("smf-card\{display:block\}"), "ComponentStyles", "Component styles must render."),
+      Security.check("currentNav", |f: ComponentFacts| f.page, |html: Str| html.contains("aria-current=\"page\""), "CurrentNav", "The page must mark the current nav item."),
+      Security.check("pageFooter", |f: ComponentFacts| f.page, |html: Str| html.contains("Built with Pudu"), "PageFooter", "Pages must render the footer."),
+      Security.check("workspace", |f: ComponentFacts| f.workspace, |html: Str| html.contains("workspace-page"), "WorkspaceMode", "Workspaces must render in workspace mode."),
+      Security.check("workspaceFooter", |f: ComponentFacts| f.workspace, |html: Str| !html.contains("Built with Pudu"), "WorkspaceNoFooter", "Workspaces must omit the footer."),
+      Security.check("events", |f: ComponentFacts| f.events, |n: Int| n == 111, "Lifecycle", "Init, render, and destroy hooks must each run once.")
+    ])
+}
 
 /// Verifies declarative Component mounting with scoped DI, content projection, host attrs, styles, and lifecycle hooks.
 fn checkComponentAndLayout() -> Bool {
-  let labelTok = Token.create("card.label", "Card Label")
+  let labelTok = Token.create[Str]("card.label", "Card Label")
   let env = Smf.createEnvironment("app", [Injector.useValue(&labelTok, "Root")])
   let events = Sync.counter(0)
   let spec = Component.Spec {
@@ -42,7 +136,7 @@ fn checkComponentAndLayout() -> Bool {
     styles: Some(S.sheet([S.rule(Sel.el("smf-card"), [S.displayMode(S.Block)])])),
     onInit: fn(_ctx: &Component.Context) -> () { let _ = Sync.increment(&events, 1) },
     afterRender: fn(_ctx: &Component.Context) -> () { let _ = Sync.increment(&events, 10) },
-    onDestroy: fn() -> () { let _ = Sync.increment(&events, 100) }
+    onDestroy: Fixtures.bump(events, 100)
   }
   let mounted = Smf.mountComponent(&env, &spec, mapOf([("default", H.p().says("Projected body"))]))
   let compHtml = Component.html(&mounted)
@@ -51,16 +145,10 @@ fn checkComponentAndLayout() -> Bool {
   let wsHtml = Smf.appWorkspace(&shell, "Workspace", "Tool", "/state", &env, &[], H.p().says("Tool"))
   Component.destroy(&mounted)
 
-  compHtml.contains("data-smf-component=\"smf-card\"")
-    && compHtml.contains("role=\"region\"")
-    && compHtml.contains("Scoped Card")
-    && compHtml.contains("Projected body")
-    && compHtml.contains("smf-card\{display:block\}")
-    && pageHtml.contains("aria-current=\"page\"")
-    && pageHtml.contains("Built with Pudu")
-    && wsHtml.contains("workspace-page")
-    && !wsHtml.contains("Built with Pudu")
-    && Result.unwrapOr(Sync.count(&events), 0) == 111
+  let facts = ComponentFacts{component: compHtml, page: pageHtml, workspace: wsHtml, events: Result.unwrapOr(Sync.count(&events), 0)}
+  let schema = componentSchema()
+
+  Validator.validate(&schema, facts).isValid
 }
 
 /// Runs the web hydration, defer, component, and app layout test suite.
@@ -68,25 +156,31 @@ fn main() -> Int {
   let env = Smf.createEnvironment("web-test", [])
   let q = Smf.signal(&env, "hello</script>")
   let entries = [Hydration.entry("query", "signal", Signal.asReadonly(&q))]
-  let json = Hydration.encodeSnapshot(&env.rt, &entries)
-  let scriptHtml = Html.render(&H.div().holding([Hydration.stateScript(&env.rt, &entries)]).html())
-  let pageHtml = Smf.inspectorPage("SMF Inspector", "Live reactive signals", &env, &entries)
-  let deferred = Html.render(&Defer.render(&Defer.DeferSpec {
-        id: "chart",
-        trigger: Defer.OnViewport,
-        hydrateOn: Defer.OnInteraction,
-        ready: false,
-        placeholder: H.p().says("Loading chart..."),
-        loading: H.p().says("Fetching..."),
-        content: H.p().says("Chart ready")
-      }).html())
+  let facts = RenderFacts {
+    json: Hydration.encodeSnapshot(&env.rt, &entries),
+    scriptHtml: Html.render(&H.div().holding([Hydration.stateScript(&env.rt, &entries)]).html()),
+    runtime: Bridge.RUNTIME_SCRIPT,
+    styles: Styles.STYLES,
+    inspector: Smf.inspectorPage("SMF Inspector", "Live reactive signals", &env, &entries),
+    deferred: Html.render(&Defer.render(&Defer.DeferSpec {
+          id: "chart",
+          trigger: Defer.OnViewport,
+          hydrateOn: Defer.OnInteraction,
+          ready: false,
+          placeholder: H.p().says("Loading chart..."),
+          loading: H.p().says("Fetching..."),
+          content: H.p().says("Chart ready")
+        }).html())
+  }
   let checks = Test.suite("Web", &[
-      Test.that("Hydration encodes reactive signals and epoch to JSON", json.contains("\"epoch\":") && json.contains("\"name\":\"query\"")),
-      Test.that("stateScript neutralizes </script> breakout", !scriptHtml.contains("</script>\"") && scriptHtml.contains("\\u003c/script\\u003e")),
-      Test.that("BridgeScript renders valid IIFE runtime via Std.Web.Script", Bridge.RUNTIME_SCRIPT.startsWith("(()=>\{") && Bridge.RUNTIME_SCRIPT.contains("__smf")),
-      Test.that("InspectorStyles renders typed CSS via Std.Web.Style", Styles.STYLES.contains("@layer smf.base, smf.layout, smf.components;") && Styles.STYLES.contains("[data-smf-inspector]")),
-      Test.that("InspectorLayout renders Layout document with masthead, metrics, signal table, and footer", pageHtml.contains("Skip to content") && pageHtml.contains("data-smf-inspector") && pageHtml.contains("data-smf-signal-row") && pageHtml.contains("data-smf-state")),
-      Test.that("Defer emits incremental hydration trigger attributes", deferred.contains("data-smf-defer=\"chart\"") && deferred.contains("data-smf-trigger=\"viewport\"") && deferred.contains("data-smf-hydrate=\"interaction\"")),
+      Test.that("Hydration encodes reactive signals and epoch to JSON", Validator.validate(&hydrationSchema(), facts).isValid),
+      Test.that("stateScript neutralizes </script> breakout", Validator.validate(&stateScriptSchema(), facts).isValid),
+      Test.that("BridgeScript renders valid IIFE runtime via Std.Web.Script", Validator.validate(&runtimeSchema(), facts).isValid),
+      Test.that("InspectorStyles renders typed CSS via Std.Web.Style", Validator.validate(&stylesSchema(), facts).isValid),
+      Test.that("InspectorLayout renders Layout document with masthead, metrics, signal table, and footer", Validator.validate(&inspectorSchema(), facts).isValid),
+      Test.that("Defer emits incremental hydration trigger attributes", Validator.validate(&deferTriggerSchema(), facts).isValid),
+      Test.that("Pending Defer block ships content in an inert template beside its placeholder", Validator.validate(&deferContentSchema(), facts).isValid),
+      Test.that("BridgeScript delegates actions and boots deferred blocks", Validator.validate(&delegationSchema(), facts).isValid),
       Test.that("Component and AppLayout support scoped DI, projection, styles, lifecycles, and page/workspace modes", checkComponentAndLayout())
     ])
   let ran = Test.run(&checks)

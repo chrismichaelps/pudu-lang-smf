@@ -1,12 +1,17 @@
-/** @Smf.Resource.Resource — declarative 6-state reactive ResourceRef[T] with resilience and stale guards */
+/** @Smf.Resource.Resource — declarative 6-state reactive ResourceRef[T] with cancellable background loads, resilience, and stale guards */
 @since("0.1.0")
 module PuduLangSmf.Resource.Resource
 
+import Std.Concurrent.Cancel as Cancel
+import Std.Concurrent.Future as Future
 import Std.Result as Result
 import Std.Sync as Sync
 import PuduLangResilience.Context as ResilienceContext
 import PuduLangResilience.Pipeline as ResiliencePipeline
 import PuduLangResilience as Resilience
+import PuduLangSmf.Constants.Limits as Limits
+import PuduLangSmf.Core.Background as Background
+import PuduLangSmf.Core.Callback {Mapper, Thunk}
 import PuduLangSmf.Core.Epoch as Epoch
 import PuduLangSmf.Core.Kind as Kind
 import PuduLangSmf.Signals.Signal as Signal
@@ -29,17 +34,33 @@ export type Snapshot[T] = {
 
 /** @Smf.Resource.Resource.ResourceRef — reactive async resource with Idle/Loading/Reloading/Resolved/Failed/Local states
  *
- * @field name  resource name used for diagnostics
- * @field state writable signal holding the current snapshot
- * @field gen   active load generation for stale-response rejection
+ * @field name     resource name used for diagnostics
+ * @field state    writable signal holding the current snapshot
+ * @field gen      active load generation for stale-response rejection
+ * @field inflight stop token of the background load in flight, fired when a newer load or an abort replaces it
  */
 
 @since("0.1.0")
 export type ResourceRef[T] = {
   name: Str,
   state: Signal.WritableSignal[Snapshot[T]],
-  gen: Sync.AtomicInt
+  gen: Sync.AtomicInt,
+  inflight: Sync.Cell[Option[Cancel.Token]]
 }
+
+/** @Smf.Resource.Resource.Loader — background loader that checks its stop token between steps */
+@since("0.1.0")
+export type Loader[T] = fn(Cancel.Token) -> Result[T, Str]
+
+/** @Smf.Resource.Resource.Pending — handle to one background load started by `fetch`
+ *
+ * @field generation load generation the result commits under
+ * @field stop       token fired when the load is superseded or aborted
+ * @field done       settles once the loader has returned and its result was committed or discarded
+ */
+
+@since("0.1.0")
+export type Pending = { generation: Int, stop: Cancel.Token, done: Future.Future[()] }
 
 /// Equality check comparing resource status, generation, and error.
 fn snapEqual[T](left: &Snapshot[T], right: &Snapshot[T]) -> Bool {
@@ -55,7 +76,15 @@ fn snapEqual[T](left: &Snapshot[T], right: &Snapshot[T]) -> Bool {
 export fn create[T](rt: &Epoch.Runtime, name: Str) -> ResourceRef[T] {
   let init: Snapshot[T] = Snapshot{status: Kind.Idle, generation: 0, value: None, error: None}
 
-  ResourceRef{name: name, state: Signal.createWith(rt, init, snapEqual), gen: Sync.atomicInt(0)}
+  ResourceRef{name: name, state: Signal.createWith(rt, init, snapEqual), gen: Sync.atomicInt(0), inflight: Sync.cell(None)}
+}
+
+/// Claims the next load generation; concurrent claims never share one.
+fn nextGeneration[T](res: &ResourceRef[T]) -> Int { Result.unwrapOr(Sync.atomicIntFetchAdd(&res.gen, 1), 0) + 1 }
+
+/// Installs `next` as the in-flight token and fires the one it replaces with `why`.
+fn replaceInflight[T](res: &ResourceRef[T], next: Option[Cancel.Token], why: Str) -> () {
+  if let Some(previous) = Result.unwrapOr(Sync.swap(&res.inflight, next), None) { let _ = Cancel.cancel(&previous, why) }
 }
 
 /// Advances generation and transitions to `Loading` (or `Reloading`, keeping the previous value).
@@ -64,9 +93,10 @@ export fn create[T](rt: &Epoch.Runtime, name: Str) -> ResourceRef[T] {
 /// @returns the new generation token guarding stale responses
 @since("0.1.0")
 export fn beginLoad[T](res: &ResourceRef[T]) -> Int {
+  replaceInflight(res, None, Limits.CANCEL_SUPERSEDED)
+
   let cur = Signal.peek(&res.state)
-  let nextGen = Result.unwrapOr(Sync.atomicIntLoad(&res.gen), 0) + 1
-  let _ = Sync.atomicIntStore(&res.gen, nextGen)
+  let nextGen = nextGeneration(res)
   let nextStatus = match cur.value {
     case Some(_) => Kind.Reloading
     case None => Kind.Loading
@@ -113,7 +143,7 @@ export fn fail[T](res: &ResourceRef[T], tokenGen: Int, message: Str) -> Bool {
 /// @param res    resource receiving the load outcome
 /// @param loader synchronous loader returning a value or error message
 @since("0.1.0")
-export fn load[T](res: &ResourceRef[T], loader: fn() -> Result[T, Str]) -> () {
+export fn load[T](res: &ResourceRef[T], loader: Thunk[Result[T, Str]]) -> () {
   let g = beginLoad(res)
 
   match loader() {
@@ -131,7 +161,7 @@ export fn load[T](res: &ResourceRef[T], loader: fn() -> Result[T, Str]) -> () {
 export fn loadResilient[T](
   res: &ResourceRef[T],
   pipeline: &ResiliencePipeline.Pipeline[T, Str],
-  loader: fn(ResilienceContext.Context) -> Result[T, Str]
+  loader: Mapper[ResilienceContext.Context, Result[T, Str]]
 ) -> () {
   let g = beginLoad(res)
 
@@ -141,14 +171,74 @@ export fn loadResilient[T](
   }
 }
 
+/// Starts `loader` on its own thread; a newer load or `abort` fires its stop token and discards its result.
+///
+/// @param res    resource receiving the load outcome
+/// @param loader background loader that should return early once its token fires
+/// @returns a handle to wait on or inspect the load
+@since("0.1.0")
+export fn fetch[T](res: &ResourceRef[T], loader: Loader[T]) -> Pending {
+  let generation = beginLoad(res)
+  let stop = Cancel.token()
+  let target = *res
+
+  replaceInflight(res, Some(stop), Limits.CANCEL_SUPERSEDED)
+
+  let run = fn() -> () {
+    let outcome = loader(stop)
+
+    if Cancel.stopped(&stop) { return () }
+
+    match outcome {
+      case Ok(data) => { let _ = resolve(&target, generation, data) }
+      case Err(msg) => { let _ = fail(&target, generation, msg) }
+    }
+  }
+  Pending{generation: generation, stop: stop, done: Background.run(run)}
+}
+
+/// Blocks until a background load has settled.
+///
+/// @param pending handle returned by `fetch`
+/// @returns `true` when the loader returned, `false` when its thread failed
+@since("0.1.0")
+export fn wait(pending: &Pending) -> Bool {
+  match Future.wait(&pending.done) {
+    case Ok(_) => true
+    case Err(_) => false
+  }
+}
+
+/// Stops the load in flight: fires its token and settles `Loading` to `Idle` or `Reloading` back to `Resolved`.
+///
+/// @param res resource whose load is stopped
+/// @returns `true` when a load was in progress
+@since("0.1.0")
+export fn abort[T](res: &ResourceRef[T]) -> Bool {
+  replaceInflight(res, None, Limits.CANCEL_ABORTED)
+
+  let cur = Signal.peek(&res.state)
+
+  if !Kind.resourceSpec(cur.status).busy { return false }
+
+  let settled = match cur.value {
+    case Some(_) => Kind.Resolved
+    case None => Kind.Idle
+  }
+
+  Signal.set(&res.state, Snapshot{status: settled, generation: nextGeneration(res), value: cur.value, error: None})
+  true
+}
+
 /// Optimistically sets a local value, transitioning the resource to `Local` and invalidating in-flight loads.
 ///
 /// @param res     resource receiving the optimistic value
 /// @param nextVal value to expose immediately
 @since("0.1.0")
 export fn setLocal[T](res: &ResourceRef[T], nextVal: T) -> () {
-  let nextGen = Result.unwrapOr(Sync.atomicIntLoad(&res.gen), 0) + 1
-  let _ = Sync.atomicIntStore(&res.gen, nextGen)
+  replaceInflight(res, None, Limits.CANCEL_SUPERSEDED)
+
+  let nextGen = nextGeneration(res)
 
   Signal.set(&res.state, Snapshot{status: Kind.Local, generation: nextGen, value: Some(nextVal), error: None})
 }

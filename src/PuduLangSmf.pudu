@@ -4,7 +4,7 @@ module PuduLangSmf
 
 import Std.Html.Build as H
 import Std.Html as Html
-import PuduLangSmf.Core.Callback {Callback, CallbackOf}
+import PuduLangSmf.Core.Callback {Callback, CallbackOf, Mapper, Thunk}
 import PuduLangSmf.Core.Epoch as Epoch
 import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
@@ -26,6 +26,7 @@ import PuduLangSmf.Web.Component as Component
 import PuduLangSmf.Web.Defer as Defer
 import PuduLangSmf.Web.Hydration as Hydration
 import PuduLangSmf.Web.InspectorLayout as Inspector
+import PuduLangSmf.Web.Route as Route
 import PuduLangSmf.Web.Router as Router
 import PuduLangValidator.Result as Validation
 import PuduLangValidator.Validator as Validator
@@ -46,21 +47,21 @@ export fn createEnvironment(name: Str, providers: Array[Injector.Provider]) -> I
 /// @param value constant value bound to `tok`
 /// @returns a single-node layer exposing only `tok`
 @since("0.1.0")
-export fn layerSucceed(tok: &Token.InjectionToken, value: Str) -> Layer.ServiceLayer {
+export fn layerSucceed[T](tok: &Token.InjectionToken[T], value: T) -> Layer.ServiceLayer {
   Layer.succeed(tok, value)
 }
 
 /// Creates a service layer whose factory depends on upstream tokens.
 ///
 /// @param tok      token identifying the produced service
-/// @param requires upstream tokens that must be resolved before `factory` runs
+/// @param requires upstream token references (`Token.ref`) that must be resolved before `factory` runs
 /// @param factory  builds the service value from the active injector
 /// @returns a single-node layer exposing `tok`
 @since("0.1.0")
-export fn layerFrom(
-  tok: &Token.InjectionToken,
-  requires: Array[Token.InjectionToken],
-  factory: fn(&Injector.Injector) -> Str
+export fn layerFrom[T](
+  tok: &Token.InjectionToken[T],
+  requires: Array[Token.TokenRef],
+  factory: Injector.Factory[T]
 ) -> Layer.ServiceLayer {
   Layer.fromFactory(tok, requires, factory)
 }
@@ -68,15 +69,15 @@ export fn layerFrom(
 /// Creates a scoped service layer with an automatic release hook on injector teardown.
 ///
 /// @param tok      token identifying the produced service
-/// @param requires upstream tokens that must be resolved before `acquire` runs
+/// @param requires upstream token references (`Token.ref`) that must be resolved before `acquire` runs
 /// @param acquire  builds the service value from the active injector
 /// @param release  cleanup callback registered on the built injector's `DestroyRef`
 /// @returns a single-node layer exposing `tok` with a teardown hook
 @since("0.1.0")
-export fn layerScoped(
-  tok: &Token.InjectionToken,
-  requires: Array[Token.InjectionToken],
-  acquire: fn(&Injector.Injector) -> Str,
+export fn layerScoped[T](
+  tok: &Token.InjectionToken[T],
+  requires: Array[Token.TokenRef],
+  acquire: Injector.Factory[T],
   release: Callback
 ) -> Layer.ServiceLayer {
   Layer.scoped(tok, requires, acquire, release)
@@ -128,7 +129,7 @@ export fn buildLayer(name: Str, layer: &Layer.ServiceLayer) -> Result[Injector.I
 /// @param label human-readable token label for diagnostics
 /// @returns a root-scoped token without a default factory
 @since("0.1.0")
-export fn token(id: Str, label: Str) -> Token.InjectionToken { Token.create(id, label) }
+export fn token[T](id: Str, label: Str) -> Token.InjectionToken[T] { Token.create(id, label) }
 
 /// Creates a generic writable reactive signal inside `env`'s reactive runtime.
 ///
@@ -144,7 +145,7 @@ export fn signal[T](env: &Injector.Injector, initial: T) -> Signal.WritableSigna
 /// @param derive pure derivation re-evaluated when tracked dependencies change
 /// @returns a lazy read-only computed signal
 @since("0.1.0")
-export fn computed[T](env: &Injector.Injector, derive: fn() -> T) -> Computed.Computed[T] { Computed.create(&env.rt, derive) }
+export fn computed[T](env: &Injector.Injector, derive: Thunk[T]) -> Computed.Computed[T] { Computed.create(&env.rt, derive) }
 
 /// Creates a writable linked signal that automatically resets whenever `source` changes.
 ///
@@ -156,7 +157,7 @@ export fn computed[T](env: &Injector.Injector, derive: fn() -> T) -> Computed.Co
 export fn linkedSignal[S, T](
   env: &Injector.Injector,
   source: Signal.Signal[S],
-  compute: fn(S, Option[Linked.Previous[S, T]]) -> T
+  compute: Linked.Compute[S, T]
 ) -> Linked.LinkedSignal[S, T] {
   Linked.create(&env.rt, source, compute)
 }
@@ -177,7 +178,7 @@ export fn effect(env: &Injector.Injector, runner: CallbackOf[CallbackOf[Callback
 /// @param action computation to run with dependency capture suspended
 /// @returns the value produced by `action`
 @since("0.1.0")
-export fn untracked[T](env: &Injector.Injector, action: fn() -> T) -> T { Epoch.untracked(&env.rt, action) }
+export fn untracked[T](env: &Injector.Injector, action: Thunk[T]) -> T { Epoch.untracked(&env.rt, action) }
 
 /// Declares an optional reactive component input with a default value.
 ///
@@ -250,7 +251,7 @@ export fn form[T](modelSignal: Signal.WritableSignal[T], validator: Validator.Va
 /// @param transform pure input-to-output transform
 /// @returns a memoized pipe caching its last `(input, output)` pair
 @since("0.1.0")
-export fn pipe[I, O](name: Str, transform: fn(I) -> O) -> Pipe.Pipe[I, O] { Pipe.pure(name, transform) }
+export fn pipe[I, O](name: Str, transform: Mapper[I, O]) -> Pipe.Pipe[I, O] { Pipe.pure(name, transform) }
 
 /// Creates a signal-backed declarative `Router` initialized at `initialPath`.
 ///
@@ -259,7 +260,7 @@ export fn pipe[I, O](name: Str, transform: fn(I) -> O) -> Pipe.Pipe[I, O] { Pipe
 /// @param initialPath starting URL, including any query string
 /// @returns a router with reactive path, params, and data signals
 @since("0.1.0")
-export fn createRouter(env: &Injector.Injector, routes: Array[Router.Route], initialPath: Str) -> Router.Router {
+export fn createRouter(env: &Injector.Injector, routes: Array[Route.Route], initialPath: Str) -> Router.Router {
   Router.create(env, routes, initialPath)
 }
 
@@ -376,8 +377,8 @@ export fn validateComponent(spec: &Component.Spec) -> Validation.ValidationResul
 /// @param routes route definitions to validate
 /// @returns a validation result listing path, redirect, or duplicate violations
 @since("0.1.0")
-export fn validateRoutes(routes: &Array[Router.Route]) -> Validation.ValidationResult {
-  Router.validateRoutes(routes)
+export fn validateRoutes(routes: &Array[Route.Route]) -> Validation.ValidationResult {
+  Route.validateRoutes(routes)
 }
 
 /// Validates an `AppLayout.AppShell` configuration using `PuduLangValidator`.

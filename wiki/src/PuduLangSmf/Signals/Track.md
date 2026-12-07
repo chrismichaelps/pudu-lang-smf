@@ -19,7 +19,7 @@ keyed list reconciliation for minimal DOM and state updates
 
 ```pudu
 export type TrackDiff[T]
-export fn diff[T](prev: &Array[T], next: &Array[T], keyOf: fn(&T) -> Str) -> TrackDiff[T]
+export fn diff[T](prev: &Array[T], next: &Array[T], keyOf: KeyOf[T]) -> TrackDiff[T]
 ```
 
 ## Algorithm
@@ -35,6 +35,8 @@ Implements `PuduLangSmf.Signals.Track` within its assigned pure dependency layer
 
 - **Q:** Why keep `PuduLangSmf.Signals.Track` isolated in its own pure layer module?
   **A:** Separating `PuduLangSmf.Signals.Track` preserves acyclic dependency layers, keeps every module well below 500 lines, and makes root-cause analysis immediate. _Rejected:_ collapsing unrelated concerns into monolithic files.
+- **Q:** Why do signatures use the shared Callback types?
+  **A:** Signatures use the shared Callback types so each function-typed parameter reads by its role.
 
 ## Referenced by
 

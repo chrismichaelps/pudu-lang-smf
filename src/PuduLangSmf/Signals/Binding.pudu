@@ -4,7 +4,7 @@ module PuduLangSmf.Signals.Binding
 
 import Std.Result as Result
 import Std.Sync as Sync
-import PuduLangSmf.Core.Callback {CallbackOf}
+import PuduLangSmf.Core.Callback {CallbackOf, Transform}
 import PuduLangSmf.Core.DestroyRef as DestroyRef
 import PuduLangSmf.Core.Epoch as Epoch
 import PuduLangSmf.Signals.Signal as Signal
@@ -155,7 +155,7 @@ export fn setModel[T](mod: &ModelSignal[T], next: T) -> () {
 /// @param mod       model binding to update
 /// @param transform pure transform applied to the current value
 @since("0.1.0")
-export fn updateModel[T](mod: &ModelSignal[T], transform: fn(T) -> T) -> () {
+export fn updateModel[T](mod: &ModelSignal[T], transform: Transform[T]) -> () {
   let current = Signal.peek(&mod.inner)
 
   setModel(mod, transform(current))

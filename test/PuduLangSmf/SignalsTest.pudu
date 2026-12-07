@@ -1,10 +1,13 @@
 /** @Test.Signals.Suite — verifies generic Signal, lazy Computed, LinkedSignal, Effect, Binding, untracked, and Track */
 module PuduLangSmf.SignalsTest
 
+import Std.Concurrent as Concurrent
 import Std.Io as Io
 import Std.Result as Result
 import Std.Sync as Sync
 import Std.Test as Test
+import PuduLangSmf.Core.Callback {Callback, CallbackOf}
+import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Signals.Binding as Binding
 import PuduLangSmf.Signals.Computed as Computed
@@ -13,6 +16,91 @@ import PuduLangSmf.Signals.Linked as Linked
 import PuduLangSmf.Signals.Signal as Signal
 import PuduLangSmf.Signals.Track as Track
 import PuduLangSmf as Smf
+import PuduLangSmf.Testing.Fixtures as Fixtures
+import PuduLangValidator.Validator as Validator
+
+/** @Test.Signals.DiamondFacts — diamond reads before, at, and after an equal write, plus the derivation count */
+type DiamondFacts = { first: Int, cached: Int, afterEqualWrite: Int, afterChange: Int, evaluations: Int }
+
+/** @Test.Signals.LinkedFacts — linked value from its source, after a local write, and after the source changes */
+type LinkedFacts = { first: Str, manual: Str, reset: Str }
+
+/** @Test.Signals.EffectFacts — effect reruns, lifecycle, and cleanup counts */
+type EffectFacts = { ranOnIgnored: Bool, ranOnTracked: Bool, runs: Int, destroyed: Bool, cleanups: Int }
+
+/** @Test.Signals.BindingFacts — values observed through inputs, outputs, and a two-way model */
+type BindingFacts = {
+  title: Result[Str, Str],
+  beforeBind: Result[Int, Str],
+  afterBind: Result[Int, Str],
+  emitted: Str,
+  model: Bool,
+  modelChange: Bool
+}
+
+/** @Test.Signals.UpdateFacts — outcome of parallel updates to one signal */
+type UpdateFacts = { ran: Bool, total: Int }
+
+/// Diamond derivations evaluate once per change and short-circuit equal writes.
+fn diamondSchema() -> Validator.Validator[DiamondFacts] {
+  Security.schema([
+      Security.check("first", |f: DiamondFacts| f.first, |n: Int| n == 23, "DiamondFirst", "The diamond must combine both branches."),
+      Security.check("cached", |f: DiamondFacts| f.cached, |n: Int| n == 23, "DiamondCached", "A second read must return the cached value."),
+      Security.check("afterEqualWrite", |f: DiamondFacts| f.afterEqualWrite, |n: Int| n == 23, "EqualWrite", "An equal write must not change the value."),
+      Security.check("afterChange", |f: DiamondFacts| f.afterChange, |n: Int| n == 56, "DiamondChange", "A source change must flow through both branches."),
+      Security.check("evaluations", |f: DiamondFacts| f.evaluations, |n: Int| n == 2, "DiamondEvaluations", "The sink must derive once per real change.")
+    ])
+}
+
+/// Linked signals accept local writes and reset when their source changes.
+fn linkedSchema() -> Validator.Validator[LinkedFacts] {
+  Security.schema([
+      Security.check("first", |f: LinkedFacts| f.first, |v: Str| v == "Standard", "LinkedInitial", "The linked value must derive from its source."),
+      Security.check("manual", |f: LinkedFacts| f.manual, |v: Str| v == "Express", "LinkedOverride", "A local write must override the derived value."),
+      Security.check("reset", |f: LinkedFacts| f.reset, |v: Str| v == "Overnight", "LinkedReset", "A source change must reset the local write.")
+    ])
+}
+
+/// Effects rerun only on tracked reads, run every cleanup, and stop with their injector.
+fn effectSchema() -> Validator.Validator[EffectFacts] {
+  Security.schema([
+      Security.check("ranOnIgnored", |f: EffectFacts| f.ranOnIgnored, Fixtures.fails, "UntrackedRead", "An untracked read must not rerun the effect."),
+      Security.check("ranOnTracked", |f: EffectFacts| f.ranOnTracked, Fixtures.holds, "TrackedRead", "A tracked read must rerun the effect."),
+      Security.check("runs", |f: EffectFacts| f.runs, |n: Int| n == 2, "EffectRuns", "The effect must run once initially and once per tracked change."),
+      Security.check("destroyed", |f: EffectFacts| f.destroyed, Fixtures.holds, "EffectDestroyed", "Destroying the injector must destroy the effect."),
+      Security.check("cleanups", |f: EffectFacts| f.cleanups, |n: Int| n == 2, "EffectCleanups", "Every run's cleanup must execute.")
+    ])
+}
+
+/// Inputs default and bind, outputs reach subscribers, and models announce changes.
+fn bindingSchema() -> Validator.Validator[BindingFacts] {
+  Security.schema([
+      Security.check("title", |f: BindingFacts| f.title, |v: Result[Str, Str]| v == Ok("Default"), "InputDefault", "An optional input must read its default."),
+      Security.check("beforeBind", |f: BindingFacts| f.beforeBind, |v: Result[Int, Str]| v != Ok(42), "RequiredUnbound", "A required input must not read before binding."),
+      Security.check("afterBind", |f: BindingFacts| f.afterBind, |v: Result[Int, Str]| v == Ok(42), "RequiredBound", "A bound input must read its value."),
+      Security.check("emitted", |f: BindingFacts| f.emitted, |v: Str| v == "ok", "OutputEmit", "An output must reach its subscriber."),
+      Security.check("model", |f: BindingFacts| f.model, Fixtures.holds, "ModelSet", "setModel must update the model."),
+      Security.check("modelChange", |f: BindingFacts| f.modelChange, Fixtures.holds, "ModelChange", "setModel must announce the change.")
+    ])
+}
+
+/// Keyed diffs report additions, removals, retained keys, and moves.
+fn trackSchema() -> Validator.Validator[Track.TrackDiff[Str]] {
+  Security.schema([
+      Security.check("added", |d: Track.TrackDiff[Str]| d.added, |xs: Array[Str]| xs == ["d"], "TrackAdded", "New keys must be reported as added."),
+      Security.check("removed", |d: Track.TrackDiff[Str]| d.removed, |xs: Array[Str]| xs == ["c"], "TrackRemoved", "Missing keys must be reported as removed."),
+      Security.check("retained", |d: Track.TrackDiff[Str]| d.retained, |xs: Array[Str]| xs == ["b", "a"], "TrackRetained", "Kept keys must follow the new order."),
+      Security.check("moved", |d: Track.TrackDiff[Str]| d.moved, |xs: Array[Str]| xs == ["b", "a"], "TrackMoved", "Keys whose position changed must be reported as moved.")
+    ])
+}
+
+/// Parallel updates finish and none is lost.
+fn updateSchema() -> Validator.Validator[UpdateFacts] {
+  Security.schema([
+      Security.check("ran", |f: UpdateFacts| f.ran, Fixtures.holds, "WorkersRan", "Every worker must finish."),
+      Security.check("total", |f: UpdateFacts| f.total, |n: Int| n == 1600, "NoLostWrite", "Every update must land.")
+    ])
+}
 
 /// Verifies lazy diamond computed signals with automatic dependency tracking and equality short-circuiting.
 fn checkComputedDiamond() -> Bool {
@@ -32,9 +120,10 @@ fn checkComputedDiamond() -> Bool {
   let v1Same = Computed.get(&total)
   Signal.set(&base, 5)
   let v2 = Computed.get(&total)
-  let count = Result.unwrapOr(Sync.count(&evals), 0)
+  let facts = DiamondFacts{first: v1, cached: v1Cached, afterEqualWrite: v1Same, afterChange: v2, evaluations: Result.unwrapOr(Sync.count(&evals), 0)}
+  let schema = diamondSchema()
 
-  v1 == 23 && v1Cached == 23 && v1Same == 23 && v2 == 56 && count == 2
+  Validator.validate(&schema, facts).isValid
 }
 
 /// Verifies LinkedSignal supports local override and automatically resets when source changes.
@@ -48,9 +137,10 @@ fn checkLinkedSignal() -> Bool {
   Linked.set(&selected, "Express")
   let manual = Linked.get(&selected)
   Signal.set(&options, ["Overnight", "Priority"])
-  let reset = Linked.get(&selected)
+  let facts = LinkedFacts{first: first, manual: manual, reset: Linked.get(&selected)}
+  let schema = linkedSchema()
 
-  first == "Standard" && manual == "Express" && reset == "Overnight"
+  Validator.validate(&schema, facts).isValid
 }
 
 /// Verifies Effect with cleanup hooks, untracked reads, and automatic DestroyRef cascade.
@@ -59,20 +149,27 @@ fn checkEffectAndDestroy() -> Bool {
   let count = Smf.signal(&env, 1)
   let ignored = Smf.signal(&env, 100)
   let cleanups = Sync.counter(0)
-  let eff = Smf.effect(&env, fn(onCleanup: fn(fn() -> ()) -> ()) -> () {
+  let eff = Smf.effect(&env, fn(onCleanup: CallbackOf[Callback]) -> () {
       let _ = Signal.get(&count)
       let _ = Smf.untracked(&env, fn() -> Int { Signal.get(&ignored) })
 
-      onCleanup(fn() -> () { let _ = Sync.increment(&cleanups, 1) })
+      onCleanup(Fixtures.bump(cleanups, 1))
     })
   Signal.set(&ignored, 200)
   let didRunIgnored = Effect.sync(&eff)
   Signal.set(&count, 2)
   let didRunTracked = Effect.sync(&eff)
   Injector.destroy(&env)
-  let cleanCount = Result.unwrapOr(Sync.count(&cleanups), 0)
+  let facts = EffectFacts {
+    ranOnIgnored: didRunIgnored,
+    ranOnTracked: didRunTracked,
+    runs: Effect.runCount(&eff),
+    destroyed: Effect.isDestroyed(&eff),
+    cleanups: Result.unwrapOr(Sync.count(&cleanups), 0)
+  }
+  let schema = effectSchema()
 
-  !didRunIgnored && didRunTracked && Effect.runCount(&eff) == 2 && Effect.isDestroyed(&eff) && cleanCount == 2
+  Validator.validate(&schema, facts).isValid
 }
 
 /// Verifies component InputSignal, OutputEmitter, and two-way ModelSignal.
@@ -92,19 +189,44 @@ fn checkBindings() -> Bool {
   Binding.subscribe(&checked.changed, fn(v: Bool) -> () { let _ = Sync.set(&modelLog, v) })
   Binding.setModel(&checked, true)
 
-  Binding.readInput(&title) == Ok("Default")
-    && beforeBind != Ok(42)
-    && afterBind == Ok(42)
-    && Result.unwrapOr(Sync.get(&emitted), "") == "ok"
-    && Binding.getModel(&checked)
-    && Result.unwrapOr(Sync.get(&modelLog), false)
+  let facts = BindingFacts {
+    title: Binding.readInput(&title),
+    beforeBind: beforeBind,
+    afterBind: afterBind,
+    emitted: Result.unwrapOr(Sync.get(&emitted), ""),
+    model: Binding.getModel(&checked),
+    modelChange: Result.unwrapOr(Sync.get(&modelLog), false)
+  }
+  let schema = bindingSchema()
+
+  Validator.validate(&schema, facts).isValid
 }
 
 /// Verifies keyed Track.diff reconciliation.
 fn checkTrack() -> Bool {
-  let d = Track.diff(&["a", "b", "c"], &["b", "d", "a"], |s: &Str| *s)
+  let schema = trackSchema()
 
-  d.added == ["d"] && d.removed == ["c"] && d.retained == ["b", "a"] && d.moved == ["b", "a"]
+  Validator.validate(&schema, Track.diff(&["a", "b", "c"], &["b", "d", "a"], |s: &Str| *s)).isValid
+}
+
+/// Verifies concurrent `update` calls from eight tasks never lose a write.
+fn checkConcurrentUpdates() -> Bool {
+  let env = Smf.createEnvironment("sig-concurrent", [])
+  let total = Smf.signal(&env, 0)
+  let worker = fn() -> () {
+    var i = 0
+
+    while i < 200 {
+      Signal.update(&total, |n: Int| n + 1)
+      i = i + 1
+    }
+  }
+  let ran = Concurrent.parallel(&[worker, worker, worker, worker, worker, worker, worker, worker])
+
+  let facts = UpdateFacts{ran: ran == Ok(()), total: Signal.peek(&total)}
+  let schema = updateSchema()
+
+  Validator.validate(&schema, facts).isValid
 }
 
 /// Runs the signals test suite.
@@ -114,6 +236,7 @@ fn main() -> Int {
       Test.that("LinkedSignal supports local writes and resets when source signal changes", checkLinkedSignal()),
       Test.that("Effect tracks dependencies, honors untracked, runs cleanups, and cascades on Injector.destroy", checkEffectAndDestroy()),
       Test.that("component InputSignal, OutputEmitter, and two-way ModelSignal work reactively", checkBindings()),
+      Test.that("concurrent Signal.update never loses a write", checkConcurrentUpdates()),
       Test.that("Track.diff computes minimal keyed list reconciliation", checkTrack())
     ])
   let ran = Test.run(&checks)

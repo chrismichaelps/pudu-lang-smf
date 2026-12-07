@@ -1,0 +1,77 @@
+/** @Smf.Testing.Fixtures — named callback fixtures for specs: rule predicates, fixed renderers, guards, factories, and counters */
+@since("0.1.0")
+module PuduLangSmf.Testing.Fixtures
+
+import Std.Html.Build as H
+import Std.Sync as Sync
+import PuduLangSmf.Core.Callback {Callback, Thunk}
+import PuduLangSmf.Di.Injector as Injector
+import PuduLangSmf.Web.Component as Component
+import PuduLangSmf.Web.Route as Route
+
+/// Accepts a fact that must hold.
+///
+/// @param fact observed boolean
+/// @returns `fact`
+@since("0.1.0")
+export fn holds(fact: Bool) -> Bool { fact }
+
+/// Accepts a fact that must not hold.
+///
+/// @param fact observed boolean
+/// @returns the negation of `fact`
+@since("0.1.0")
+export fn fails(fact: Bool) -> Bool { !fact }
+
+/// Route guard that always refuses.
+///
+/// @param _ctx route context, ignored
+/// @returns `false`
+@since("0.1.0")
+export fn refuse(_ctx: &Route.RouteContext) -> Bool { false }
+
+/// Builds a route renderer that shows a fixed paragraph.
+///
+/// @param label paragraph text
+/// @returns a renderer ignoring its route context
+@since("0.1.0")
+export fn page(label: Str) -> Route.Renderer {
+  fn(_ctx: &Route.RouteContext) -> H.Node { H.p().says(label) }
+}
+
+/// Builds a component renderer that shows a fixed paragraph.
+///
+/// @param label paragraph text
+/// @returns a renderer ignoring its component context
+@since("0.1.0")
+export fn view(label: Str) -> Component.Renderer {
+  fn(_ctx: &Component.Context) -> H.Node { H.p().says(label) }
+}
+
+/// Builds a node thunk that shows a fixed span.
+///
+/// @param label span text
+/// @returns a thunk rendering the span on demand
+@since("0.1.0")
+export fn text(label: Str) -> Thunk[H.Node] {
+  fn() -> H.Node { H.span().says(label) }
+}
+
+/// Builds a factory that yields a fixed string.
+///
+/// @param value string every resolution returns
+/// @returns a factory ignoring its injector
+@since("0.1.0")
+export fn constant(value: Str) -> Injector.Factory[Str] {
+  fn(_inj: &Injector.Injector) -> Str { value }
+}
+
+/// Builds a callback that adds `amount` to `counter` each time it runs.
+///
+/// @param counter shared counter observed by the spec
+/// @param amount  value added per run
+/// @returns a side-effect callback
+@since("0.1.0")
+export fn bump(counter: Sync.Counter, amount: Int) -> Callback {
+  fn() -> () { let _ = Sync.increment(&counter, amount) }
+}

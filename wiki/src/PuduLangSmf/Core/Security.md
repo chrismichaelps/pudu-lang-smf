@@ -20,7 +20,7 @@ Pure URL, route, HTTP target, and host-attribute sanitizers defending against XS
 ```pudu
 export type SecurityContext
 export fn schema[T](rules: Array[Rule.Rule[T]]) -> Validator.Validator[T]
-export fn check[T, V](
+export fn check[T, V](name: Str, select: Mapper[T, V], predicate: Mapper[V, Bool], code: Str, message: Str) -> Rule.Rule[T]
 export fn inspect(ctx: SecurityContext, raw: Str) -> Validation.ValidationResult
 export fn validate(ctx: SecurityContext, raw: Str) -> Bool
 export fn isSafeUrl(raw: Str) -> Bool
@@ -46,6 +46,17 @@ Dispatches every validation call through a `const POLICIES: Map[SecurityContext,
 - **Q:** Why place security sanitizers in `Core.Security` (rank 1) instead of `Web`?
   **A:** Both `Resource.HttpResource` (rank 4) and `Web.*` (rank 6) need URL validation; placing it in `Core` keeps the dependency graph acyclic and pure. _Rejected:_ duplicating URL checks across `Resource` and `Web`.
 
+## Related
+
+- [[src/PuduLangSmf/Core/Callback]] — `Mapper` for `check` selectors and predicates.
+- [[src/PuduLangSmf/Web/Route]] — validates route paths and redirect targets.
+- [[src/PuduLangSmf/Web/Router]] — rejects unsafe navigation URLs.
+- [[src/PuduLangSmf]] — the facade exposes `inspectSecurity`.
+
 ## Referenced by
 
+[[src/PuduLangSmf/Core/Callback]]
 [[src/PuduLangSmf/Core/_MOC]]
+[[src/PuduLangSmf/Web/Route]]
+[[src/PuduLangSmf/Web/Router]]
+[[src/PuduLangSmf]]

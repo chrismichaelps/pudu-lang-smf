@@ -3,6 +3,7 @@
 module PuduLangSmf.Core.Security
 
 import Std.Regex as Regex
+import PuduLangSmf.Core.Callback {Mapper}
 import PuduLangValidator.Result as Validation
 import PuduLangValidator.Rule as Rule
 import PuduLangValidator.Rules.Text as TextRules
@@ -56,8 +57,8 @@ export fn schema[T](rules: Array[Rule.Rule[T]]) -> Validator.Validator[T] {
 @since("0.1.0")
 export fn check[T, V](
   name: Str,
-  select: fn(T) -> V,
-  predicate: fn(V) -> Bool,
+  select: Mapper[T, V],
+  predicate: Mapper[V, Bool],
   code: Str,
   message: Str
 ) -> Rule.Rule[T] {

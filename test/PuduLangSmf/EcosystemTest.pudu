@@ -17,11 +17,88 @@ import PuduLangSmf.Signals.Computed as Computed
 import PuduLangSmf as Smf
 import PuduLangSmf.Store.Entities as Entities
 import PuduLangSmf.Store.SignalStore as SignalStore
+import PuduLangSmf.Testing.Fixtures as Fixtures
 import PuduLangValidator.Rule as Rule
 import PuduLangValidator.Rules.Text as TextRules
+import PuduLangValidator.Validator as Validator
 
 /** @Test.Ecosystem.Profile — sample model validated by PuduLangValidator inside SignalForm */
 type Profile = { email: Str, name: Str }
+
+/** @Test.Ecosystem.ResourceFacts — resource state after stale and fresh resolves, a failure, a local write, and a resilient retry */
+type ResourceFacts = {
+  staleAccepted: Bool,
+  freshAccepted: Bool,
+  reloadingStatus: Kind.ResourceStatus,
+  reloadingValue: Option[Str],
+  failedStatus: Kind.ResourceStatus,
+  failedError: Option[Str],
+  localStatus: Kind.ResourceStatus,
+  localValue: Option[Str],
+  retriedStatus: Option[Kind.ResourceStatus],
+  retriedValue: Option[Str]
+}
+
+/** @Test.Ecosystem.StoreFacts — dispatch outcomes, selector values across undo and redo, the action log, and entity reads */
+type StoreFacts = {
+  accepted: Messaging.Outcome[Int, Str],
+  refused: Messaging.Outcome[Int, Str],
+  beforeUndo: Int,
+  undone: Bool,
+  afterUndo: Int,
+  redone: Bool,
+  afterRedo: Int,
+  actions: Array[Str],
+  entityCount: Int,
+  patched: Option[Str]
+}
+
+/** @Test.Ecosystem.FormFacts — form validity before and after edits, and the edited field's state */
+type FormFacts = { initialValid: Bool, initialEmailInvalid: Bool, finalValid: Bool, email: SignalForm.FieldState }
+
+/// Stale generations are refused, reloads keep the last value, and retries recover.
+fn resourceSchema() -> Validator.Validator[ResourceFacts] {
+  Security.schema([
+      Security.check("staleAccepted", |f: ResourceFacts| f.staleAccepted, Fixtures.fails, "StaleRefused", "A superseded generation must not resolve."),
+      Security.check("freshAccepted", |f: ResourceFacts| f.freshAccepted, Fixtures.holds, "FreshAccepted", "The current generation must resolve."),
+      Security.check("reloadingStatus", |f: ResourceFacts| f.reloadingStatus, |s: Kind.ResourceStatus| s == Kind.Reloading, "Reloading", "A load after a value must report Reloading."),
+      Security.check("reloadingValue", |f: ResourceFacts| f.reloadingValue, |v: Option[Str]| v == Some("fresh"), "ReloadKeepsValue", "Reloading must keep the last value."),
+      Security.check("failedStatus", |f: ResourceFacts| f.failedStatus, |s: Kind.ResourceStatus| s == Kind.Failed, "Failed", "A failed load must report Failed."),
+      Security.check("failedError", |f: ResourceFacts| f.failedError, |e: Option[Str]| e == Some("offline"), "FailedError", "A failed load must keep its error."),
+      Security.check("localStatus", |f: ResourceFacts| f.localStatus, |s: Kind.ResourceStatus| s == Kind.Local, "Local", "A local write must report Local."),
+      Security.check("localValue", |f: ResourceFacts| f.localValue, |v: Option[Str]| v == Some("optimistic"), "LocalValue", "A local write must set the value."),
+      Security.check("retriedStatus", |f: ResourceFacts| f.retriedStatus, |s: Option[Kind.ResourceStatus]| s == Some(Kind.Resolved), "Retried", "A resilient load must recover after transient failures."),
+      Security.check("retriedValue", |f: ResourceFacts| f.retriedValue, |v: Option[Str]| v == Some("recovered"), "RetriedValue", "The recovered value must be kept.")
+    ])
+}
+
+/// Dispatches report outcomes, history moves selectors, and entity edits apply.
+fn storeSchema() -> Validator.Validator[StoreFacts] {
+  Security.schema([
+      Security.check("accepted", |f: StoreFacts| f.accepted, |o: Messaging.Outcome[Int, Str]| o == Ok(5), "DispatchAccepted", "A succeeding handler must apply its state."),
+      Security.check("refused", |f: StoreFacts| f.refused, |o: Messaging.Outcome[Int, Str]| o == Err(Messaging.Refused("forbidden")), "DispatchRefused", "A refusing handler must report its reason."),
+      Security.check("beforeUndo", |f: StoreFacts| f.beforeUndo, |n: Int| n == 10, "SelectorBefore", "The selector must follow the state."),
+      Security.check("undone", |f: StoreFacts| f.undone, Fixtures.holds, "Undo", "Undo must succeed with history."),
+      Security.check("afterUndo", |f: StoreFacts| f.afterUndo, |n: Int| n == 2, "SelectorUndo", "Undo must restore the previous state."),
+      Security.check("redone", |f: StoreFacts| f.redone, Fixtures.holds, "Redo", "Redo must succeed after undo."),
+      Security.check("afterRedo", |f: StoreFacts| f.afterRedo, |n: Int| n == 10, "SelectorRedo", "Redo must reapply the undone state."),
+      Security.check("actions", |f: StoreFacts| f.actions, |xs: Array[Str]| xs == ["inc", "add-4"], "ActionLog", "Only applied actions may be logged."),
+      Security.check("entityCount", |f: StoreFacts| f.entityCount, |n: Int| n == 1, "EntityCount", "Removing an entity must shrink the collection."),
+      Security.check("patched", |f: StoreFacts| f.patched, |v: Option[Str]| v == Some("Grace Hopper"), "EntityPatch", "A patch must update the entity.")
+    ])
+}
+
+/// The form starts invalid and becomes valid, dirty, and touched after edits.
+fn formSchema() -> Validator.Validator[FormFacts] {
+  Security.schema([
+      Security.check("initialValid", |f: FormFacts| f.initialValid, Fixtures.fails, "InitialInvalid", "Empty required fields must fail validation."),
+      Security.check("initialEmailInvalid", |f: FormFacts| f.initialEmailInvalid, Fixtures.holds, "EmailInvalid", "The empty email must be invalid."),
+      Security.check("finalValid", |f: FormFacts| f.finalValid, Fixtures.holds, "FinalValid", "Valid edits must pass validation."),
+      Security.check("emailValid", |f: FormFacts| f.email.valid, Fixtures.holds, "EmailValid", "The edited email must be valid."),
+      Security.check("emailDirty", |f: FormFacts| f.email.dirty, Fixtures.holds, "EmailDirty", "An edited field must be dirty."),
+      Security.check("emailTouched", |f: FormFacts| f.email.touched, Fixtures.holds, "EmailTouched", "A touched field must report touched.")
+    ])
+}
 
 /// Verifies 6-state Resource with stale-generation guard, Local optimistic override, and PuduLangResilience retry.
 fn checkResource() -> Bool {
@@ -32,26 +109,42 @@ fn checkResource() -> Bool {
   let staleAccepted = Resource.resolve(&res, g1, "stale")
   let freshAccepted = Resource.resolve(&res, g2, "fresh")
   let g3 = Resource.beginLoad(&res)
-  let reloadingKept = Resource.status(&res) == Kind.Reloading && Resource.value(&res) == Some("fresh")
+  let reloadingStatus = Resource.status(&res)
+  let reloadingValue = Resource.value(&res)
   let _ = Resource.fail(&res, g3, "offline")
-  let wasError = Resource.status(&res) == Kind.Failed && Resource.error(&res) == Some("offline")
+  let failedStatus = Resource.status(&res)
+  let failedError = Resource.error(&res)
   Resource.setLocal(&res, "optimistic")
-  let wasLocal = Resource.status(&res) == Kind.Local && Resource.value(&res) == Some("optimistic")
+  let localStatus = Resource.status(&res)
+  let localValue = Resource.value(&res)
   let builtPipe = ResiliencePipeline.build([Retry.strategy(Retry.Options{..Retry.defaults(), maxRetryAttempts: 2, delay: 1})])
   let attempts = Sync.counter(0)
-  let retried = match builtPipe {
+  let retriedStatus = match builtPipe {
     case Ok(pipe) => {
       Resource.loadResilient(&res, &pipe, fn(_ctx: ResilienceContext.Context) -> Result[Str, Str] {
           let n = Result.unwrapOr(Sync.increment(&attempts, 1), 0)
 
           if n < 2 { Err("transient") } else { Ok("recovered") }
         })
-      Resource.status(&res) == Kind.Resolved && Resource.value(&res) == Some("recovered")
+      Some(Resource.status(&res))
     }
-    case Err(_) => false
+    case Err(_) => None
   }
+  let facts = ResourceFacts {
+    staleAccepted: staleAccepted,
+    freshAccepted: freshAccepted,
+    reloadingStatus: reloadingStatus,
+    reloadingValue: reloadingValue,
+    failedStatus: failedStatus,
+    failedError: failedError,
+    localStatus: localStatus,
+    localValue: localValue,
+    retriedStatus: retriedStatus,
+    retriedValue: Resource.value(&res)
+  }
+  let schema = resourceSchema()
 
-  !staleAccepted && freshAccepted && reloadingKept && wasError && wasLocal && retried
+  Validator.validate(&schema, facts).isValid
 }
 
 /// Verifies SignalStore selectors, Mediator outcomes, EntityCollection, and time-travel undo/redo.
@@ -72,35 +165,46 @@ fn checkStoreAndEntities() -> Bool {
   let col2 = Entities.patch(&col1, "u2", |s: Str| s + " Hopper")
   let col3 = Entities.remove(&col2, "u1")
 
-  okRes == Ok(5)
-    && badRes == Err(Messaging.Refused("forbidden"))
-    && vBeforeUndo == 10
-    && didUndo
-    && vAfterUndo == 2
-    && didRedo
-    && vAfterRedo == 10
-    && SignalStore.actionLog(&st) == ["inc", "add-4"]
-    && Entities.count(&col3) == 1
-    && Entities.get(&col3, "u2") == Some("Grace Hopper")
+  let facts = StoreFacts {
+    accepted: okRes,
+    refused: badRes,
+    beforeUndo: vBeforeUndo,
+    undone: didUndo,
+    afterUndo: vAfterUndo,
+    redone: didRedo,
+    afterRedo: vAfterRedo,
+    actions: SignalStore.actionLog(&st),
+    entityCount: Entities.count(&col3),
+    patched: Entities.get(&col3, "u2")
+  }
+  let schema = storeSchema()
+
+  Validator.validate(&schema, facts).isValid
 }
 
 /// Verifies schema-driven SignalForm powered by PuduLangValidator.
 fn checkSignalForm() -> Bool {
   let env = Smf.createEnvironment("form-test", [])
-  let schema = Security.schema([
+  let rules = Security.schema([
       Rule.build(TextRules.emailAddress(TextRules.notEmpty(Rule.ruleFor("email", |p: Profile| p.email)))),
       Rule.build(TextRules.minimumLength(TextRules.notEmpty(Rule.ruleFor("name", |p: Profile| p.name)), 2))
     ])
   let model = Smf.signal(&env, Profile{email: "", name: "A"})
-  let form = Smf.form(model, schema)
-  let badInitial = !SignalForm.isValid(&form) && SignalForm.field(&form, "email").invalid
+  let form = Smf.form(model, rules)
+  let initialValid = SignalForm.isValid(&form)
+  let initialEmailInvalid = SignalForm.field(&form, "email").invalid
   SignalForm.updateField(&form, "email", |p: Profile| Profile{..p, email: "ada@pudu.org"})
   SignalForm.updateField(&form, "name", |p: Profile| Profile{..p, name: "Ada"})
   SignalForm.markTouched(&form, "email")
-  let emailState = SignalForm.field(&form, "email")
-  let goodAfter = SignalForm.isValid(&form) && emailState.valid && emailState.dirty && emailState.touched
+  let facts = FormFacts {
+    initialValid: initialValid,
+    initialEmailInvalid: initialEmailInvalid,
+    finalValid: SignalForm.isValid(&form),
+    email: SignalForm.field(&form, "email")
+  }
+  let schema = formSchema()
 
-  badInitial && goodAfter
+  Validator.validate(&schema, facts).isValid
 }
 
 /// Runs the ecosystem integration test suite.

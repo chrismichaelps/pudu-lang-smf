@@ -37,7 +37,7 @@ export fn configure(name: Str, providers: Array[Injector.Provider]) -> TestBed {
 /// @param value replacement value bound to `tok`
 /// @returns a test bed backed by a child injector with the override
 @since("0.1.0")
-export fn overrideValue(bed: &TestBed, tok: &Token.InjectionToken, value: Str) -> TestBed {
+export fn overrideValue[T](bed: &TestBed, tok: &Token.InjectionToken[T], value: T) -> TestBed {
   TestBed{..*bed, env: Injector.createChild(&bed.env, bed.env.name + ":override", [Injector.useValue(tok, value)])}
 }
 
@@ -47,7 +47,7 @@ export fn overrideValue(bed: &TestBed, tok: &Token.InjectionToken, value: Str) -
 /// @param tok token to resolve
 /// @returns the resolved value, or a `DiError` when unbound
 @since("0.1.0")
-export fn inject(bed: &TestBed, tok: &Token.InjectionToken) -> Result[Str, Injector.DiError] {
+export fn inject[T](bed: &TestBed, tok: &Token.InjectionToken[T]) -> Result[T, Injector.DiError] {
   Injector.inject(&bed.env, tok)
 }
 

@@ -3,6 +3,7 @@
 module PuduLangSmf.Signals.Pipe
 
 import Std.Sync as Sync
+import PuduLangSmf.Core.Callback {Mapper}
 import PuduLangSmf.Signals.Computed as Computed
 import PuduLangSmf.Signals.Signal as Signal
 
@@ -19,7 +20,7 @@ type Memo[I, O] = { lastInput: Option[I], lastOutput: Option[O] }
 @since("0.1.0")
 export type Pipe[I, O] = {
   name: Str,
-  transform: fn(I) -> O,
+  transform: Mapper[I, O],
   memo: Sync.Cell[Memo[I, O]]
 }
 
@@ -29,7 +30,7 @@ export type Pipe[I, O] = {
 /// @param transform pure input-to-output transform
 /// @returns a memoized pipe with an empty cache
 @since("0.1.0")
-export fn pure[I, O](name: Str, transform: fn(I) -> O) -> Pipe[I, O] {
+export fn pure[I, O](name: Str, transform: Mapper[I, O]) -> Pipe[I, O] {
   Pipe{name: name, transform: transform, memo: Sync.cell(Memo{lastInput: None, lastOutput: None})}
 }
 

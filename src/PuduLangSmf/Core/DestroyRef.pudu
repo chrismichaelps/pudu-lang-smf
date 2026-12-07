@@ -6,23 +6,56 @@ import Std.Result as Result
 import Std.Sync as Sync
 import PuduLangSmf.Core.Callback {Callback}
 
+/** @Smf.Core.DestroyRef.Hook — one registered cleanup with the ID that unregisters it */
+type Hook = { id: Int, run: Callback }
+
 /** @Smf.Core.DestroyRef.DestroyState — internal state of a DestroyRef registry */
-type DestroyState = { destroyed: Bool, hooks: Array[Callback] }
+type DestroyState = { destroyed: Bool, nextId: Int, hooks: Array[Hook] }
 
 /** @Smf.Core.DestroyRef.DestroyRef — handle that runs registered cleanup hooks once upon destruction
  *
- * @field state destroyed flag plus cleanup hooks awaiting teardown
+ * @field state destroyed flag, hook ID allocator, and cleanup hooks awaiting teardown
+ * @field lock  serializes every read-modify-write of `state`
  */
 
 @since("0.1.0")
-export type DestroyRef = { state: Sync.Cell[DestroyState] }
+export type DestroyRef = { state: Sync.Cell[DestroyState], lock: Sync.Mutex }
+
+/// State read when the cell is unavailable: treated as already destroyed.
+const GONE: DestroyState = DestroyState{destroyed: true, nextId: 0, hooks: []}
+
+/// Hook ID returned when registration ran the cleanup immediately.
+@since("0.1.0")
+export const RAN_IMMEDIATELY: Int = -1
 
 /// Creates a live `DestroyRef` lifecycle registry.
 ///
 /// @returns a registry with no hooks that is not yet destroyed
 @since("0.1.0")
 export fn create() -> DestroyRef {
-  DestroyRef{state: Sync.cell(DestroyState{destroyed: false, hooks: []})}
+  DestroyRef{state: Sync.cell(DestroyState{destroyed: false, nextId: 0, hooks: []}), lock: Sync.mutex()}
+}
+
+/// Registers a teardown hook and returns its ID; if already destroyed, runs `cleanup` immediately.
+///
+/// @param ref     registry receiving the cleanup hook
+/// @param cleanup callback run on destruction, or immediately when already destroyed
+/// @returns the hook ID for `unregister`, or `RAN_IMMEDIATELY`
+@since("0.1.0")
+export fn register(ref: &DestroyRef, cleanup: Callback) -> Int {
+  let assigned = Result.unwrapOr(Sync.withLock(&ref.lock, fn() -> Int {
+        let cur = Result.unwrapOr(Sync.get(&ref.state), GONE)
+
+        if cur.destroyed { return RAN_IMMEDIATELY }
+
+        let _ = Sync.set(&ref.state, DestroyState{..cur, nextId: cur.nextId + 1, hooks: cur.hooks.push(Hook{id: cur.nextId, run: cleanup})})
+
+        cur.nextId
+      }), RAN_IMMEDIATELY)
+
+  if assigned == RAN_IMMEDIATELY { cleanup() }
+
+  assigned
 }
 
 /// Registers a teardown hook; if already destroyed, runs `cleanup` immediately.
@@ -31,13 +64,31 @@ export fn create() -> DestroyRef {
 /// @param cleanup callback run on destruction, or immediately when already destroyed
 @since("0.1.0")
 export fn onDestroy(ref: &DestroyRef, cleanup: Callback) -> () {
-  let cur = Result.unwrapOr(Sync.get(&ref.state), DestroyState{destroyed: true, hooks: []})
+  let _ = register(ref, cleanup)
+}
 
-  if cur.destroyed {
-    cleanup()
-  } else {
-    let _ = Sync.set(&ref.state, DestroyState{..cur, hooks: cur.hooks.push(cleanup)})
-  }
+/// Removes the hook registered under `id` so it never runs; unknown IDs are a no-op.
+///
+/// @param ref registry holding the hook
+/// @param id  hook ID returned by `register`
+@since("0.1.0")
+export fn unregister(ref: &DestroyRef, id: Int) -> () {
+  let _ = Sync.withLock(&ref.lock, fn() -> () {
+      let cur = Result.unwrapOr(Sync.get(&ref.state), GONE)
+
+      if !cur.destroyed {
+        let _ = Sync.set(&ref.state, DestroyState{..cur, hooks: cur.hooks.filter(|h: Hook| h.id != id)})
+      }
+    })
+}
+
+/// Number of hooks still awaiting teardown.
+///
+/// @param ref registry to inspect
+/// @returns the live hook count, `0` once destroyed
+@since("0.1.0")
+export fn hookCount(ref: &DestroyRef) -> Int {
+  Result.unwrapOr(Sync.get(&ref.state), GONE).hooks.length()
 }
 
 /// Marks the registry destroyed and runs every registered cleanup hook once in reverse order.
@@ -45,15 +96,19 @@ export fn onDestroy(ref: &DestroyRef, cleanup: Callback) -> () {
 /// @param ref registry to destroy; already-destroyed registries are a no-op
 @since("0.1.0")
 export fn destroy(ref: &DestroyRef) -> () {
-  let cur = Result.unwrapOr(Sync.get(&ref.state), DestroyState{destroyed: true, hooks: []})
+  let taken = Result.unwrapOr(Sync.withLock(&ref.lock, fn() -> Array[Hook] {
+        let cur = Result.unwrapOr(Sync.get(&ref.state), GONE)
 
-  if cur.destroyed { return () }
+        if cur.destroyed { return [] }
 
-  let _ = Sync.set(&ref.state, DestroyState{destroyed: true, hooks: []})
-  var idx = cur.hooks.length() - 1
+        let _ = Sync.set(&ref.state, GONE)
+
+        cur.hooks
+      }), [])
+  var idx = taken.length() - 1
 
   while idx >= 0 {
-    let hook = cur.hooks[idx]
+    let hook = taken[idx].run
 
     hook()
     idx = idx - 1
@@ -66,5 +121,5 @@ export fn destroy(ref: &DestroyRef) -> () {
 /// @returns `true` once the registry has been destroyed
 @since("0.1.0")
 export fn isDestroyed(ref: &DestroyRef) -> Bool {
-  Result.unwrapOr(Sync.get(&ref.state), DestroyState{destroyed: true, hooks: []}).destroyed
+  Result.unwrapOr(Sync.get(&ref.state), GONE).destroyed
 }

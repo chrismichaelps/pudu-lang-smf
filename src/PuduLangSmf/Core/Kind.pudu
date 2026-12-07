@@ -16,16 +16,6 @@ export type ProviderKind = UseValue | UseFactory | UseExisting | Multi
 @since("0.1.0")
 export type ResourceStatus = Idle | Loading | Reloading | Resolved | Failed | Local
 
-/** @Smf.Core.Kind.ScopeSpec — factory descriptor for a ProvidedIn scope
- *
- * @field label       serialized scope name
- * @field memoized    whether instances are cached per injector
- * @field inheritable whether descendants inherit the binding
- */
-
-@since("0.1.0")
-export type ScopeSpec = { label: Str, memoized: Bool, inheritable: Bool }
-
 /** @Smf.Core.Kind.ResourceSpec — factory descriptor for a ResourceStatus
  *
  * @field label    serialized status name
@@ -38,24 +28,6 @@ export type ScopeSpec = { label: Str, memoized: Bool, inheritable: Bool }
 @since("0.1.0")
 export type ResourceSpec = { label: Str, busy: Bool, hasValue: Bool, hasError: Bool, isLocal: Bool }
 
-/// Factory table describing every `ProvidedIn` scope.
-@since("0.1.0")
-export const SCOPE_SPECS: Map[ProvidedIn, ScopeSpec] = mapOf([
-    (Root, ScopeSpec{label: "root", memoized: true, inheritable: true}),
-    (Environment, ScopeSpec{label: "environment", memoized: true, inheritable: true}),
-    (Feature, ScopeSpec{label: "feature", memoized: true, inheritable: false}),
-    (Transient, ScopeSpec{label: "transient", memoized: false, inheritable: false})
-  ])
-
-/// Factory table describing every `ProviderKind` label.
-@since("0.1.0")
-export const PROVIDER_LABELS: Map[ProviderKind, Str] = mapOf([
-    (UseValue, "useValue"),
-    (UseFactory, "useFactory"),
-    (UseExisting, "useExisting"),
-    (Multi, "multi")
-  ])
-
 /// Factory table describing every `ResourceStatus`.
 @since("0.1.0")
 export const RESOURCE_SPECS: Map[ResourceStatus, ResourceSpec] = mapOf([
@@ -66,22 +38,6 @@ export const RESOURCE_SPECS: Map[ResourceStatus, ResourceSpec] = mapOf([
     (Failed, ResourceSpec{label: "error", busy: false, hasValue: false, hasError: true, isLocal: false}),
     (Local, ResourceSpec{label: "local", busy: false, hasValue: true, hasError: false, isLocal: true})
   ])
-
-/// Returns the factory descriptor for a `ProvidedIn` scope.
-///
-/// @param scopeKind scope to describe
-/// @returns the scope's label, memoization, and inheritance flags
-@since("0.1.0")
-export fn scopeSpec(scopeKind: ProvidedIn) -> ScopeSpec {
-  Option.unwrapOr(SCOPE_SPECS.get(scopeKind), ScopeSpec{label: "root", memoized: true, inheritable: true})
-}
-
-/// Returns the factory label for a `ProviderKind`.
-///
-/// @param kind provider strategy to label
-/// @returns the serialized provider strategy name
-@since("0.1.0")
-export fn providerLabel(kind: ProviderKind) -> Str { Option.unwrapOr(PROVIDER_LABELS.get(kind), "useValue") }
 
 /// Returns the factory descriptor for a `ResourceStatus`.
 ///

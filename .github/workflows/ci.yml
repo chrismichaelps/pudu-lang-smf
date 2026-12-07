@@ -53,3 +53,8 @@ jobs:
             pudu run "$example" > /dev/null
             echo "::endgroup::"
           done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Browser bridge
+        run: node tools/bridge/harness.mjs

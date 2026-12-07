@@ -5,6 +5,25 @@ import Std.Io as Io
 import Std.Test as Test
 import Layers.Catalog as Catalog
 import Layers.Graph as Graph
+import PuduLangSmf.Core.Security as Security
+import PuduLangSmf.Testing.Fixtures as Fixtures
+import PuduLangValidator.Validator as Validator
+
+/// A report that fails with exactly one cycle.
+fn cycleSchema() -> Validator.Validator[Graph.Report] {
+  Security.schema([
+      Security.check("passed", |r: Graph.Report| Graph.passed(&r), Fixtures.fails, "CycleRefused", "A cyclic graph must fail the gate."),
+      Security.check("cycles", |r: Graph.Report| r.cycles.length(), |n: Int| n == 1, "OneCycle", "The cycle must be reported once.")
+    ])
+}
+
+/// A report that fails with exactly one violation.
+fn violationSchema() -> Validator.Validator[Graph.Report] {
+  Security.schema([
+      Security.check("passed", |r: Graph.Report| Graph.passed(&r), Fixtures.fails, "ViolationRefused", "A refused import must fail the gate."),
+      Security.check("violations", |r: Graph.Report| r.violations.length(), |n: Int| n == 1, "OneViolation", "The refused import must be reported once.")
+    ])
+}
 
 /// Runs the layer gate test suite.
 fn main() -> Int {
@@ -29,9 +48,9 @@ fn main() -> Int {
   let impureReport = Graph.analyze(&impureUnits, Catalog.judge)
   let checks = Test.suite("Layers", &[
       Test.that("a clean layered graph passes", Graph.passed(&cleanReport)),
-      Test.that("a cycle is detected and refused", !Graph.passed(&cyclicReport) && cyclicReport.cycles.length() == 1),
-      Test.that("an upward layer import is refused", !Graph.passed(&invertedReport) && invertedReport.violations.length() == 1),
-      Test.that("an effectful Std import in a pure layer is refused", !Graph.passed(&impureReport) && impureReport.violations.length() == 1)
+      Test.that("a cycle is detected and refused", Validator.validate(&cycleSchema(), cyclicReport).isValid),
+      Test.that("an upward layer import is refused", Validator.validate(&violationSchema(), invertedReport).isValid),
+      Test.that("an effectful Std import in a pure layer is refused", Validator.validate(&violationSchema(), impureReport).isValid)
     ])
   let ran = Test.run(&checks)
 

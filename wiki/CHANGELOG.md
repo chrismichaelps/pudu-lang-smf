@@ -5,6 +5,28 @@ tags: [changelog]
 
 # Changelog
 
+## 2026-12-07 — Router Route Injector Lifecycle
+
+- Async model: `Resource.fetch` returns a cancellable `Pending` handle (`generation`, `stop`, `done`) with `wait` and `abort`; `Loader[T] = fn(Cancel.Token) -> Result[T, Str]`; a superseding load fires the previous token with `CANCEL_SUPERSEDED`, and stale generations never commit. `HttpResource.reload` returns `Option[Resource.Pending]` (`None` for an empty URL).
+- Async navigation: `Router.navigateAsync`, `awaitNavigation`, and `cancelNavigation` return and drive a `Navigation {stop, outcome}` handle; a newer navigation cancels the older one, a commit lock lets only a live navigation activate, resolvers run concurrently when there are two or more, and leaving a route fires its stop token. `NavOutcome` gains `Cancelled(Str)`.
+- Background work starts through the new `Core.Background.run`, which falls back to an already-fulfilled promise when no task can start.
+- Added `Constants.Limits` cancel reasons `CANCEL_SUPERSEDED`, `CANCEL_ABORTED`, `CANCEL_DEACTIVATED`, and the bounds `MAX_QUERY_PAIRS` (64) and `MAX_REDIRECTS` (10).
+- Route split: route definitions (`Route`, `RouteContext`, `route`, `redirect`, `validateRoutes`) moved to `Web.Route`; URL splitting and pattern matching moved to `Web.RoutePath`. `Web.Router` keeps only navigation state.
+- Callback aliases replace inline function types: added `Core.Callback.Projection[S, R]`, and role aliases `Component.Renderer`, `Route.Renderer`, `Route.Resolver`, `Directive.Enhancer`, `Template.ItemRenderer[T]`, `Linked.Compute[S, T]`, and the private `Injector.Deliver`. `SignalStore` selects take `Projection`, `Security.check` predicates are `Mapper[V, Bool]`, and the facade's `linkedSignal` takes `Linked.Compute` and `createRouter` takes `Array[Route.Route]`.
+- Added `Testing.Fixtures`: named callback fixtures (`holds`, `fails`, `refuse`, `page`, `view`, `text`, `constant`, `bump`) so repeated closure literals in specs become one named helper.
+
+- Browser bridge: `bindAction` is live through delegated clicks and `window.__smf.onAction`; deferred blocks reveal and hydrate on their triggers (`immediate`, `idle`, `viewport`, `interaction`, `hover`, `when`) via the new `Web.BridgeDefer` module, with `reveal(id)`/`hydrate(id)` for programmatic control; actions and inputs inside unhydrated blocks are inert. Pending `Defer` blocks carry their content in a `<template>`. The bridge runs in CI against a server-rendered fixture (`tools/BridgeFixture.pudu`, `tools/bridge/harness.mjs`).
+- Router keeps one injector per route activation, reused by `outlet` and `canDeactivate` and disposed on navigation; added `Router.dispose`. `DestroyRef` gains `register`, `unregister`, `hookCount`, and `RAN_IMMEDIATELY`, and serializes state updates; child injectors unregister their parent cascade hook when destroyed.
+- `Signal.set` and `Signal.update` are atomic per signal (lock-guarded compare-and-write); `Epoch.bump` and `Epoch.allocId` use one atomic add. Concurrent writes from eight tasks no longer lose updates. Tracked evaluation stays task-confined.
+- Typed dependency injection: `InjectionToken[T]`, `MultiToken[T]`, and `TokenRef`; providers, `inject`, `injectMulti`, layers, and `TestBed` carry the value type end to end. Factories resolve dependencies from the layer they are bound at. `providedIn` now selects where a default factory is memoized (`Root`, `Environment`, `Feature`, `Transient`). `MultiMismatch` is removed because multi tokens are a separate type. Breaking: requirement lists take `Token.ref(&tok)`.
+- Added shared `Core.Callback` function types `Thunk[T]`, `Transform[T]`, `Mapper[I, O]`, `Equality[T]`, `Predicate[T]`, and `KeyOf[T]` beside `Callback` and `CallbackOf[A]`; signatures across `Di`, `Signals`, `Store`, `Forms`, `Resource`, `Web`, and the root facade now use them.
+- Added `Di.Injector.Factory[T]`; `Provider` no longer has a `multi` field because `Kind.ProviderKind` decides dispatch.
+- Added `Web.Router.Params` and `Web.Router.Resolver`; route guards are `Array[Predicate[RouteContext]]` and resolvers are `Array[(Str, Resolver)]`.
+- Added attribute constants `ATTR_COMPONENT`, `ATTR_OUTLET`, `ATTR_KEY`, `ATTR_SIGNAL_ROW`, and `ATTR_FILTER` to `Constants.Limits`; `Web.Component`, `Web.InspectorLayout`, and `Web.BridgeScript` read attribute names from it.
+- Removed unused `ScopeSpec`, `SCOPE_SPECS`, `scopeSpec`, `PROVIDER_LABELS`, and `providerLabel` from `Core.Kind`.
+- Added `SurfaceTest.pudu`, a seven-check suite covering previously unexercised exports: facade layer builders, `buildChild` and injection context, read-only views, scoped listeners, form flags, HTTP resources, and template helpers.
+- Test checks state expectations as validation rules: each check gathers observed values into a facts record and validates it with a `Security.schema` of `Security.check` rules instead of chaining boolean conditions.
+
 ## 2026-12-06 — JSDoc-style Doc Tags
 
 - Adopted `@param`, `@returns`, and `@field` doc tags (preserved by `pudu doc`); documented in `grammar/pudu` and applied to every exported module API across `Core`, `Di`, `Signals`, `Resource`, `Store`, `Forms`, `Testing`, `Web`, and the root facade.

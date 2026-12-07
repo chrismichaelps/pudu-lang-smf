@@ -25,10 +25,10 @@ export fn has[T](col: &EntityCollection[T], id: Str) -> Bool
 export fn get[T](col: &EntityCollection[T], id: Str) -> Option[T]
 export fn upsert[T](col: &EntityCollection[T], id: Str, item: T) -> EntityCollection[T]
 export fn upsertMany[T](col: &EntityCollection[T], entries: &Array[(Str, T)]) -> EntityCollection[T]
-export fn patch[T](col: &EntityCollection[T], id: Str, transform: fn(T) -> T) -> EntityCollection[T]
+export fn patch[T](col: &EntityCollection[T], id: Str, transform: Transform[T]) -> EntityCollection[T]
 export fn remove[T](col: &EntityCollection[T], id: Str) -> EntityCollection[T]
 export fn all[T](col: &EntityCollection[T]) -> Array[T]
-export fn filter[T](col: &EntityCollection[T], predicate: fn(&T) -> Bool) -> Array[T]
+export fn filter[T](col: &EntityCollection[T], predicate: Predicate[T]) -> Array[T]
 ```
 
 ## Algorithm
@@ -44,6 +44,8 @@ Implements `PuduLangSmf.Store.Entities` within its assigned pure dependency laye
 
 - **Q:** Why keep `PuduLangSmf.Store.Entities` isolated in its own pure layer module?
   **A:** Separating `PuduLangSmf.Store.Entities` preserves acyclic dependency layers, keeps every module well below 500 lines, and makes root-cause analysis immediate. _Rejected:_ collapsing unrelated concerns into monolithic files.
+- **Q:** Why do signatures use the shared Callback types?
+  **A:** Signatures use the shared Callback types so each function-typed parameter reads by its role.
 
 ## Referenced by
 

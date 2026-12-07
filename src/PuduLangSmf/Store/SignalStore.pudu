@@ -9,6 +9,7 @@ import PuduLangLog.Logger as Logger
 import PuduLangLog.Value as LogValue
 import PuduLangMediator as Messaging
 import PuduLangSmf.Constants.Limits as Limits
+import PuduLangSmf.Core.Callback {Projection, Transform}
 import PuduLangSmf.Core.Epoch as Epoch
 import PuduLangSmf.Signals.Computed as Computed
 import PuduLangSmf.Signals.Signal as Signal
@@ -78,7 +79,7 @@ export fn asReadonly[S](store: &SignalStore[S]) -> Signal.Signal[S] { Signal.asR
 /// @param project pure projection from state to selected value
 /// @returns a lazy computed signal tracking the store state
 @since("0.1.0")
-export fn select[S, R](store: &SignalStore[S], project: fn(&S) -> R) -> Computed.Computed[R] {
+export fn select[S, R](store: &SignalStore[S], project: Projection[S, R]) -> Computed.Computed[R] {
   let sig = store.state
 
   Computed.create(&sig.rt, fn() -> R {
@@ -94,7 +95,7 @@ export fn select[S, R](store: &SignalStore[S], project: fn(&S) -> R) -> Computed
 /// @param actionLabel action name recorded in history and logs
 /// @param updater     pure state transform applied to the current state
 @since("0.1.0")
-export fn patchState[S](store: &SignalStore[S], actionLabel: Str, updater: fn(S) -> S) -> () {
+export fn patchState[S](store: &SignalStore[S], actionLabel: Str, updater: Transform[S]) -> () {
   let prev = Signal.peek(&store.state)
   let next = updater(prev)
   let beforeVer = Signal.version(&store.state)
@@ -133,7 +134,7 @@ export fn patchState[S](store: &SignalStore[S], actionLabel: Str, updater: fn(S)
 export fn dispatchOutcome[S, E](
   store: &SignalStore[S],
   actionLabel: Str,
-  command: fn(&S) -> Messaging.Outcome[S, E]
+  command: Projection[S, Messaging.Outcome[S, E]]
 ) -> Messaging.Outcome[S, E] {
   let current = Signal.peek(&store.state)
   let outcome = command(&current)

@@ -15,12 +15,14 @@ import PuduLangSmf.Di.Layer as Layer
 import PuduLangSmf.Di.Token as Token
 import PuduLangSmf.Forms.SignalForm as SignalForm
 import PuduLangSmf as Smf
+import PuduLangSmf.Testing.Fixtures as Fixtures
 import PuduLangSmf.Web.AppLayout as AppLayout
 import PuduLangSmf.Web.BridgeScript as Bridge
 import PuduLangSmf.Web.Component as Component
 import PuduLangSmf.Web.Defer as Defer
 import PuduLangSmf.Web.Directive as Directive
 import PuduLangSmf.Web.Hydration as Hydration
+import PuduLangSmf.Web.Route as Route
 import PuduLangSmf.Web.Router as Router
 import PuduLangSmf.Web.Template as Template
 import PuduLangValidator.Result as Validation
@@ -50,9 +52,9 @@ type SanitizerCases = {
   safeAttrs: Array[AttrPair]
 }
 
-type RenderedOutput = { compHtml: Str, docHtml: Str }
-
-type ConfigResults = {
+type WebDefenses = {
+  compHtml: Str,
+  docHtml: Str,
   badSpec: Validation.ValidationResult,
   goodSpec: Validation.ValidationResult,
   badRoutes: Validation.ValidationResult,
@@ -74,7 +76,8 @@ type RuntimeSnapshot = {
   snapshot: Array[(Str, Str)],
   err1: Array[Str],
   err2: Array[Str],
-  disabledBlocked: Bool
+  disabled: Bool,
+  untrackedProperty: Str
 }
 
 fn sanitizerSchema() -> Validator.Validator[SanitizerCases] {
@@ -96,41 +99,36 @@ fn sanitizerSchema() -> Validator.Validator[SanitizerCases] {
     ])
 }
 
-fn renderedOutputSchema() -> Validator.Validator[RenderedOutput] {
+fn webDefenseSchema() -> Validator.Validator[WebDefenses] {
   Security.schema([
-      Security.check("compHtml", |o: RenderedOutput| o.compHtml, |h: Str| h.contains("<div"), "CompDiv", "Unsafe selector must fall back to <div>."),
-      Security.check("compHtml", |o: RenderedOutput| o.compHtml, |h: Str| h.contains("data-smf-component=\"div\""), "CompMarker", "Component marker must record sanitized selector."),
-      Security.check("compHtml", |o: RenderedOutput| o.compHtml, |h: Str| h.contains("role=\"region\""), "SafeRole", "Safe host attribute must be preserved."),
-      Security.check("compHtml", |o: RenderedOutput| o.compHtml, |h: Str| h.contains("data-ok=\"yes\""), "SafeDirective", "Safe directive attribute must be preserved."),
-      Security.check("compHtml", |o: RenderedOutput| o.compHtml, |h: Str| !h.contains("<script"), "NoScript", "Script tag must be stripped."),
-      Security.check("compHtml", |o: RenderedOutput| o.compHtml, |h: Str| !h.contains("onclick"), "NoOnclick", "Event handler attribute must be stripped."),
-      Security.check("compHtml", |o: RenderedOutput| o.compHtml, |h: Str| !h.contains("srcdoc"), "NoSrcdoc", "srcdoc attribute must be stripped."),
-      Security.check("compHtml", |o: RenderedOutput| o.compHtml, |h: Str| !h.contains("javascript:"), "NoJsComp", "javascript: URI must be stripped from component."),
-      Security.check("docHtml", |o: RenderedOutput| o.docHtml, |h: Str| h.contains("about:blank"), "SanitizedBrand", "Unsafe brand href must sanitize to about:blank."),
-      Security.check("docHtml", |o: RenderedOutput| o.docHtml, |h: Str| h.contains("href=\"/ok\""), "SafeNav", "Safe nav href must be preserved."),
-      Security.check("docHtml", |o: RenderedOutput| o.docHtml, |h: Str| !h.contains("javascript:"), "NoJsDoc", "javascript: URI must be stripped from layout.")
-    ])
-}
-
-fn configResultsSchema() -> Validator.Validator[ConfigResults] {
-  Security.schema([
-      Security.check("badSpec", |r: ConfigResults| r.badSpec.isValid, |ok: Bool| !ok, "BadSpec", "Unsafe component spec must fail validation."),
-      Security.check("goodSpec", |r: ConfigResults| r.goodSpec.isValid, |ok: Bool| ok, "GoodSpec", "Safe component spec must pass validation."),
-      Security.check("badRoutes", |r: ConfigResults| r.badRoutes.isValid, |ok: Bool| !ok, "BadRoutes", "Duplicate or unsafe routes must fail validation."),
-      Security.check("goodRoutes", |r: ConfigResults| r.goodRoutes.isValid, |ok: Bool| ok, "GoodRoutes", "Safe routes must pass validation."),
-      Security.check("badLayer", |r: ConfigResults| r.badLayer.isValid, |ok: Bool| !ok, "BadLayer", "Unsatisfied layer dependency must fail validation."),
-      Security.check("goodLayer", |r: ConfigResults| r.goodLayer.isValid, |ok: Bool| ok, "GoodLayer", "Self-contained layer must pass validation."),
-      Security.check("badShell", |r: ConfigResults| r.badShell.isValid, |ok: Bool| !ok, "BadShell", "Unsafe shell URLs must fail validation."),
-      Security.check("goodShell", |r: ConfigResults| r.goodShell.isValid, |ok: Bool| ok, "GoodShell", "Safe shell configuration must pass validation."),
-      Security.check("badDefer", |r: ConfigResults| r.badDefer.isValid, |ok: Bool| !ok, "BadDefer", "Reserved defer id must fail validation."),
-      Security.check("goodDefer", |r: ConfigResults| r.goodDefer.isValid, |ok: Bool| ok, "GoodDefer", "Safe defer spec must pass validation.")
+      Security.check("compHtml", |o: WebDefenses| o.compHtml, |h: Str| h.contains("<div"), "CompDiv", "Unsafe selector must fall back to <div>."),
+      Security.check("compHtml", |o: WebDefenses| o.compHtml, |h: Str| h.contains("data-smf-component=\"div\""), "CompMarker", "Component marker must record sanitized selector."),
+      Security.check("compHtml", |o: WebDefenses| o.compHtml, |h: Str| h.contains("role=\"region\""), "SafeRole", "Safe host attribute must be preserved."),
+      Security.check("compHtml", |o: WebDefenses| o.compHtml, |h: Str| h.contains("data-ok=\"yes\""), "SafeDirective", "Safe directive attribute must be preserved."),
+      Security.check("compHtml", |o: WebDefenses| o.compHtml, |h: Str| !h.contains("<script"), "NoScript", "Script tag must be stripped."),
+      Security.check("compHtml", |o: WebDefenses| o.compHtml, |h: Str| !h.contains("onclick"), "NoOnclick", "Event handler attribute must be stripped."),
+      Security.check("compHtml", |o: WebDefenses| o.compHtml, |h: Str| !h.contains("srcdoc"), "NoSrcdoc", "srcdoc attribute must be stripped."),
+      Security.check("compHtml", |o: WebDefenses| o.compHtml, |h: Str| !h.contains("javascript:"), "NoJsComp", "javascript: URI must be stripped from component."),
+      Security.check("docHtml", |o: WebDefenses| o.docHtml, |h: Str| h.contains("about:blank"), "SanitizedBrand", "Unsafe brand href must sanitize to about:blank."),
+      Security.check("docHtml", |o: WebDefenses| o.docHtml, |h: Str| h.contains("href=\"/ok\""), "SafeNav", "Safe nav href must be preserved."),
+      Security.check("docHtml", |o: WebDefenses| o.docHtml, |h: Str| !h.contains("javascript:"), "NoJsDoc", "javascript: URI must be stripped from layout."),
+      Security.check("badSpec", |r: WebDefenses| r.badSpec.isValid, |ok: Bool| !ok, "BadSpec", "Unsafe component spec must fail validation."),
+      Security.check("goodSpec", |r: WebDefenses| r.goodSpec.isValid, |ok: Bool| ok, "GoodSpec", "Safe component spec must pass validation."),
+      Security.check("badRoutes", |r: WebDefenses| r.badRoutes.isValid, |ok: Bool| !ok, "BadRoutes", "Duplicate or unsafe routes must fail validation."),
+      Security.check("goodRoutes", |r: WebDefenses| r.goodRoutes.isValid, |ok: Bool| ok, "GoodRoutes", "Safe routes must pass validation."),
+      Security.check("badLayer", |r: WebDefenses| r.badLayer.isValid, |ok: Bool| !ok, "BadLayer", "Unsatisfied layer dependency must fail validation."),
+      Security.check("goodLayer", |r: WebDefenses| r.goodLayer.isValid, |ok: Bool| ok, "GoodLayer", "Self-contained layer must pass validation."),
+      Security.check("badShell", |r: WebDefenses| r.badShell.isValid, |ok: Bool| !ok, "BadShell", "Unsafe shell URLs must fail validation."),
+      Security.check("goodShell", |r: WebDefenses| r.goodShell.isValid, |ok: Bool| ok, "GoodShell", "Safe shell configuration must pass validation."),
+      Security.check("badDefer", |r: WebDefenses| r.badDefer.isValid, |ok: Bool| !ok, "BadDefer", "Reserved defer id must fail validation."),
+      Security.check("goodDefer", |r: WebDefenses| r.goodDefer.isValid, |ok: Bool| ok, "GoodDefer", "Safe defer spec must pass validation.")
     ])
 }
 
 fn runtimeSnapshotSchema() -> Validator.Validator[RuntimeSnapshot] {
   Security.schema([
-      Security.check("protoRelBlocked", |s: RuntimeSnapshot| s.protoRelBlocked, |b: Bool| b, "ProtoRel", "Protocol-relative route must be blocked."),
-      Security.check("traversalBlocked", |s: RuntimeSnapshot| s.traversalBlocked, |b: Bool| b, "Traversal", "Path traversal route must be blocked."),
+      Security.check("protoRelBlocked", |s: RuntimeSnapshot| s.protoRelBlocked, Fixtures.holds, "ProtoRel", "Protocol-relative route must be blocked."),
+      Security.check("traversalBlocked", |s: RuntimeSnapshot| s.traversalBlocked, Fixtures.holds, "Traversal", "Path traversal route must be blocked."),
       Security.check("scriptHtml", |s: RuntimeSnapshot| s.scriptHtml, |h: Str| !h.contains("</script><script>"), "NoBreakout", "Hydration script must prevent tag breakout."),
       Security.check("scriptHtml", |s: RuntimeSnapshot| s.scriptHtml, |h: Str| h.contains("\\u003c/script\\u003e"), "EscapedScript", "Hydration script must Unicode-escape angle brackets."),
       Security.check("bridgeScript", |s: RuntimeSnapshot| s.bridgeScript, |b: Str| b.contains("Object.create(null)"), "NullProto", "Bridge script must use null-prototype store."),
@@ -140,7 +138,8 @@ fn runtimeSnapshotSchema() -> Validator.Validator[RuntimeSnapshot] {
       Security.check("err1", |s: RuntimeSnapshot| s.err1.length(), |n: Int| n == 1, "Err1Count", "Initial form state must report one error."),
       Security.check("err2", |s: RuntimeSnapshot| s.err2.length(), |n: Int| n == 1, "Err2Count", "Updated form state must report one error."),
       Security.check("errDiff", |s: RuntimeSnapshot| s.err1[0] != s.err2[0], |changed: Bool| changed, "ErrDiff", "Form error list must update when failing field changes."),
-      Security.check("disabledBlocked", |s: RuntimeSnapshot| s.disabledBlocked, |b: Bool| b, "DisabledGuard", "Disabled field must reject programmatic updates.")
+      Security.check("disabled", |s: RuntimeSnapshot| s.disabled, Fixtures.holds, "DisabledGuard", "Disabled field must reject programmatic updates."),
+      Security.check("untrackedProperty", |s: RuntimeSnapshot| s.untrackedProperty, |p: Str| p == "email", "UntrackedField", "Untracked reads must see the field state.")
     ])
 }
 
@@ -226,23 +225,19 @@ fn checkComponentDirectiveTemplateAndLayout() -> Bool {
       AppLayout.NavItem{href: "javascript:evil()", label: "Bad"},
       AppLayout.NavItem{href: "/ok", label: "Good"}
     ], "Footer")
-  let output = RenderedOutput {
-    compHtml: Component.html(&mounted),
-    docHtml: Smf.appPage(&shell, "Title", "Desc", "/ok", &env, &[], mounted.node)
-  }
-  let goodSpec = Component.define("app-safe", fn(_ctx: &Component.Context) -> H.Node { H.p().says("Ok") })
+  let goodSpec = Component.define("app-safe", Fixtures.view("Ok"))
   let badRoutes = [
-    Router.route("/", "Home", fn(_ctx: &Router.RouteContext) -> H.Node { H.p().says("Home") }),
-    Router.route("/", "Dup", fn(_ctx: &Router.RouteContext) -> H.Node { H.p().says("Dup") }),
-    Router.redirect("/bad", "//evil.example")
+    Route.route("/", "Home", Fixtures.page("Home")),
+    Route.route("/", "Dup", Fixtures.page("Dup")),
+    Route.redirect("/bad", "//evil.example")
   ]
   let goodRoutes = [
-    Router.route("/", "Home", fn(_ctx: &Router.RouteContext) -> H.Node { H.p().says("Home") }),
-    Router.route("**", "404", fn(_ctx: &Router.RouteContext) -> H.Node { H.p().says("404") })
+    Route.route("/", "Home", Fixtures.page("Home")),
+    Route.route("**", "404", Fixtures.page("404"))
   ]
-  let aTok = Token.create("svc.a", "A")
-  let bTok = Token.create("svc.b", "B")
-  let badLayer = Layer.fromFactory(&aTok, [bTok], fn(_inj: &Injector.Injector) -> Str { "a" })
+  let aTok = Token.create[Str]("svc.a", "A")
+  let bTok = Token.create[Str]("svc.b", "B")
+  let badLayer = Layer.fromFactory(&aTok, [Token.ref(&bTok)], Fixtures.constant("a"))
   let goodLayer = Layer.succeed(&aTok, "ok")
   let goodShell = AppLayout.shell("Pudu App", "/", [AppLayout.NavItem{href: "/ok", label: "Ok"}], "Footer")
   let badDefer = Defer.DeferSpec {
@@ -255,7 +250,9 @@ fn checkComponentDirectiveTemplateAndLayout() -> Bool {
     content: H.nothing()
   }
   let goodDefer = Defer.DeferSpec{..badDefer, id: "chart-panel"}
-  let configs = ConfigResults {
+  let defenses = WebDefenses {
+    compHtml: Component.html(&mounted),
+    docHtml: Smf.appPage(&shell, "Title", "Desc", "/ok", &env, &[], mounted.node),
     badSpec: Component.validateSpec(&badHostSpec),
     goodSpec: Component.validateSpec(&goodSpec),
     badRoutes: Smf.validateRoutes(&badRoutes),
@@ -267,17 +264,16 @@ fn checkComponentDirectiveTemplateAndLayout() -> Bool {
     badDefer: Smf.validateDefer(&badDefer),
     goodDefer: Smf.validateDefer(&goodDefer)
   }
-  let outSchema = renderedOutputSchema()
-  let cfgSchema = configResultsSchema()
+  let schema = webDefenseSchema()
 
-  Validator.validate(&cfgSchema, configs).isValid && Validator.validate(&outSchema, output).isValid
+  Validator.validate(&schema, defenses).isValid
 }
 
 /// Verifies Router, Hydration, BridgeScript, SignalForm disabled/error sync, and @redact defenses.
 fn checkRouterHydrationBridgeFormAndRedact() -> Bool {
   let env = Smf.createEnvironment("sec-rt", [])
   let router = Router.create(&env, [
-      Router.route("/", "Home", fn(_ctx: &Router.RouteContext) -> H.Node { H.p().says("Home") })
+      Route.route("/", "Home", Fixtures.page("Home"))
     ], "/")
   let protoRelBlocked = match Router.navigate(&router, "//evil.example/login") {
     case Router.GuardRejected(_) => true
@@ -313,8 +309,8 @@ fn checkRouterHydrationBridgeFormAndRedact() -> Bool {
     snapshot: secretRec.snapshot(),
     err1: err1,
     err2: err2,
-    disabledBlocked: SignalForm.field(&form, "email").disabled
-      && Smf.untracked(&env, fn() -> Str { SignalForm.field(&form, "email").property }) == "email"
+    disabled: SignalForm.field(&form, "email").disabled,
+    untrackedProperty: Smf.untracked(&env, fn() -> Str { SignalForm.field(&form, "email").property })
   }
   let schema = runtimeSnapshotSchema()
 

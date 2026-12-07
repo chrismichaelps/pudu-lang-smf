@@ -3,6 +3,7 @@
 module PuduLangSmf.Signals.Linked
 
 import Std.Sync as Sync
+import PuduLangSmf.Core.Callback {Equality, Transform}
 import PuduLangSmf.Core.Epoch as Epoch
 import PuduLangSmf.Signals.Signal as Signal
 
@@ -24,6 +25,10 @@ type State[S, T] = {
   version: Int
 }
 
+/** @Smf.Signals.Linked.Compute — derives the linked value from the source and the optional previous pair */
+@since("0.1.0")
+export type Compute[S, T] = fn(S, Option[Previous[S, T]]) -> T
+
 /** @Smf.Signals.Linked.LinkedSignal — writable signal derived from a reactive source signal
  *
  * @field id      unique producer identifier allocated by the runtime
@@ -39,8 +44,8 @@ export type LinkedSignal[S, T] = {
   id: Int,
   rt: Epoch.Runtime,
   source: Signal.Signal[S],
-  compute: fn(S, Option[Previous[S, T]]) -> T,
-  equal: fn(&T, &T) -> Bool,
+  compute: Compute[S, T],
+  equal: Equality[T],
   state: Sync.Cell[State[S, T]]
 }
 
@@ -57,7 +62,7 @@ fn defaultEqual[T](left: &T, right: &T) -> Bool { *left == *right }
 export fn create[S, T](
   rt: &Epoch.Runtime,
   source: Signal.Signal[S],
-  compute: fn(S, Option[Previous[S, T]]) -> T
+  compute: Compute[S, T]
 ) -> LinkedSignal[S, T] {
   createWith(rt, source, compute, defaultEqual)
 }
@@ -73,8 +78,8 @@ export fn create[S, T](
 export fn createWith[S, T](
   rt: &Epoch.Runtime,
   source: Signal.Signal[S],
-  compute: fn(S, Option[Previous[S, T]]) -> T,
-  equal: fn(&T, &T) -> Bool
+  compute: Compute[S, T],
+  equal: Equality[T]
 ) -> LinkedSignal[S, T] {
   let init: State[S, T] = State {
     initialized: false,
@@ -186,7 +191,7 @@ export fn set[S, T](linked: &LinkedSignal[S, T], next: T) -> () {
 /// @param linked    linked signal to update
 /// @param transform pure transform applied to the current value
 @since("0.1.0")
-export fn update[S, T](linked: &LinkedSignal[S, T], transform: fn(T) -> T) -> () {
+export fn update[S, T](linked: &LinkedSignal[S, T], transform: Transform[T]) -> () {
   let current = peek(linked)
 
   set(linked, transform(current))

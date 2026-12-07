@@ -26,13 +26,13 @@ export fn inputRequired[T](rt: &Epoch.Runtime, name: Str) -> InputSignal[T]
 export fn bindInput[T](inp: &InputSignal[T], value: T) -> ()
 export fn readInput[T](inp: &InputSignal[T]) -> Result[T, Str]
 export fn output[T](name: Str) -> OutputEmitter[T]
-export fn subscribe[T](emitter: &OutputEmitter[T], listener: fn(T) -> ()) -> ()
-export fn subscribeIn[T](emitter: &OutputEmitter[T], ref: &DestroyRef.DestroyRef, listener: fn(T) -> ()) -> ()
+export fn subscribe[T](emitter: &OutputEmitter[T], listener: CallbackOf[T]) -> ()
+export fn subscribeIn[T](emitter: &OutputEmitter[T], ref: &DestroyRef.DestroyRef, listener: CallbackOf[T]) -> ()
 export fn emit[T](emitter: &OutputEmitter[T], payload: T) -> ()
 export fn model[T](rt: &Epoch.Runtime, name: Str, initial: T) -> ModelSignal[T]
 export fn getModel[T](mod: &ModelSignal[T]) -> T
 export fn setModel[T](mod: &ModelSignal[T], next: T) -> ()
-export fn updateModel[T](mod: &ModelSignal[T], transform: fn(T) -> T) -> ()
+export fn updateModel[T](mod: &ModelSignal[T], transform: Transform[T]) -> ()
 export fn modelReadonly[T](mod: &ModelSignal[T]) -> Signal.Signal[T]
 ```
 
@@ -49,7 +49,10 @@ Implements `PuduLangSmf.Signals.Binding` within its assigned pure dependency lay
 
 - **Q:** Why keep `PuduLangSmf.Signals.Binding` isolated in its own pure layer module?
   **A:** Separating `PuduLangSmf.Signals.Binding` preserves acyclic dependency layers, keeps every module well below 500 lines, and makes root-cause analysis immediate. _Rejected:_ collapsing unrelated concerns into monolithic files.
+- **Q:** Why do signatures use the shared Callback types?
+  **A:** Signatures use the shared Callback types so each function-typed parameter reads by its role.
 
 ## Referenced by
 
 [[src/PuduLangSmf/Signals/_MOC]]
+

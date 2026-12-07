@@ -20,13 +20,14 @@ writable derived LinkedSignal[S, T] that auto-resets when its source changes
 ```pudu
 export type Previous[S, T]
 export type LinkedSignal[S, T]
-export fn create[S, T](
-export fn createWith[S, T](
+export type Compute[S, T] = fn(S, Option[Previous[S, T]]) -> T
+export fn create[S, T](rt: &Epoch.Runtime, source: Signal.Signal[S], compute: Compute[S, T]) -> LinkedSignal[S, T]
+export fn createWith[S, T](rt: &Epoch.Runtime, source: Signal.Signal[S], compute: Compute[S, T], equal: Equality[T]) -> LinkedSignal[S, T]
 export fn peek[S, T](linked: &LinkedSignal[S, T]) -> T
 export fn version[S, T](linked: &LinkedSignal[S, T]) -> Int
 export fn get[S, T](linked: &LinkedSignal[S, T]) -> T
 export fn set[S, T](linked: &LinkedSignal[S, T], next: T) -> ()
-export fn update[S, T](linked: &LinkedSignal[S, T], transform: fn(T) -> T) -> ()
+export fn update[S, T](linked: &LinkedSignal[S, T], transform: Transform[T]) -> ()
 export fn asReadonly[S, T](linked: &LinkedSignal[S, T]) -> Signal.Signal[T]
 ```
 
@@ -43,7 +44,16 @@ Implements `PuduLangSmf.Signals.Linked` within its assigned pure dependency laye
 
 - **Q:** Why keep `PuduLangSmf.Signals.Linked` isolated in its own pure layer module?
   **A:** Separating `PuduLangSmf.Signals.Linked` preserves acyclic dependency layers, keeps every module well below 500 lines, and makes root-cause analysis immediate. _Rejected:_ collapsing unrelated concerns into monolithic files.
+- **Q:** Why do signatures use the shared Callback types?
+  **A:** Signatures use the shared Callback types so each function-typed parameter reads by its role.
+
+## Related
+
+- [[src/PuduLangSmf/Core/Callback]] — `Equality` and `Transform` aliases.
+- [[src/PuduLangSmf]] — the facade's `linkedSignal` takes `Linked.Compute`.
 
 ## Referenced by
 
+[[src/PuduLangSmf/Core/Callback]]
 [[src/PuduLangSmf/Signals/_MOC]]
+[[src/PuduLangSmf]]

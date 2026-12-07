@@ -41,6 +41,8 @@ Implements `PuduLangSmf.Web.Hydration` within its assigned pure dependency layer
 
 - **Q:** Why keep `PuduLangSmf.Web.Hydration` isolated in its own pure layer module?
   **A:** Separating `PuduLangSmf.Web.Hydration` preserves acyclic dependency layers, keeps every module well below 500 lines, and makes root-cause analysis immediate. _Rejected:_ collapsing unrelated concerns into monolithic files.
+- **Q:** Is `bindAction` live in the browser?
+  **A:** Yes. The bridge delegates clicks on `data-smf-action` to handlers registered with `window.__smf.onAction` and emits `smf:action`. _Rejected:_ removing `bindAction`.
 
 ## Referenced by
 

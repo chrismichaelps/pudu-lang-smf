@@ -6,6 +6,10 @@ import Std.Html.Build as H
 import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Web.Component as Component
 
+/** @Smf.Web.Directive.Enhancer — pure node transform receiving the active component context */
+@since("0.1.0")
+export type Enhancer = fn(H.Node, &Component.Context) -> H.Node
+
 /** @Smf.Web.Directive.Directive — reusable host enhancer transforming a node within a Component.Context
  *
  * @field name    directive name used for diagnostics
@@ -15,7 +19,7 @@ import PuduLangSmf.Web.Component as Component
 @since("0.1.0")
 export type Directive = {
   name: Str,
-  enhance: fn(H.Node, &Component.Context) -> H.Node
+  enhance: Enhancer
 }
 
 /// Defines a named reusable directive.
@@ -24,7 +28,7 @@ export type Directive = {
 /// @param enhance pure node transform receiving the active component context
 /// @returns a directive applying `enhance`
 @since("0.1.0")
-export fn define(name: Str, enhance: fn(H.Node, &Component.Context) -> H.Node) -> Directive {
+export fn define(name: Str, enhance: Enhancer) -> Directive {
   Directive{name: name, enhance: enhance}
 }
 

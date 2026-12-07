@@ -7,17 +7,47 @@ import Std.Map as Map
 import Std.Result as Result
 import Std.Sync as Sync
 import Std.Test as Test
+import PuduLangSmf.Core.Callback {Callback, CallbackOf}
 import PuduLangSmf.Core.DestroyRef as DestroyRef
+import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Di.Token as Token
 import PuduLangSmf.Signals.Signal as Signal
 import PuduLangSmf as Smf
+import PuduLangSmf.Testing.Fixtures as Fixtures
 import PuduLangSmf.Testing.TestBed as TestBed
 import PuduLangSmf.Web.Component as Component
+import PuduLangValidator.Validator as Validator
+
+/** @Test.Testing.OverrideFacts — values the base and overriding beds resolve */
+type OverrideFacts = { base: Str, mocked: Str }
+
+/** @Test.Testing.MountFacts — effect runs and flush counts, mounted markup, and teardown state */
+type MountFacts = { initialRuns: Int, cleanFlush: Int, dirtyFlush: Int, afterRuns: Int, html: Str, destroyed: Bool }
+
+/// Overrides apply to the child bed only.
+fn overrideSchema() -> Validator.Validator[OverrideFacts] {
+  Security.schema([
+      Security.check("base", |f: OverrideFacts| f.base, |v: Str| v == "https://prod.example", "BaseUnchanged", "The parent bed must keep its provider."),
+      Security.check("mocked", |f: OverrideFacts| f.mocked, |v: Str| v == "https://mock.local", "Overridden", "The child bed must resolve the override.")
+    ])
+}
+
+/// Flushing reruns only dirty effects, mounting reads bed providers, and destroy cascades.
+fn mountSchema() -> Validator.Validator[MountFacts] {
+  Security.schema([
+      Security.check("initialRuns", |f: MountFacts| f.initialRuns, |n: Int| n == 1, "EffectInitial", "An effect must run once on creation."),
+      Security.check("cleanFlush", |f: MountFacts| f.cleanFlush, |n: Int| n == 0, "CleanFlush", "A clean flush must run nothing."),
+      Security.check("dirtyFlush", |f: MountFacts| f.dirtyFlush, |n: Int| n == 1, "DirtyFlush", "A dirty flush must run the changed effect."),
+      Security.check("afterRuns", |f: MountFacts| f.afterRuns, |n: Int| n == 2, "EffectRerun", "The effect must have run twice."),
+      Security.check("html", |f: MountFacts| f.html, |html: Str| html.contains("Ready"), "MountedLabel", "A mounted component must read bed providers."),
+      Security.check("destroyed", |f: MountFacts| f.destroyed, Fixtures.holds, "BedDestroyed", "Destroying the bed must destroy its environment.")
+    ])
+}
 
 /// Verifies child TestBed overrides never mutate parent providers.
 fn checkOverrideIsolation() -> Bool {
-  let apiTok = Token.create("api.url", "API URL")
+  let apiTok = Token.create[Str]("api.url", "API URL")
   let base = Smf.testBed("base", [Injector.useValue(&apiTok, "https://prod.example")])
   let mocked = TestBed.overrideValue(&base, &apiTok, "https://mock.local")
   let baseVal = Result.unwrapOr(TestBed.inject(&base, &apiTok), "")
@@ -25,16 +55,20 @@ fn checkOverrideIsolation() -> Bool {
 
   TestBed.destroy(&mocked)
   TestBed.destroy(&base)
-  baseVal == "https://prod.example" && mockVal == "https://mock.local"
+
+  let facts = OverrideFacts{base: baseVal, mocked: mockVal}
+  let schema = overrideSchema()
+
+  Validator.validate(&schema, facts).isValid
 }
 
 /// Verifies TestBed mounts components, flushes tracked effects, and cascades teardown.
 fn checkMountAndFlush() -> Bool {
-  let labelTok = Token.create("widget.label", "Widget Label")
+  let labelTok = Token.create[Str]("widget.label", "Widget Label")
   var bed = TestBed.configure("widget", [Injector.useValue(&labelTok, "Ready")])
   let count = Smf.signal(&bed.env, 1)
   let runs = Sync.counter(0)
-  let eff = Smf.effect(&bed.env, fn(_onCleanup: fn(fn() -> ()) -> ()) -> () {
+  let eff = Smf.effect(&bed.env, fn(_onCleanup: CallbackOf[Callback]) -> () {
       let _v = Signal.get(&count)
       let _n = Sync.increment(&runs, 1)
     })
@@ -58,12 +92,17 @@ fn checkMountAndFlush() -> Bool {
 
   TestBed.destroy(&bed)
 
-  initialRuns == 1
-    && cleanFlush == 0
-    && dirtyFlush == 1
-    && afterRuns == 2
-    && html.contains("Ready")
-    && DestroyRef.isDestroyed(&bed.env.destroyHandle)
+  let facts = MountFacts {
+    initialRuns: initialRuns,
+    cleanFlush: cleanFlush,
+    dirtyFlush: dirtyFlush,
+    afterRuns: afterRuns,
+    html: html,
+    destroyed: DestroyRef.isDestroyed(&bed.env.destroyHandle)
+  }
+  let schema = mountSchema()
+
+  Validator.validate(&schema, facts).isValid
 }
 
 /// Runs the TestBed test suite.

@@ -19,7 +19,8 @@ composable host-behavior directives applied to HTML nodes and components
 
 ```pudu
 export type Directive
-export fn define(name: Str, enhance: fn(H.Node, &Component.Context) -> H.Node) -> Directive
+export type Enhancer = fn(H.Node, &Component.Context) -> H.Node
+export fn define(name: Str, enhance: Enhancer) -> Directive
 export fn compose(node: H.Node, ctx: &Component.Context, directives: &Array[Directive]) -> H.Node
 export fn hostAttr(name: Str, value: Str) -> Directive
 export fn toggleClass(className: Str, active: Bool) -> Directive
@@ -39,6 +40,11 @@ Implements `PuduLangSmf.Web.Directive` within its assigned pure dependency layer
 - **Q:** Why keep `PuduLangSmf.Web.Directive` isolated in its own pure layer module?
   **A:** Separating `PuduLangSmf.Web.Directive` preserves acyclic dependency layers, keeps every module well below 500 lines, and makes root-cause analysis immediate. _Rejected:_ collapsing unrelated concerns into monolithic files.
 
+## Related
+
+- [[src/PuduLangSmf/Web/Component]] — the component context each enhancer receives.
+
 ## Referenced by
 
+[[src/PuduLangSmf/Web/Component]]
 [[src/PuduLangSmf/Web/_MOC]]
