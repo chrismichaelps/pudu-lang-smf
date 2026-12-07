@@ -1,0 +1,130 @@
+/** @Test.SecurityFuzz.Suite — checks security validator and sanitizer properties over generated hostile inputs */
+module PuduLangSmf.SecurityFuzzTest
+
+import Std.Io as Io
+import Std.Random as Random
+import Std.Test as Test
+import PuduLangSmf.Core.Callback {Predicate}
+import PuduLangSmf.Core.Security as Security
+import PuduLangValidator.Validator as Validator
+
+/// Characters from URL, path, selector, and attribute attacks: scheme and userinfo delimiters, traversal, escapes, whitespace, and case.
+const HOSTILE: Str = "aZ09:/\\.@%?#&=-_ \t\nJsOnE<>\"'"
+
+/// Prefixes that turn generated text into a known attack shape.
+const SHAPES: Array[Str] = ["", "/", "//", "http://", "https://", "javascript:", "JaVaScRiPt:", " data:", "mailto:", "/a/../", "on", "-", "script"]
+
+/// Generated inputs per property.
+const CASES: Int = 400
+
+/// Longest generated suffix, in characters.
+const MAX_SUFFIX: Int = 20
+
+/// Fixed seed, so a failing input reproduces.
+const SEED: UInt64 = 1137u64
+
+/// Text sanitizeUrl answers with for a rejected URL.
+const BLANK_URL: Str = "about:blank"
+
+/** @Test.SecurityFuzz.Violations — generated inputs that broke each property */
+type Violations = {
+  urlSanitized: Int,
+  selectorSanitized: Int,
+  scriptSchemes: Int,
+  traversal: Int,
+  userinfo: Int,
+  handlers: Int
+}
+
+/// Every property holds for every generated input.
+fn violationSchema() -> Validator.Validator[Violations] {
+  Security.schema([
+      Security.check("urlSanitized", |v: Violations| v.urlSanitized, |n: Int| n == 0, "UrlSanitizerClosed", "sanitizeUrl must answer with a safe URL or about:blank, and be idempotent."),
+      Security.check("selectorSanitized", |v: Violations| v.selectorSanitized, |n: Int| n == 0, "SelectorSanitizerClosed", "sanitizeSelector must answer with a safe selector, and be idempotent."),
+      Security.check("scriptSchemes", |v: Violations| v.scriptSchemes, |n: Int| n == 0, "ScriptSchemeRejected", "A script or data scheme must never pass as a safe URL."),
+      Security.check("traversal", |v: Violations| v.traversal, |n: Int| n == 0, "TraversalRejected", "A route path with a parent segment must never pass."),
+      Security.check("userinfo", |v: Violations| v.userinfo, |n: Int| n == 0, "UserinfoRejected", "An HTTP target carrying userinfo must never pass."),
+      Security.check("handlers", |v: Violations| v.handlers, |n: Int| n == 0, "HandlerRejected", "An event handler attribute must never pass.")
+    ])
+}
+
+/// Generates inputs: a random attack shape followed by random hostile text.
+fn generate(seed: UInt64) -> Array[Str] {
+  var g = Random.fromSeed(seed)
+  var out: Array[Str] = []
+
+  while out.length() < CASES {
+    let shaped = Random.below(&g, SHAPES.length())
+    let sized = Random.below(&shaped[0], MAX_SUFFIX)
+    let texted = Random.text(&sized[0], sized[1], HOSTILE)
+
+    g = texted[0]
+    out = out.push(SHAPES[shaped[1]] + texted[1])
+  }
+
+  out
+}
+
+/// Inputs for which `holds` is false.
+fn violations(inputs: &Array[Str], holds: Predicate[Str]) -> Int { inputs.filter(|raw: Str| !holds(&raw)).length() }
+
+/// sanitizeUrl is closed over safe URLs plus its blank fallback, and idempotent.
+fn urlSanitizerClosed(raw: &Str) -> Bool {
+  let out = Security.sanitizeUrl(*raw)
+
+  if Security.sanitizeUrl(out) != out { return false }
+
+  out == BLANK_URL || Security.isSafeUrl(out)
+}
+
+/// sanitizeSelector always answers with a safe selector, and is idempotent.
+fn selectorSanitizerClosed(raw: &Str) -> Bool {
+  let out = Security.sanitizeSelector(*raw)
+
+  if Security.sanitizeSelector(out) != out { return false }
+
+  Security.isSafeComponentSelector(out)
+}
+
+/// A script or data scheme, in any case and after leading space, is never a safe URL.
+fn scriptSchemeRejected(raw: &Str) -> Bool {
+  !Security.isSafeUrl(" JavaScript:" + *raw) && !Security.isSafeUrl("data:" + *raw)
+}
+
+/// A route path with a parent segment never passes.
+fn traversalRejected(raw: &Str) -> Bool { !Security.isSafeRoutePath("/app/../" + *raw) }
+
+/// An HTTP target with userinfo before the host never passes.
+fn userinfoRejected(raw: &Str) -> Bool { !Security.isSafeHttpUrl("https://user@" + raw.replace("/", "")) }
+
+/// An `on…` attribute never passes, whatever its value.
+fn handlerRejected(raw: &Str) -> Bool { !Security.isSafeHostAttr("on" + raw.replace(" ", ""), "alert(1)") }
+
+/// Verifies every security property over the generated inputs.
+fn checkProperties() -> Bool {
+  let inputs = generate(SEED)
+  let facts = Violations {
+    urlSanitized: violations(&inputs, urlSanitizerClosed),
+    selectorSanitized: violations(&inputs, selectorSanitizerClosed),
+    scriptSchemes: violations(&inputs, scriptSchemeRejected),
+    traversal: violations(&inputs, traversalRejected),
+    userinfo: violations(&inputs, userinfoRejected),
+    handlers: violations(&inputs, handlerRejected)
+  }
+
+  Validator.validate(&violationSchema(), facts).isValid
+}
+
+/// Runs the security fuzz suite.
+fn main() -> Int {
+  let checks = Test.suite("SecurityFuzz", &[
+      Test.that("Security validators and sanitizers hold their properties over generated hostile inputs", checkProperties())
+    ])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}

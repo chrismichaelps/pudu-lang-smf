@@ -1,0 +1,95 @@
+/** @Bench.Reactive — timings for signal writes, derived chains, and fan-out recomputation */
+module ReactiveBench
+
+import Std.Bench as Bench
+import Std.Io as Io
+import PuduLangSmf.Core.Epoch as Epoch
+import PuduLangSmf.Signals.Computed as Computed
+import PuduLangSmf.Signals.Signal as Signal
+
+/// Timed batches per workload.
+const RUNS: Int = 10
+
+/// Operations between two clock readings.
+const BATCH: Int = 200
+
+/// Derived values stacked on one signal in the chain workload.
+const CHAIN: Int = 32
+
+/// Derived values reading one signal in the fan-out workload.
+const FAN: Int = 32
+
+/// Adds one to a derived value.
+fn bumped(prev: &Computed.Computed[Int]) -> Computed.Computed[Int] {
+  let rt = prev.rt
+  let source = *prev
+
+  Computed.create(&rt, || Computed.get(&source) + 1)
+}
+
+/// A chain of `CHAIN` derived values, each one past the last.
+fn chainOver(rt: &Epoch.Runtime, root: &Signal.WritableSignal[Int]) -> Computed.Computed[Int] {
+  let src = *root
+  var tip = Computed.create(rt, || Signal.get(&src))
+  var depth = 1
+
+  while depth < CHAIN {
+    tip = bumped(&tip)
+    depth = depth + 1
+  }
+
+  tip
+}
+
+/// `FAN` derived values that each read the same signal.
+fn fanOver(rt: &Epoch.Runtime, root: &Signal.WritableSignal[Int]) -> Array[Computed.Computed[Int]] {
+  let src = *root
+  var out: Array[Computed.Computed[Int]] = []
+
+  while out.length() < FAN {
+    let offset = out.length()
+
+    out = out.push(Computed.create(rt, || Signal.get(&src) + offset))
+  }
+
+  out
+}
+
+/// Sums every derived value, pulling each one fresh.
+fn pullAll(fan: &Array[Computed.Computed[Int]]) -> Int {
+  var total = 0
+
+  for c in *fan { total = total + Computed.get(&c) }
+
+  total
+}
+
+/// Runs every workload and prints its report.
+fn main() -> Int {
+  let rt = Epoch.create()
+  let plain = Signal.create(&rt, 0)
+  let chained = Signal.create(&rt, 0)
+  let fanned = Signal.create(&rt, 0)
+  let tip = chainOver(&rt, &chained)
+  let fan = fanOver(&rt, &fanned)
+  let reports = [
+    Bench.run("signal set + get", RUNS, BATCH, || {
+        Signal.update(&plain, |n: Int| n + 1)
+        let _read = Signal.get(&plain)
+      }),
+    Bench.run("write, pull 32-deep chain", RUNS, BATCH, || {
+        Signal.update(&chained, |n: Int| n + 1)
+        let _read = Computed.get(&tip)
+      }),
+    Bench.run("write, pull 32-wide fan", RUNS, BATCH, || {
+        Signal.update(&fanned, |n: Int| n + 1)
+        let _read = pullAll(&fan)
+      }),
+    Bench.run("cached chain read", RUNS, BATCH, || {
+        let _read = Computed.get(&tip)
+      })
+  ]
+  let _printed = Io.writeLine(Bench.renderAll(&reports))
+
+  0
+}

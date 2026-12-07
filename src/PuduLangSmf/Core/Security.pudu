@@ -131,7 +131,7 @@ const VALIDATORS: Map[SecurityContext, Validator.Validator[Subject]] = mapOf([
         "SMF_ATTR",
         MAX_IDENT_LEN,
         "^[a-z][a-z0-9_:-]*$",
-        "^(?:on[a-z0-9_-]*|srcdoc|formaction|attributename|xmlns|dynsrc|lowsrc|background)$"
+        "^(?:on[a-z0-9_:-]*|srcdoc|formaction|attributename|xmlns|dynsrc|lowsrc|background)$"
       )),
     (DomIdContext, policyValidator(
         "SMF_DOM_ID",

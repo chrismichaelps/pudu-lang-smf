@@ -34,11 +34,11 @@ jobs:
       - name: Install package dependencies
         run: pudu install --locked
       - name: Check
-        run: pudu check $(find src test tools examples -name '*.pudu')
+        run: pudu check $(find src test tools examples bench -name '*.pudu')
       - name: Format
-        run: pudu fmt --check src test tools examples
+        run: pudu fmt --check src test tools examples bench
       - name: Lint
-        run: pudu lint src test tools examples
+        run: pudu lint src test tools examples bench
       - name: Dependency layers
         run: pudu run tools/Layers.pudu
       - name: Dependency layers suite

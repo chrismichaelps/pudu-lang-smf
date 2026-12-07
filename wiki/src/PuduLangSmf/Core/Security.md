@@ -45,6 +45,8 @@ Dispatches every validation call through a `const POLICIES: Map[SecurityContext,
 
 - **Q:** Why place security sanitizers in `Core.Security` (rank 1) instead of `Web`?
   **A:** Both `Resource.HttpResource` (rank 4) and `Web.*` (rank 6) need URL validation; placing it in `Core` keeps the dependency graph acyclic and pure. _Rejected:_ duplicating URL checks across `Resource` and `Web`.
+- **Q:** Why does the handler denylist include `:`?
+  **A:** The allow pattern accepts `:` in attribute names, so a denylist that left it out let handler-shaped names such as `onjavascript:` through; the denylist must cover every character the allow pattern accepts after `on`. Evidence: the security fuzz suite's handler property (`test/PuduLangSmf/SecurityFuzzTest.pudu`).
 
 ## Related
 

@@ -1,0 +1,166 @@
+/** @Test.RouteFuzz.Suite — checks route path splitting, specificity, rest capture, and query limits over generated paths */
+module PuduLangSmf.RouteFuzzTest
+
+import Std.Html.Build as H
+import Std.Io as Io
+import Std.Map as Map
+import Std.Random as Random
+import Std.Test as Test
+import PuduLangSmf.Constants.Limits as Limits
+import PuduLangSmf.Core.Security as Security
+import PuduLangSmf.Web.Route as Route
+import PuduLangSmf.Web.RoutePath as RoutePath
+import PuduLangValidator.Validator as Validator
+
+/// Characters a generated path segment draws from.
+const SEGMENT_CHARS: Str = "abcxyzAZ019-_."
+
+/// Generated paths per property.
+const CASES: Int = 300
+
+/// Most segments in one generated path.
+const MAX_SEGMENTS: Int = 6
+
+/// Longest generated segment, in characters.
+const MAX_SEGMENT_LEN: Int = 8
+
+/// Most query pairs in one generated URL; past the limit so truncation is exercised.
+const MAX_PAIRS: Int = 96
+
+/// Fixed seed, so a failing path reproduces.
+const SEED: UInt64 = 2026u64
+
+/** @Test.RouteFuzz.Violations — generated paths that broke each property */
+type Violations = { roundTrip: Int, staticWins: Int, restCapture: Int, queryLimit: Int }
+
+/** @Test.RouteFuzz.Sample — one generated path and its query pair count */
+type Sample = { segments: Array[Str], pairs: Int }
+
+/// Every property holds for every generated path.
+fn violationSchema() -> Validator.Validator[Violations] {
+  Security.schema([
+      Security.check("roundTrip", |v: Violations| v.roundTrip, |n: Int| n == 0, "SegmentRoundTrip", "Splitting a joined path must give back its segments."),
+      Security.check("staticWins", |v: Violations| v.staticWins, |n: Int| n == 0, "StaticOutranksParam", "A static segment must outrank a parameter declared before it."),
+      Security.check("restCapture", |v: Violations| v.restCapture, |n: Int| n == 0, "RestCapturesTail", "A trailing ** must capture every remaining segment."),
+      Security.check("queryLimit", |v: Violations| v.queryLimit, |n: Int| n == 0, "QueryPairLimit", "A query keeps its path and at most the query pair limit.")
+    ])
+}
+
+/// Draws one non-empty segment.
+fn segment(g: Random.Generator) -> (Random.Generator, Str) {
+  let sized = Random.below(&g, MAX_SEGMENT_LEN)
+  let texted = Random.text(&sized[0], sized[1] + 1, SEGMENT_CHARS)
+
+  (texted[0], texted[1])
+}
+
+/// Generates samples: one to `MAX_SEGMENTS` segments and up to `MAX_PAIRS` query pairs.
+fn generate(seed: UInt64) -> Array[Sample] {
+  var g = Random.fromSeed(seed)
+  var out: Array[Sample] = []
+
+  while out.length() < CASES {
+    let counted = Random.below(&g, MAX_SEGMENTS)
+    let paired = Random.below(&counted[0], MAX_PAIRS)
+    var segs: Array[Str] = []
+
+    g = paired[0]
+
+    while segs.length() <= counted[1] {
+      let drawn = segment(g)
+
+      g = drawn[0]
+      segs = segs.push(drawn[1])
+    }
+
+    out = out.push(Sample{segments: segs, pairs: paired[1]})
+  }
+
+  out
+}
+
+/// Renders nothing; the fuzz checks read matches, not markup.
+fn blank(_ctx: &Route.RouteContext) -> H.Node { H.nothing() }
+
+/// The absolute path of a sample.
+fn pathOf(s: &Sample) -> Str { "/" + s.segments.join("/") }
+
+/// Splitting a joined path gives back its segments, through a doubled and trailing slash too.
+fn roundTrips(s: &Sample) -> Bool {
+  RoutePath.segmentsOf(pathOf(s)) == s.segments && RoutePath.segmentsOf("/" + pathOf(s) + "/") == s.segments
+}
+
+/// A static segment matches before a parameter declared ahead of it.
+fn staticWins(s: &Sample) -> Bool {
+  let head = s.segments[0]
+  let routes = [Route.route("/:id", "param", blank), Route.route("/" + head, "fixed", blank)]
+
+  match RoutePath.matchTree(&routes, "/" + head) {
+    case Some(hits) => hits.length() == 1 && hits[0].route.title == "fixed"
+    case None => false
+  }
+}
+
+/// A trailing `**` captures every segment after its prefix, joined by slashes.
+fn restCaptures(s: &Sample) -> Bool {
+  let routes = [Route.route("/files/**", "rest", blank)]
+
+  match RoutePath.matchTree(&routes, "/files" + pathOf(s)) {
+    case Some(hits) => Map.getOr(&hits[0].params, Limits.REST_SEGMENT, "") == s.segments.join("/")
+    case None => false
+  }
+}
+
+/// Builds `pairs` distinct `kN=vN` query pairs.
+fn queryOf(pairs: Int) -> Str {
+  var parts: Array[Str] = []
+
+  while parts.length() < pairs {
+    let n = show(parts.length())
+
+    parts = parts.push("k" + n + "=v" + n)
+  }
+
+  parts.join("&")
+}
+
+/// The path survives the query split and the pair count is capped.
+fn queryLimited(s: &Sample) -> Bool {
+  let split = RoutePath.splitQuery(pathOf(s) + "?" + queryOf(s.pairs))
+  let kept = Map.size(&split[1])
+  let expected = if s.pairs < Limits.MAX_QUERY_PAIRS { s.pairs } else { Limits.MAX_QUERY_PAIRS }
+
+  split[0] == pathOf(s) && kept == expected
+}
+
+/// Samples for which `holds` is false.
+fn violations(samples: &Array[Sample], holds: fn(&Sample) -> Bool) -> Int {
+  samples.filter(|s: Sample| !holds(&s)).length()
+}
+
+/// Verifies every route property over the generated paths.
+fn checkProperties() -> Bool {
+  let samples = generate(SEED)
+  let facts = Violations {
+    roundTrip: violations(&samples, roundTrips),
+    staticWins: violations(&samples, staticWins),
+    restCapture: violations(&samples, restCaptures),
+    queryLimit: violations(&samples, queryLimited)
+  }
+
+  Validator.validate(&violationSchema(), facts).isValid
+}
+
+/// Runs the route fuzz suite.
+fn main() -> Int {
+  let checks = Test.suite("RouteFuzz", &[
+      Test.that("Route splitting, specificity, rest capture, and query limits hold over generated paths", checkProperties())
+    ])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}
