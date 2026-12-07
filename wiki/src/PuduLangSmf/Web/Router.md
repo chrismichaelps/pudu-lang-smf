@@ -11,7 +11,7 @@ aliases: [PuduLangSmf.Web.Router]
 
 ## Purpose
 
-signal-driven declarative router with cancellable, supersedable navigation, concurrent resolvers, and route DI
+signal-driven router over a nested route tree with cancellable, supersedable navigation, concurrent resolvers, and per-level route DI
 
 ## Interface
 
@@ -31,23 +31,33 @@ export fn outlet(router: &Router) -> H.Node
 export fn dispose(router: &Router) -> ()
 ```
 
-Route definitions (`route`, `redirect`, `validateRoutes`, `RouteContext`, `Route`, `Params`, `Resolver`, `Renderer`) live in [[src/PuduLangSmf/Web/Route]]. URL splitting and pattern matching live in [[src/PuduLangSmf/Web/RoutePath]].
+Route definitions (`route`, `redirect`, `lazy`, `RouteContext`, `Route`, `Params`, `Resolver`, `Renderer`) live in [[src/PuduLangSmf/Web/Route]]. URL splitting, pattern parsing, ranking, and tree matching live in [[src/PuduLangSmf/Web/RoutePath]]. Tree validation lives in [[src/PuduLangSmf/Web/RouteCheck]].
 
 ## Algorithm
 
+The active branch is an array of levels, one per matched route from the top-level route down to the leaf. A `Level` holds the route, its route-scoped injector, its stop token, and the `RouteContext` it was entered with, which carries the level's accumulated resolver data.
+
 Every navigation takes a ticket from an atomic counter and installs itself as `inflight` under the `commit` lock. Installing a ticket fires the previous inflight token with `Limits.CANCEL_SUPERSEDED`, so a newer navigation always cancels the older one. `release` clears `inflight` only while it still holds the caller's ticket.
 
-`navigateInternal` runs the steps in order: reject unsafe URLs, stop when the redirect depth passes `Limits.MAX_REDIRECTS`, return `Cancelled` when the token has fired, run the active route's `canDeactivate` guards unless this is the initial entry, then match the path with `RoutePath.findRoute`. A redirect recurses with depth plus one. Any other match creates a child injector named after the route, runs `canActivate` guards in order (checking the token between guards), and resolves data. Resolvers run inline for one entry and through `Concurrent.mapBounded` for two or more; a resolver failure yields `GuardRejected("resolver:<path>")`.
+`navigateInternal` runs the steps in order. It rejects unsafe URLs, stops when the redirect depth passes `Limits.MAX_REDIRECTS`, and returns `Cancelled` when the token has fired. It then splits the query and matches the path with `RoutePath.matchTree`. No match yields `NotFound`.
 
-`activate` takes the `commit` lock, rechecks the token, swaps the new `ActiveRoute` into `active`, fires the previous route's token with `Limits.CANCEL_DEACTIVATED`, destroys the previous injector, and then writes params, data, and `currentPath`. Only a live navigation can activate. A rejected or cancelled candidate destroys its own injector.
+`follow` handles a matched branch. When the leaf is a redirect, it recurses with depth plus one and maps a final `Navigated` to `Redirected`. Otherwise it computes the shared depth: the number of leading active levels whose route pattern and parameters equal the new branch's. Only the levels being left are checked. Unless this is the initial entry, their `canDeactivate` guards run from the deepest level up; a refusal yields `GuardRejected("canDeactivate:<path>")`. Shared levels are not checked and keep their injectors and stop tokens.
 
-`navigateAsync` runs the same steps on a thread started by `Background.run` and returns a `Navigation` handle. `cancelNavigation` fires the token with `Limits.CANCEL_ABORTED`; a navigation that has already activated is unaffected. `awaitNavigation` blocks on the outcome and maps a failed thread to `GuardRejected("navigation-failed")`. `outlet` renders the active route with a live `RouteContext` and tracks signals. `dispose` fires `CANCEL_DEACTIVATED` and destroys the active injector.
+`enterLevels` creates each new level's child injector under the level above it, or under the router's environment for the top level. Each level then runs `canActivate` guards in order, checking the token between guards. Its resolvers run next: inline for one resolver, through `Concurrent.mapBounded` for two or more. A resolver failure yields `GuardRejected("resolver:<path>")`. Each level's resolved values merge into the data it passes to the level below, so a child reads the data its parents resolved. A failure at any level destroys the levels already entered.
+
+`activate` takes the `commit` lock and rechecks the token. If the token has fired, it reports failure and the caller destroys the entered levels, returning `Cancelled`. Otherwise it keeps the shared prefix, appends the entered levels, leaves the old levels beyond the prefix, and writes the active parameters, active data, and `currentPath` from the leaf. Leaving fires each level's token with `Limits.CANCEL_DEACTIVATED` and destroys its injector.
+
+`navigateAsync` runs the same steps on a thread started by `Background.run` and returns a `Navigation` handle. `cancelNavigation` fires the token with `Limits.CANCEL_ABORTED`; a navigation that has already activated is unaffected. `awaitNavigation` blocks on the outcome and maps a failed thread to `GuardRejected("navigation-failed")`.
+
+`outlet` renders the active branch leaf first. Each level's `render` receives a `RouteContext` whose `outlet` is the content its child just produced; the leaf receives the live parameters and data, and each body sits in a `<div>` carrying `data-smf-outlet` set to its route pattern. With no active levels it renders a not-found container. `activeTitle` matches the current URL and returns the deepest non-empty title of the branch, or an empty string when nothing matches. `dispose` swaps the active levels out and leaves them all, deepest first.
 
 ## Negative Logic (Prohibited Paths)
 
 - Never activate a navigation whose token has fired, even if its guards have already passed.
 - Never let a superseded navigation clear `inflight` for its successor.
-- Never create a route injector outside navigation; `outlet` and `canDeactivate` reuse the active one.
+- Never create a route injector outside a navigation; `outlet`, `activeTitle`, and `canDeactivate` read the active levels and never create one.
+- Never run a `canDeactivate` guard on a level that stays active.
+- Never tear down a shared parent level when a navigation changes only its child.
 - Never import effectful `Std.*` modules; every shipped layer is pure.
 - Never violate the layer catalog in `tools/Layers/Catalog.pudu`.
 
@@ -55,10 +65,18 @@ Every navigation takes a ticket from an atomic counter and installs itself as `i
 
 - **Q:** Why keep `PuduLangSmf.Web.Router` isolated in its own pure layer module?
   **A:** Separating `PuduLangSmf.Web.Router` preserves acyclic dependency layers, keeps every module well below 500 lines, and makes root-cause analysis immediate. _Rejected:_ collapsing unrelated concerns into monolithic files.
-- **Q:** Why store the active route injector on the router?
-  **A:** Creating injectors in `outlet` and `canDeactivate` instantiated route-scoped providers several times per activation, gave guards a different service instance than the rendered view, and never released them. One injector per activation fixes all three. _Rejected:_ caching by route path, which would keep state alive across separate activations.
-- **Q:** Why does the outlet render from the active route rather than `currentPath`?
+- **Q:** Why store the active levels, and their injectors, on the router?
+  **A:** Creating injectors in `outlet` and `canDeactivate` instantiated route-scoped providers several times per activation, gave guards a different service instance than the rendered view, and never released them. One injector per active level fixes all three. _Rejected:_ caching by route path, which would keep state alive across separate activations.
+- **Q:** Why does a navigation keep the shared parent levels instead of rebuilding the branch?
+  **A:** A parent such as an application shell keeps its state, its injector, and its resolved data while only its child changes. Rebuilding it on every navigation would reset that state and re-run its resolvers. A level is shared only when its pattern and parameters both match, so a different user or record still gets a fresh level. _Rejected:_ tearing down the whole branch on every navigation.
+- **Q:** Why are leave guards and leave tokens applied only to the levels being left, deepest first?
+  **A:** A guard on a level that stays active would block a navigation the user is not leaving that level for. Deepest first lets a child's work stop before its parent's resources are released.
+- **Q:** Why does the outlet render from the active levels rather than `currentPath`?
   **A:** A guard-rejected initial entry still leaves `currentPath` at the requested URL; rendering by path would show a route whose guard refused it. _Rejected:_ resetting `currentPath`, which would lose the requested URL.
+- **Q:** Why does the outlet render the leaf first?
+  **A:** Each parent body needs its child's rendered content as `RouteContext.outlet`, so the leaf must exist before the parent is drawn around it.
+- **Q:** Why is the title the deepest non-empty one?
+  **A:** A child page's title should replace its shell's title, but a child that declares no title should not blank the title its parent set.
 - **Q:** Why does a newer navigation cancel the older one instead of queuing behind it?
   **A:** Only the latest navigation reflects what the user wants. A queued stale navigation would activate a route the user already left. Superseded navigations fire `CANCEL_SUPERSEDED`, so their guards and resolvers can stop early. _Rejected:_ a FIFO queue of navigations.
 - **Q:** Why does activation check the token inside the commit lock?
@@ -69,15 +87,14 @@ Every navigation takes a ticket from an atomic counter and installs itself as `i
   **A:** No guard refused a superseded or aborted navigation. Callers need to tell caller-initiated cancellation apart from policy rejection.
 - **Q:** Why does leaving a route fire its stop token?
   **A:** Work tied to a route's `RouteContext.stop` should end once that route is no longer shown. `CANCEL_DEACTIVATED` records that cause.
-- **Q:** Why are route parameter maps and resolvers named types?
-  **A:** They now live in `Web.Route`, where `Params`, `Resolver`, and `Renderer` name each role next to the record that uses them.
 
 ## Related
 
-- [[src/PuduLangSmf/Web/Route]] — route definitions, `RouteContext`, and route validation.
-- [[src/PuduLangSmf/Web/RoutePath]] — URL splitting and pattern matching.
+- [[src/PuduLangSmf/Web/Route]] — route definitions, `RouteContext`, and lazy children.
+- [[src/PuduLangSmf/Web/RoutePath]] — URL splitting, pattern ranking, and tree matching.
+- [[src/PuduLangSmf/Web/RouteCheck]] — validates the route tree before the router mounts it.
 - [[src/PuduLangSmf/Core/Background]] — starts `navigateAsync` work on its own thread.
-- [[src/PuduLangSmf/Constants/Limits]] — cancel reasons and redirect bound.
+- [[src/PuduLangSmf/Constants/Limits]] — cancel reasons, redirect bound, and the depth bound.
 - [[src/PuduLangSmf/Di/Injector]] — creates and destroys route-scoped injectors.
 - [[src/PuduLangSmf/Core/Security]] — rejects unsafe navigation URLs.
 - [[src/PuduLangSmf]] — the facade exposes `createRouter`.
@@ -88,7 +105,7 @@ Every navigation takes a ticket from an atomic counter and installs itself as `i
 [[src/PuduLangSmf/Core/Background]]
 [[src/PuduLangSmf/Core/Security]]
 [[src/PuduLangSmf/Di/Injector]]
-[[src/PuduLangSmf/Web/RoutePath]]
 [[src/PuduLangSmf/Web/Route]]
+[[src/PuduLangSmf/Web/RoutePath]]
 [[src/PuduLangSmf/Web/_MOC]]
 [[src/PuduLangSmf]]

@@ -1,0 +1,264 @@
+/** @Test.RouteTree.Suite — verifies nested routes, shared parent levels, specificity ranking, typed and rest segments, lazy children, and tree validation */
+module PuduLangSmf.RouteTreeTest
+
+import Std.Html.Build as H
+import Std.Html as Html
+import Std.Io as Io
+import Std.Map as Map
+import Std.Option as Option
+import Std.Result as Result
+import Std.Sync as Sync
+import Std.Test as Test
+import PuduLangSmf.Core.Security as Security
+import PuduLangSmf.Signals.Computed as Computed
+import PuduLangSmf as Smf
+import PuduLangSmf.Testing.Fixtures as Fixtures
+import PuduLangSmf.Web.Route as Route
+import PuduLangSmf.Web.Router as Router
+import PuduLangValidator.Validator as Validator
+
+/** @Test.RouteTree.NestedFacts — markup and titles of a parent rendering its active child */
+type NestedFacts = { repo: Str, repoTitle: Str, index: Router.NavOutcome, indexHtml: Str }
+
+/** @Test.RouteTree.SharedFacts — parent resolver runs across sibling and parent changes */
+type SharedFacts = { sameParent: Int, newParent: Int }
+
+/** @Test.RouteTree.LeaveFacts — outcomes of leaving a child level and its parent level */
+type LeaveFacts = { siblingFromEdit: Router.NavOutcome, siblingFromView: Router.NavOutcome, awayFromParent: Router.NavOutcome }
+
+/** @Test.RouteTree.RankFacts — titles chosen among overlapping patterns declared loosest first */
+type RankFacts = { fixed: Str, numbered: Str, named: Str, rest: Str, numberedHtml: Str, restHtml: Str }
+
+/** @Test.RouteTree.LazyFacts — lazy child loads before and after navigating into them */
+type LazyFacts = { before: Int, after: Int, html: Str }
+
+/** @Test.RouteTree.TreeFacts — validity of malformed and well-formed route trees */
+type TreeFacts = { unknownKind: Bool, innerRest: Bool, duplicateChildren: Bool, wellFormed: Bool }
+
+/// Renders the organization heading around the active child.
+fn orgShell(ctx: &Route.RouteContext) -> H.Node {
+  H.section().holding([H.h2().says("Org:" + Map.getOr(&ctx.params, "org", "")), ctx.outlet])
+}
+
+/// Renders the organization and repository bound across two levels.
+fn repoPage(ctx: &Route.RouteContext) -> H.Node {
+  H.p().says(Map.getOr(&ctx.params, "org", "") + "/" + Map.getOr(&ctx.params, "repo", ""))
+}
+
+/// Renders the typed integer parameter plus one.
+fn numberedPage(ctx: &Route.RouteContext) -> H.Node {
+  H.p().says("next:" + show(Option.unwrapOr(Route.intParam(ctx, "id"), 0) + 1))
+}
+
+/// Renders the segments captured by a trailing `**`.
+fn restPage(ctx: &Route.RouteContext) -> H.Node { H.p().says("rest:" + Map.getOr(&ctx.params, "**", "")) }
+
+/// Renders a router's outlet to markup.
+fn markup(router: &Router.Router) -> Str { Html.render(&Router.outlet(router).html()) }
+
+/// Navigates and reads the active title.
+fn titleAfter(router: &Router.Router, title: &Computed.Computed[Str], url: Str) -> Str {
+  let _ = Router.navigate(router, url)
+
+  Computed.get(title)
+}
+
+/// A parent renders its active child in place, and its index child matches the parent path.
+fn nestedSchema() -> Validator.Validator[NestedFacts] {
+  Security.schema([
+      Security.check("parentOutlet", |f: NestedFacts| f.repo, |html: Str| html.contains("data-smf-outlet=\"/orgs/:org\""), "ParentOutlet", "The parent level must render its outlet container."),
+      Security.check("childContent", |f: NestedFacts| f.repo, |html: Str| html.contains("pudu/core"), "ChildContent", "The child must see parameters bound at both levels."),
+      Security.check("childInsideParent", |f: NestedFacts| f.repo, |html: Str| html.indexOf("Org:pudu") < html.indexOf("pudu/core"), "ChildInside", "The child must render inside the parent body."),
+      Security.check("title", |f: NestedFacts| f.repoTitle, |t: Str| t == "Repo", "DeepestTitle", "The deepest titled level must name the page."),
+      Security.check("index", |f: NestedFacts| f.index, |o: Router.NavOutcome| o == Router.Navigated("/orgs/pudu"), "IndexChild", "An index child must match the parent path."),
+      Security.check("indexHtml", |f: NestedFacts| f.indexHtml, |html: Str| html.contains("overview"), "IndexContent", "The index child must render.")
+    ])
+}
+
+/// A parent level survives sibling navigation and is entered again only when its parameters change.
+fn sharedSchema() -> Validator.Validator[SharedFacts] {
+  Security.schema([
+      Security.check("sameParent", |f: SharedFacts| f.sameParent, |n: Int| n == 1, "ParentKept", "Changing only the child must keep the parent level."),
+      Security.check("newParent", |f: SharedFacts| f.newParent, |n: Int| n == 2, "ParentReentered", "Changing the parent parameter must enter the parent again.")
+    ])
+}
+
+/// Leave guards run only on the levels a navigation leaves.
+fn leaveSchema() -> Validator.Validator[LeaveFacts] {
+  Security.schema([
+      Security.check("childGuard", |f: LeaveFacts| f.siblingFromEdit, |o: Router.NavOutcome| o == Router.GuardRejected("canDeactivate:/edit"), "ChildGuard", "Leaving a guarded child must consult its guard."),
+      Security.check("parentKept", |f: LeaveFacts| f.siblingFromView, |o: Router.NavOutcome| o == Router.Navigated("/orgs/a/edit"), "ParentSkipped", "A kept parent's leave guard must not run."),
+      Security.check("parentGuard", |f: LeaveFacts| f.awayFromParent, |o: Router.NavOutcome| o == Router.GuardRejected("canDeactivate:/orgs/:org"), "ParentGuard", "Leaving the parent must consult its guard.")
+    ])
+}
+
+/// The most specific pattern wins regardless of declaration order.
+fn rankSchema() -> Validator.Validator[RankFacts] {
+  Security.schema([
+      Security.check("fixed", |f: RankFacts| f.fixed, |t: Str| t == "Create", "StaticFirst", "A static segment must beat every parameter."),
+      Security.check("numbered", |f: RankFacts| f.numbered, |t: Str| t == "Numbered", "TypedBeforeText", "An int segment must beat a text segment."),
+      Security.check("named", |f: RankFacts| f.named, |t: Str| t == "Named", "TextFallback", "A non-integer segment must fall back to the text parameter."),
+      Security.check("rest", |f: RankFacts| f.rest, |t: Str| t == "Rest", "RestLast", "A trailing ** must take what nothing else matches."),
+      Security.check("typedValue", |f: RankFacts| f.numberedHtml, |html: Str| html.contains("next:43"), "TypedValue", "intParam must read the bound integer."),
+      Security.check("restValue", |f: RankFacts| f.restHtml, |html: Str| html.contains("rest:a/b"), "RestValue", "A trailing ** must bind the remaining segments.")
+    ])
+}
+
+/// Lazy children load once, on the first navigation into them.
+fn lazySchema() -> Validator.Validator[LazyFacts] {
+  Security.schema([
+      Security.check("before", |f: LazyFacts| f.before, |n: Int| n == 0, "NotEager", "Lazy children must not load before they are needed."),
+      Security.check("after", |f: LazyFacts| f.after, |n: Int| n == 1, "LoadedOnce", "Lazy children must load exactly once."),
+      Security.check("html", |f: LazyFacts| f.html, |html: Str| html.contains("doc"), "LazyRendered", "A lazily loaded child must render.")
+    ])
+}
+
+/// Malformed trees are rejected and a well-formed nested tree passes.
+fn treeSchema() -> Validator.Validator[TreeFacts] {
+  Security.schema([
+      Security.check("unknownKind", |f: TreeFacts| f.unknownKind, Fixtures.fails, "UnknownKind", "An unknown parameter kind must be rejected."),
+      Security.check("innerRest", |f: TreeFacts| f.innerRest, Fixtures.fails, "InnerRest", "A ** before the last segment must be rejected."),
+      Security.check("duplicateChildren", |f: TreeFacts| f.duplicateChildren, Fixtures.fails, "DuplicateChildren", "Duplicate sibling children must be rejected."),
+      Security.check("wellFormed", |f: TreeFacts| f.wellFormed, Fixtures.holds, "WellFormed", "A well-formed nested tree must pass.")
+    ])
+}
+
+/// The organization tree shared by the nesting checks.
+fn orgTree(children: Array[Route.Route]) -> Array[Route.Route] {
+  [
+    Route.route("/", "Home", Fixtures.page("home")),
+    Route.Route{..Route.route("/orgs/:org", "Org", orgShell), children: children}
+  ]
+}
+
+/// Verifies a parent renders its child through `RouteContext.outlet` and parameters accumulate down the tree.
+fn checkNested() -> Bool {
+  let env = Smf.createEnvironment("tree-nested", [])
+  let routes = orgTree([Route.route("/", "Overview", Fixtures.page("overview")), Route.route("/repos/:repo<slug>", "Repo", repoPage)])
+  let router = Smf.createRouter(&env, routes, "/orgs/pudu/repos/core")
+  let title = Router.activeTitle(&router)
+  let repo = markup(&router)
+  let repoTitle = Computed.get(&title)
+  let index = Router.navigate(&router, "/orgs/pudu")
+  let facts = NestedFacts{repo: repo, repoTitle: repoTitle, index: index, indexHtml: markup(&router)}
+
+  Validator.validate(&nestedSchema(), facts).isValid
+}
+
+/// Verifies a shared parent level is kept across child changes and entered again when its parameters change.
+fn checkSharedParent() -> Bool {
+  let loads = Sync.counter(0)
+  let env = Smf.createEnvironment("tree-shared", [])
+  let routes = [
+    Route.Route {
+      ..Route.route("/orgs/:org", "Org", orgShell),
+      resolvers: [("orgLoads", fn(_ctx: &Route.RouteContext) -> Str { show(Result.unwrapOr(Sync.increment(&loads, 1), 0)) })],
+      children: [Route.route("/repos/:repo", "Repo", repoPage)]
+    }
+  ]
+  let router = Smf.createRouter(&env, routes, "/orgs/a/repos/x")
+  let _ = Router.navigate(&router, "/orgs/a/repos/y")
+  let sameParent = Result.unwrapOr(Sync.count(&loads), 0)
+  let _ = Router.navigate(&router, "/orgs/b/repos/y")
+  let facts = SharedFacts{sameParent: sameParent, newParent: Result.unwrapOr(Sync.count(&loads), 0)}
+
+  Validator.validate(&sharedSchema(), facts).isValid
+}
+
+/// Verifies leave guards run on the levels being left and never on a kept parent.
+fn checkLeaveGuards() -> Bool {
+  let env = Smf.createEnvironment("tree-leave", [])
+  let routes = [
+    Route.route("/", "Home", Fixtures.page("home")),
+    Route.Route {
+      ..Route.route("/orgs/:org", "Org", orgShell),
+      canDeactivate: [Fixtures.refuse],
+      children: [
+        Route.Route{..Route.route("/edit", "Edit", Fixtures.page("edit")), canDeactivate: [Fixtures.refuse]},
+        Route.route("/view", "View", Fixtures.page("view"))
+      ]
+    }
+  ]
+  let router = Smf.createRouter(&env, routes, "/orgs/a/edit")
+  let siblingFromEdit = Router.navigate(&router, "/orgs/a/view")
+  let fresh = Smf.createRouter(&env, routes, "/orgs/a/view")
+  let siblingFromView = Router.navigate(&fresh, "/orgs/a/edit")
+  let other = Smf.createRouter(&env, routes, "/orgs/a/view")
+  let facts = LeaveFacts{siblingFromEdit: siblingFromEdit, siblingFromView: siblingFromView, awayFromParent: Router.navigate(&other, "/")}
+
+  Validator.validate(&leaveSchema(), facts).isValid
+}
+
+/// Verifies specificity ranking, typed integer segments, and trailing rest segments.
+fn checkSpecificity() -> Bool {
+  let env = Smf.createEnvironment("tree-rank", [])
+  let routes = [
+    Route.route("/users/:name", "Named", Fixtures.page("named")),
+    Route.route("/users/**", "Rest", restPage),
+    Route.route("/users/:id<int>", "Numbered", numberedPage),
+    Route.route("/users/new", "Create", Fixtures.page("create"))
+  ]
+  let router = Smf.createRouter(&env, routes, "/users/new")
+  let title = Router.activeTitle(&router)
+  let fixed = Computed.get(&title)
+  let numbered = titleAfter(&router, &title, "/users/42")
+  let numberedHtml = markup(&router)
+  let named = titleAfter(&router, &title, "/users/bob")
+  let rest = titleAfter(&router, &title, "/users/a/b")
+  let facts = RankFacts{fixed: fixed, numbered: numbered, named: named, rest: rest, numberedHtml: numberedHtml, restHtml: markup(&router)}
+
+  Validator.validate(&rankSchema(), facts).isValid
+}
+
+/// Verifies lazy children are built on first match and reused afterwards.
+fn checkLazyChildren() -> Bool {
+  let loads = Sync.counter(0)
+  let env = Smf.createEnvironment("tree-lazy", [])
+  let docs = Route.lazy("/docs", "Docs", orgShell, fn() -> Array[Route.Route] {
+      let _ = Sync.increment(&loads, 1)
+
+      [Route.route("/:page", "Page", Fixtures.page("doc"))]
+    })
+  let router = Smf.createRouter(&env, [Route.route("/", "Home", Fixtures.page("home")), docs], "/")
+  let before = Result.unwrapOr(Sync.count(&loads), 0)
+  let _ = Router.navigate(&router, "/docs/intro")
+  let _ = Router.navigate(&router, "/docs/setup")
+  let facts = LazyFacts{before: before, after: Result.unwrapOr(Sync.count(&loads), 0), html: markup(&router)}
+
+  Validator.validate(&lazySchema(), facts).isValid
+}
+
+/// Verifies tree validation covers parameter kinds, rest placement, and nested duplicates.
+fn checkTreeValidation() -> Bool {
+  let unknownKind = [Route.route("/users/:id<uuid>", "User", Fixtures.page("user"))]
+  let innerRest = [Route.route("/files/**/raw", "Raw", Fixtures.page("raw"))]
+  let duplicateChildren = orgTree([Route.route("/repos", "Repos", Fixtures.page("a")), Route.route("/repos", "Again", Fixtures.page("b"))])
+  let wellFormed = orgTree([Route.route("/", "Overview", Fixtures.page("overview")), Route.route("/repos/:repo<slug>/**", "Files", restPage)])
+  let facts = TreeFacts {
+    unknownKind: Smf.validateRoutes(&unknownKind).isValid,
+    innerRest: Smf.validateRoutes(&innerRest).isValid,
+    duplicateChildren: Smf.validateRoutes(&duplicateChildren).isValid,
+    wellFormed: Smf.validateRoutes(&wellFormed).isValid
+  }
+
+  Validator.validate(&treeSchema(), facts).isValid
+}
+
+/// Runs the route tree test suite.
+fn main() -> Int {
+  let checks = Test.suite("RouteTree", &[
+      Test.that("A parent renders its active child and parameters accumulate down the tree", checkNested()),
+      Test.that("A shared parent level survives child navigation", checkSharedParent()),
+      Test.that("Leave guards run only on the levels being left", checkLeaveGuards()),
+      Test.that("The most specific pattern wins regardless of declaration order", checkSpecificity()),
+      Test.that("Lazy children load once on first match", checkLazyChildren()),
+      Test.that("Tree validation rejects malformed patterns and nested duplicates", checkTreeValidation())
+    ])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}

@@ -34,4 +34,5 @@ Doc comments carry plain `@` tags that `pudu doc` preserves verbatim and IDE hov
 [[src/PuduLangSmf/Core/Background]]
 [[src/PuduLangSmf/Testing/Fixtures]]
 [[src/PuduLangSmf/Web/Route]]
+[[src/PuduLangSmf/Web/RouteCheck]]
 [[src/PuduLangSmf/Web/RoutePath]]

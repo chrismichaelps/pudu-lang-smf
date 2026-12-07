@@ -97,3 +97,23 @@ export const MAX_QUERY_PAIRS: Int = 64
 /// Most redirects one navigation follows before it is rejected as a loop.
 @since("0.1.0")
 export const MAX_REDIRECTS: Int = 10
+
+/// Route pattern segment that matches every remaining URL segment; also the parameter key holding them.
+@since("0.1.0")
+export const REST_SEGMENT: Str = "**"
+
+/// Specificity rank of a static route segment, above every typed parameter kind.
+@since("0.1.0")
+export const RANK_STATIC: Int = 4
+
+/// Specificity rank where a pattern has no more segments; an exact end outranks a trailing `**`.
+@since("0.1.0")
+export const RANK_END: Int = -1
+
+/// Specificity rank of a trailing `**` segment, the loosest match.
+@since("0.1.0")
+export const RANK_REST: Int = -2
+
+/// Deepest route nesting a navigation follows; deeper trees are rejected by validation.
+@since("0.1.0")
+export const MAX_ROUTE_DEPTH: Int = 16

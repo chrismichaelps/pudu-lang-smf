@@ -56,7 +56,7 @@ export fn validateDefer(spec: &Defer.DeferSpec) -> Validation.ValidationResult
 
 ## Algorithm
 
-Implements `PuduLangSmf` within its assigned pure dependency layer, preserving typed contracts, lifecycle attributes, and zero upward dependencies.
+Implements `PuduLangSmf` within its assigned pure dependency layer, preserving typed contracts, lifecycle attributes, and zero upward dependencies. `validateRoutes` delegates to `Web.RouteCheck.validateRoutes`, so the facade and the module report the same codes.
 
 ## Negative Logic (Prohibited Paths)
 
@@ -74,7 +74,8 @@ Implements `PuduLangSmf` within its assigned pure dependency layer, preserving t
 
 - [[src/PuduLangSmf/Core/Callback]] — shared callback aliases used across the facade.
 - [[src/PuduLangSmf/Signals/Linked]] — `Compute` for `linkedSignal`.
-- [[src/PuduLangSmf/Web/Route]] — `Array[Route]` for `createRouter` and `validateRoutes`.
+- [[src/PuduLangSmf/Web/Route]] — `Array[Route]` for `createRouter`.
+- [[src/PuduLangSmf/Web/RouteCheck]] — `validateRoutes` delegates to it.
 - [[src/PuduLangSmf/Web/Router]] — `createRouter` returns this router.
 - [[src/PuduLangSmf/Web/Component]] — `mountComponent` takes a component spec.
 - [[src/PuduLangSmf/Resource/Resource]] — `resource` builds this resource.

@@ -49,7 +49,7 @@ Dispatches every validation call through a `const POLICIES: Map[SecurityContext,
 ## Related
 
 - [[src/PuduLangSmf/Core/Callback]] — `Mapper` for `check` selectors and predicates.
-- [[src/PuduLangSmf/Web/Route]] — validates route paths and redirect targets.
+- [[src/PuduLangSmf/Web/RouteCheck]] — validates route paths and redirect targets.
 - [[src/PuduLangSmf/Web/Router]] — rejects unsafe navigation URLs.
 - [[src/PuduLangSmf]] — the facade exposes `inspectSecurity`.
 
@@ -57,6 +57,6 @@ Dispatches every validation call through a `const POLICIES: Map[SecurityContext,
 
 [[src/PuduLangSmf/Core/Callback]]
 [[src/PuduLangSmf/Core/_MOC]]
-[[src/PuduLangSmf/Web/Route]]
+[[src/PuduLangSmf/Web/RouteCheck]]
 [[src/PuduLangSmf/Web/Router]]
 [[src/PuduLangSmf]]

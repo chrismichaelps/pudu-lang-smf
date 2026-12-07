@@ -1,10 +1,25 @@
-/** @Smf.Web.RoutePath — URL splitting and route pattern matching, free of router state */
+/** @Smf.Web.RoutePath — URL splitting, route pattern segments, specificity ranking, and route tree matching */
 @since("0.1.0")
 module PuduLangSmf.Web.RoutePath
 
+import Std.List as List
 import Std.Map as Map
 import PuduLangSmf.Constants.Limits as Limits
+import PuduLangSmf.Core.Kind as Kind
 import PuduLangSmf.Web.Route as Route
+
+/** @Smf.Web.RoutePath.Segment — one parsed route pattern segment */
+@since("0.1.0")
+export type Segment = Fixed(Str) | Param(Str, Kind.ParamKind) | Rest | Malformed(Str)
+
+/** @Smf.Web.RoutePath.Hit — one matched level of the route tree
+ *
+ * @field route  route matched at this level
+ * @field params path parameters bound at this level and every level above it
+ */
+
+@since("0.1.0")
+export type Hit = { route: Route.Route, params: Route.Params }
 
 /// Splits a URL into its clean path and query map.
 ///
@@ -34,48 +49,144 @@ export fn splitQuery(raw: Str) -> (Str, Route.Params) {
   (clean, query)
 }
 
-/// Matches a route pattern (supporting `:param` segments and `**`) against a clean path.
+/// Accepts a non-empty path segment.
+fn present(segment: Str) -> Bool { !segment.isEmpty() }
+
+/// Splits a path or pattern into its non-empty segments.
 ///
-/// @param pattern route pattern
-/// @param path    clean path without a query string
-/// @returns the extracted path parameters, or `None` when the pattern does not match
+/// @param path path or route pattern
+/// @returns the segments between slashes
 @since("0.1.0")
-export fn matchPattern(pattern: Str, path: Str) -> Option[Route.Params] {
-  if pattern == "**" { return Some(Map.empty()) }
+export fn segmentsOf(path: Str) -> Array[Str] { path.split("/").filter(present) }
 
-  let pSegs = pattern.split("/").filter(|s: Str| !s.isEmpty())
-  let uSegs = path.split("/").filter(|s: Str| !s.isEmpty())
+/// Parses a `:name<kind>` body; an unknown kind or empty name is malformed.
+fn typedParam(raw: Str, body: Str) -> Segment {
+  let parts = body.split("<")
 
-  if pSegs.length() != uSegs.length() { return None }
+  if parts.length() != 2 || parts[0].isEmpty() || !parts[1].endsWith(">") { return Malformed(raw) }
 
-  var params: Route.Params = Map.empty()
+  match Kind.PARAM_KINDS.get(parts[1].split(">")[0]) {
+    case Some(kind) => Param(parts[0], kind)
+    case None => Malformed(raw)
+  }
+}
+
+/// Parses one route pattern segment.
+///
+/// @param raw segment text between slashes
+/// @returns a static, parameter, rest, or malformed segment
+@since("0.1.0")
+export fn parseSegment(raw: Str) -> Segment {
+  if raw == Limits.REST_SEGMENT { return Rest }
+  if !raw.startsWith(":") { return Fixed(raw) }
+
+  let body = raw.drop(1)
+
+  if body.contains("<") || body.contains(">") { return typedParam(raw, body) }
+  if body.isEmpty() { Malformed(raw) } else { Param(body, Kind.TextParam) }
+}
+
+/// Specificity rank of one segment.
+fn rankOf(segment: Segment) -> Int {
+  match segment {
+    case Fixed(_) => Limits.RANK_STATIC
+    case Param(_, kind) => Kind.paramSpec(kind).rank
+    case Rest => Limits.RANK_REST
+    case Malformed(_) => Limits.RANK_REST
+  }
+}
+
+/// Specificity ranks of a pattern, one per segment.
+fn ranksOf(pattern: Str) -> Array[Int] { segmentsOf(pattern).map(|raw: Str| rankOf(parseSegment(raw))) }
+
+/// Whether `a` outranks `b`: the first differing segment decides, and an exact end outranks a trailing `**`.
+fn moreSpecific(a: Route.Route, b: Route.Route) -> Bool {
+  let left = ranksOf(a.path)
+  let right = ranksOf(b.path)
   var idx = 0
 
-  while idx < pSegs.length() {
-    let seg = pSegs[idx]
+  while idx < left.length() || idx < right.length() {
+    let l = if idx < left.length() { left[idx] } else { Limits.RANK_END }
+    let r = if idx < right.length() { right[idx] } else { Limits.RANK_END }
 
-    if seg.startsWith(":") {
-      params = Map.insert(&params, seg.drop(1), uSegs[idx])
-    } else if seg != uSegs[idx] {
-      return None
-    }
+    if l != r { return l > r }
 
     idx = idx + 1
   }
 
-  Some(params)
+  false
 }
 
-/// Finds the first route whose pattern matches `cleanPath`.
+/// Orders sibling routes from most to least specific, keeping declaration order between equals.
 ///
-/// @param routes    route table in declaration order
-/// @param cleanPath clean path without a query string
-/// @returns the matched route and its path parameters
+/// @param routes sibling routes
+/// @returns the routes in matching order
 @since("0.1.0")
-export fn findRoute(routes: &Array[Route.Route], cleanPath: Str) -> Option[(Route.Route, Route.Params)] {
-  for r in *routes {
-    if let Some(params) = matchPattern(r.path, cleanPath) { return Some((r, params)) }
+export fn ordered(routes: &Array[Route.Route]) -> Array[Route.Route] { List.sortBy(routes, moreSpecific) }
+
+/// Binds one segment at `at`: the optional `(name, value)` binding and the next index, or `None` on mismatch.
+fn bind(segment: Segment, segs: &Array[Str], at: Int) -> Option[(Option[(Str, Str)], Int)] {
+  let more = at < segs.length()
+
+  match segment {
+    case Rest => Some((Some((Limits.REST_SEGMENT, List.drop(segs, at).join("/"))), segs.length()))
+    case Malformed(_) => None
+    case Fixed(text) => if more && segs[at] == text { Some((None, at + 1)) } else { None }
+    case Param(name, kind) => {
+      let accepts = Kind.paramSpec(kind).accepts
+
+      if more && accepts(&segs[at]) { Some((Some((name, segs[at])), at + 1)) } else { None }
+    }
+  }
+}
+
+/// Matches `pattern` against the URL segments from `from`: the bound parameters and the next index.
+fn matchOwn(pattern: Str, segs: &Array[Str], from: Int) -> Option[(Route.Params, Int)] {
+  var params: Route.Params = Map.empty()
+  var at = from
+
+  for raw in segmentsOf(pattern) {
+    let step = bind(parseSegment(raw), segs, at) ?
+
+    if let Some(pair) = step[0] { params = Map.insert(&params, pair[0], pair[1]) }
+
+    at = step[1]
+  }
+
+  Some((params, at))
+}
+
+/// Matches one route and, for a parent, the first child matching the remaining segments.
+fn descend(r: &Route.Route, segs: &Array[Str], from: Int, inherited: &Route.Params, depth: Int) -> Option[Array[Hit]] {
+  let own = matchOwn(r.path, segs, from) ?
+  let hit = Hit{route: *r, params: Map.merge(inherited, &own[0])}
+
+  if !Route.isParent(r) {
+    return if own[1] == segs.length() { Some([hit]) } else { None }
+  }
+
+  let below = matchLevel(&Route.childrenOf(r), segs, own[1], &hit.params, depth + 1) ?
+
+  Some([hit].concat(below))
+}
+
+/// Tries sibling routes from most to least specific.
+fn matchLevel(routes: &Array[Route.Route], segs: &Array[Str], from: Int, inherited: &Route.Params, depth: Int) -> Option[Array[Hit]] {
+  if depth >= Limits.MAX_ROUTE_DEPTH { return None }
+
+  for r in ordered(routes) {
+    if let Some(found) = descend(&r, segs, from, inherited, depth) { return Some(found) }
   }
 
   None
+}
+
+/// Matches a clean path against a route tree.
+///
+/// @param routes    top-level routes
+/// @param cleanPath path without a query string
+/// @returns the matched levels from the top-level route down to the leaf
+@since("0.1.0")
+export fn matchTree(routes: &Array[Route.Route], cleanPath: Str) -> Option[Array[Hit]] {
+  matchLevel(routes, &segmentsOf(cleanPath), 0, &Map.empty(), 0)
 }
