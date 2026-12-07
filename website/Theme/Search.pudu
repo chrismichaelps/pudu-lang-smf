@@ -1,0 +1,67 @@
+/** @Website.Theme.Search — the search field in the top bar and the dialog it opens, with its result rows */
+module Theme.Search
+
+import Std.Web.Style as S
+import Theme.Rule {rule}
+
+/// Soft fill shared by the field and the key hint: a light wash of the text colour, so it reads in both themes.
+const WASH: Str = "color-mix(in srgb, var(--primary-contrast) 5%, transparent)"
+
+/// Fill of the field under the pointer and of the selected result row.
+const WASH_STRONG: Str = "color-mix(in srgb, var(--primary-contrast) 8%, transparent)"
+
+/// Fill of the result row under the pointer or the keyboard.
+const ROW_ACTIVE: Str = "color-mix(in srgb, var(--brand) 9%, transparent)"
+
+/// The field in the top bar: a borderless pill with a magnifier, a label, and the shortcut hint.
+fn fieldRules() -> Array[S.Statement] {
+  [
+    rule(".smf-bar-search", [("appearance", "none"), ("display", "flex"), ("align-items", "center"), ("gap", "10px"), ("width", "240px"), ("height", "38px"), ("margin-right", "6px"), ("padding", "0 8px 0 14px"), ("border", "0"), ("border-radius", "999px"), ("background", WASH), ("color", "var(--quaternary-contrast)"), ("font", "400 14px var(--font)"), ("cursor", "pointer"), ("transition", "background-color .2s var(--ease), color .2s var(--ease)")]),
+    rule(".smf-bar-search:hover", [("background", WASH_STRONG), ("color", "var(--tertiary-contrast)")]),
+    rule(".smf-bar-search svg", [("flex", "none"), ("width", "15px"), ("height", "15px"), ("fill", "currentColor")]),
+    rule(".smf-bar-search-text", [("flex", "1"), ("text-align", "left")]),
+    rule(".smf-bar-keys", [("display", "flex"), ("gap", "2px"), ("padding", "3px 7px"), ("border-radius", "999px"), ("background", "var(--page-background)"), ("box-shadow", "0 1px 2px rgb(0 0 0 / .06)")]),
+    rule(".smf-bar-keys kbd", [("color", "var(--quaternary-contrast)"), ("font", "500 11px/14px var(--font)")])
+  ]
+}
+
+/// The dialog: a floating panel with the input on top and result rows below.
+fn dialogRules() -> Array[S.Statement] {
+  [
+    rule(".smf-search[hidden]", [("display", "none")]),
+    rule(".smf-search", [("position", "fixed"), ("inset", "0"), ("z-index", "80"), ("display", "grid"), ("justify-items", "center"), ("align-items", "start")]),
+    rule(".smf-search-scrim", [("position", "absolute"), ("inset", "0"), ("background", "color-mix(in srgb, var(--navy) 28%, transparent)"), ("backdrop-filter", "blur(3px)")]),
+    rule(".smf-search-dialog", [("position", "relative"), ("width", "min(620px, 92vw)"), ("margin-top", "12vh"), ("overflow", "hidden"), ("border-radius", "16px"), ("background", "var(--page-background)"), ("box-shadow", "0 0 0 1px color-mix(in srgb, var(--primary-contrast) 7%, transparent), 0 28px 70px -12px rgb(15 20 50 / .35)"), ("animation", "smf-search-in .18s var(--ease) both")]),
+    S.keyframes("smf-search-in", [("from", [S.decl("opacity", "0"), S.decl("transform", "translateY(-6px) scale(.985)")])]),
+    rule(".smf-search .search", [("position", "relative"), ("display", "flex"), ("flex-wrap", "wrap"), ("align-items", "center"), ("gap", "12px"), ("padding", "0 18px")]),
+    rule(".smf-search .search-icon", [("position", "static"), ("align-self", "center"), ("margin", "0"), ("transform", "none"), ("width", "18px"), ("height", "18px"), ("fill", "var(--accent-ink)")]),
+    rule(".smf-search #search-input", [("appearance", "none"), ("flex", "1"), ("width", "auto"), ("height", "60px"), ("padding", "0"), ("border", "0"), ("background", "transparent"), ("box-shadow", "none"), ("color", "var(--primary-contrast)"), ("font", "400 17px var(--font)"), ("outline", "none")]),
+    rule(".smf-search #search-input::placeholder", [("color", "var(--quaternary-contrast)")]),
+    rule(".smf-search #search-input::-webkit-search-cancel-button", [("display", "none")]),
+    rule(".smf-search-esc", [("padding", "3px 8px"), ("border-radius", "999px"), ("background", WASH), ("color", "var(--quaternary-contrast)"), ("font", "500 11px/14px var(--font)")])
+  ]
+}
+
+/// Result rows: rounded, divider-free, tinted when active, with the match marked in the accent ink.
+fn resultRules() -> Array[S.Statement] {
+  [
+    rule(".smf-search .search-results", [("position", "static"), ("flex-basis", "calc(100% + 36px)"), ("width", "auto"), ("max-height", "min(60vh, 520px)"), ("margin", "0 -18px"), ("padding", "8px"), ("overflow-y", "auto"), ("border", "0"), ("border-top", "1px solid var(--septenary-contrast)"), ("border-radius", "0"), ("background", "transparent"), ("box-shadow", "none")]),
+    rule(".smf-search .search-result", [("display", "flex"), ("flex-direction", "column"), ("gap", "3px"), ("margin", "0"), ("padding", "10px 12px"), ("border", "0"), ("border-radius", "10px"), ("color", "var(--primary-contrast)"), ("text-decoration", "none"), ("transition", "background-color .15s var(--ease)")]),
+    rule(".smf-search .search-result:hover, .smf-search .search-result:focus-visible, .smf-search .search-result.active, .smf-search .search-result[aria-selected=\"true\"]", [("background", ROW_ACTIVE), ("outline", "none")]),
+    rule(".smf-search .search-result strong", [("color", "var(--primary-contrast)"), ("font", "500 15px/22px var(--font)")]),
+    rule(".smf-search .search-result span", [("display", "-webkit-box"), ("overflow", "hidden"), ("-webkit-line-clamp", "2"), ("-webkit-box-orient", "vertical"), ("color", "var(--tertiary-contrast)"), ("font-size", "13px"), ("line-height", "20px")]),
+    rule(".smf-search .search-result mark", [("padding", "0"), ("background", "none"), ("color", "var(--accent-ink)"), ("font-weight", "inherit")])
+  ]
+}
+
+/// Narrower screens: the field folds to its magnifier, then to a plain bar button.
+fn responsiveRules() -> Array[S.Statement] {
+  [
+    S.media("(max-width: 1100px)", [rule(".smf-bar-search", [("width", "auto")]), rule(".smf-bar-search-text", [("display", "none")])]),
+    S.media("(max-width: 900px)", [rule(".smf-bar-search", [("justify-content", "center"), ("width", "36px"), ("height", "36px"), ("margin", "0"), ("padding", "0"), ("background", "transparent"), ("color", "var(--tertiary-contrast)")]), rule(".smf-bar-search svg", [("width", "18px"), ("height", "18px")]), rule(".smf-bar-keys", [("display", "none")]), rule(".smf-search-dialog", [("margin-top", "10px")])]),
+    S.media("(prefers-reduced-motion: reduce)", [rule(".smf-search-dialog", [("animation", "none")])])
+  ]
+}
+
+/// Every search rule, in cascade order.
+export fn sheet() -> Array[S.Statement] { fieldRules().concat(dialogRules()).concat(resultRules()).concat(responsiveRules()) }

@@ -15,7 +15,8 @@ tags: [moc]
 - [[src/website/Scripts]] — Generates the navigation, search, anchor, and back-to-top script.
 - [[src/website/Theme/Rule]] — Shared helper that builds one stylesheet rule.
 - [[src/website/Theme/Tokens]] — Colour, type, and size tokens for both themes.
-- [[src/website/Theme/Shell]] — Rail, columns, progress bar, search dialog, and transitions.
+- [[src/website/Theme/Shell]] — Top bar, columns, progress bar, and transitions.
+- [[src/website/Theme/Search]] — Top-bar search field, its floating dialog, and result rows.
 - [[src/website/Theme/Cards]]: Start panel, feature card grids, and the staggered load reveal.
 - [[src/website/Theme/Prose]] — Hero, reading type, code, tables, alerts, and footer.
 - [[src/website/build]] — Builds the docs site with the docgen generator.
