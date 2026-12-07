@@ -1,0 +1,201 @@
+/** @Test.HydrationRoundTrip.Suite — verifies generated hostile snapshots survive encoding, decoding, re-encoding, and script embedding */
+module PuduLangSmf.HydrationRoundTripTest
+
+import Std.Html.Build as H
+import Std.Io as Io
+import Std.Json as Json
+import Std.Random as Random
+import Std.Test as Test
+import PuduLangSmf.Core.Security as Security
+import PuduLangSmf as Smf
+import PuduLangSmf.Web.Hydration as Hydration
+import PuduLangValidator.Validator as Validator
+
+/// Characters that break naive JSON or HTML embedding: quotes, escapes, tag delimiters, line separators, and multibyte text.
+const HOSTILE: Str = "ab</script>\"'&\\\n\t\{\}[]:,\u{2028}\u{2029}é漢😀 "
+
+/// Text every first value starts with, so each snapshot carries a script terminator and a line separator.
+const LEAD: Str = "</script><!--\u{2028}"
+
+/// Generated snapshots per property.
+const CASES: Int = 64
+
+/// Signals per generated snapshot.
+const ENTRIES: Int = 6
+
+/// Longest generated value, in characters.
+const MAX_VALUE: Int = 24
+
+/// Fixed seed, so a failing case reproduces.
+const SEED: UInt64 = 20261207u64
+
+/** @Test.HydrationRoundTrip.RoundTripFacts — snapshots that decoded, matched their pairs, and re-encoded byte for byte */
+type RoundTripFacts = { decoded: Int, matched: Int, stable: Int, empty: Bool }
+
+/** @Test.HydrationRoundTrip.ScriptFacts — embedded snapshots with one terminator, no raw separators, and a decodable payload */
+type ScriptFacts = { oneClose: Int, noSeparators: Int, decoded: Int }
+
+/// Every generated snapshot decodes to its pairs and re-encodes to the same text.
+fn roundTripSchema() -> Validator.Validator[RoundTripFacts] {
+  Security.schema([
+      Security.check("decoded", |f: RoundTripFacts| f.decoded, |n: Int| n == CASES, "SnapshotDecodes", "Every snapshot must decode as JSON."),
+      Security.check("matched", |f: RoundTripFacts| f.matched, |n: Int| n == CASES, "PairsSurvive", "Decoded names and values must equal the original pairs."),
+      Security.check("stable", |f: RoundTripFacts| f.stable, |n: Int| n == CASES, "ReencodeStable", "Re-encoding decoded pairs must reproduce the snapshot."),
+      Security.check("empty", |f: RoundTripFacts| f.empty, |b: Bool| b, "EmptySurvives", "An empty snapshot must round-trip to no pairs.")
+    ])
+}
+
+/// Every embedded snapshot closes its script once, hides line separators, and still decodes.
+fn scriptSchema() -> Validator.Validator[ScriptFacts] {
+  Security.schema([
+      Security.check("oneClose", |f: ScriptFacts| f.oneClose, |n: Int| n == CASES, "SingleTerminator", "Only the element's own closing tag may end the script."),
+      Security.check("noSeparators", |f: ScriptFacts| f.noSeparators, |n: Int| n == CASES, "SeparatorsEscaped", "Raw U+2028 and U+2029 must not reach the page."),
+      Security.check("decoded", |f: ScriptFacts| f.decoded, |n: Int| n == CASES, "PayloadDecodes", "The embedded payload must decode to the original pairs.")
+    ])
+}
+
+/// Generates one snapshot's `(name, value)` pairs; names are unique by position.
+fn generate(start: &Random.Generator) -> (Random.Generator, Array[(Str, Str)]) {
+  var g = *start
+  var pairs: Array[(Str, Str)] = []
+  var i = 0
+
+  while i < ENTRIES {
+    let named = Random.identifier(&g, 8)
+    let sized = Random.below(&named[0], MAX_VALUE)
+    let valued = Random.text(&sized[0], sized[1], HOSTILE)
+    let lead = if i == 0 { LEAD } else { "" }
+
+    g = valued[0]
+    pairs = pairs.push(("s" + show(i) + named[1], lead + valued[1]))
+    i = i + 1
+  }
+
+  (g, pairs)
+}
+
+/// Encodes pairs as a snapshot from a fresh runtime, so equal pairs give equal text.
+fn encodeFresh(pairs: &Array[(Str, Str)]) -> Str {
+  let env = Smf.createEnvironment("hydration-round-trip", [])
+
+  Hydration.encodeSnapshot(&env.rt, &Hydration.fromPairs(&env.rt, "state", pairs))
+}
+
+/// Renders pairs as the hydration script element from a fresh runtime.
+fn scriptFresh(pairs: &Array[(Str, Str)]) -> Str {
+  let env = Smf.createEnvironment("hydration-script", [])
+
+  H.render(&Hydration.stateScript(&env.rt, &Hydration.fromPairs(&env.rt, "state", pairs)))
+}
+
+/// Reads one decoded signal entry back as a pair.
+fn pairOf(item: &Json.Json) -> Option[(Str, Str)] {
+  let name = Json.field(item, "name") ?
+  let value = Json.field(item, "value") ?
+  let nameText = Json.asText(&name) ?
+  let valueText = Json.asText(&value) ?
+
+  Some((nameText, valueText))
+}
+
+/// Reads every signal entry of a decoded snapshot.
+fn pairsIn(doc: &Json.Json) -> Option[Array[(Str, Str)]] {
+  let signals = Json.field(doc, "signals") ?
+  let items = Json.asList(&signals) ?
+  var out: Array[(Str, Str)] = []
+
+  for item in items {
+    let pair = pairOf(&item) ?
+
+    out = out.push(pair)
+  }
+
+  Some(out)
+}
+
+/// Decodes snapshot text back to its pairs.
+fn decodePairs(text: Str) -> Option[Array[(Str, Str)]] {
+  match Json.decode(text) {
+    case Ok(doc) => pairsIn(&doc)
+    case Err(_) => None
+  }
+}
+
+/// The payload between the script's opening tag and its first closing tag.
+fn payloadOf(rendered: Str) -> Str {
+  let head = rendered.split("</script>")[0]
+  let pieces = head.split(">")
+
+  pieces[pieces.length() - 1]
+}
+
+/// Whether rendered markup carries a raw line or paragraph separator.
+fn hasSeparator(rendered: Str) -> Bool { rendered.contains("\u{2028}") || rendered.contains("\u{2029}") }
+
+/// Verifies generated snapshots decode to their pairs and re-encode identically.
+fn checkRoundTrip() -> Bool {
+  var g = Random.fromSeed(SEED)
+  var decoded = 0
+  var matched = 0
+  var stable = 0
+  var n = 0
+
+  while n < CASES {
+    let made = generate(&g)
+    let text = encodeFresh(&made[1])
+
+    g = made[0]
+
+    if let Some(back) = decodePairs(text) {
+      decoded = decoded + 1
+      if back == made[1] { matched = matched + 1 }
+      if encodeFresh(&back) == text { stable = stable + 1 }
+    }
+
+    n = n + 1
+  }
+
+  let none: Array[(Str, Str)] = []
+  let facts = RoundTripFacts{decoded: decoded, matched: matched, stable: stable, empty: decodePairs(encodeFresh(&none)) == Some(none)}
+
+  Validator.validate(&roundTripSchema(), facts).isValid
+}
+
+/// Verifies embedded snapshots cannot end the script early and still decode.
+fn checkScriptEmbedding() -> Bool {
+  var g = Random.fromSeed(SEED + 1u64)
+  var oneClose = 0
+  var noSeparators = 0
+  var decoded = 0
+  var n = 0
+
+  while n < CASES {
+    let made = generate(&g)
+    let rendered = scriptFresh(&made[1])
+
+    g = made[0]
+    if rendered.split("</script>").length() == 2 { oneClose = oneClose + 1 }
+    if !hasSeparator(rendered) { noSeparators = noSeparators + 1 }
+    if decodePairs(payloadOf(rendered)) == Some(made[1]) { decoded = decoded + 1 }
+    n = n + 1
+  }
+
+  let facts = ScriptFacts{oneClose: oneClose, noSeparators: noSeparators, decoded: decoded}
+
+  Validator.validate(&scriptSchema(), facts).isValid
+}
+
+/// Runs the hydration round-trip suite.
+fn main() -> Int {
+  let checks = Test.suite("HydrationRoundTrip", &[
+      Test.that("Generated hostile snapshots decode to their pairs and re-encode identically", checkRoundTrip()),
+      Test.that("Embedded snapshots close the script once, hide separators, and still decode", checkScriptEmbedding())
+    ])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}
