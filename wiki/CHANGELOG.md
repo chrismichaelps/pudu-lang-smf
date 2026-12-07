@@ -5,6 +5,14 @@ tags: [changelog]
 
 # Changelog
 
+## 2026-12-07 — Search Console and Icons
+
+- Registered `https://www.pudu-lang-smf.dev/` in Google Search Console twice: the URL-prefix property verifies with the HTML file `website/template/public/google11241fb94e6b9621.html`, and the domain property `pudu-lang-smf.dev` verifies with the DNS TXT record at the registrar.
+- The verification file and its `google-site-verification` meta tag stay in the build, so verification survives redeploys.
+- Submitted `sitemap.xml`; Search Console read all 169 pages with status Correcto, and the homepage is indexed.
+- `favicon.ico` is generated from `logo.png` at 48, 32, and 16 pixels and served beside the existing 48 and 192 PNG icons; the head names the ICO, both PNG sizes, the Apple touch icon, the manifest, and the sitemap.
+- Social metadata gains `og:image:alt` and `twitter:image:alt`.
+
 ## 2026-12-07 — v0.1.0 Pre-release
 
 - The release-notes/ folder holds the history, starting with v0.1.0.

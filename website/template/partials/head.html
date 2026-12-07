@@ -3,6 +3,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{title}}{{#siteTitle}} | {{siteTitle}}{{/siteTitle}}</title>
 <meta name="generator" content="pudu-lang-docgen">
+<meta name="google-site-verification" content="Joim6tebGi9E5UyIu63HBTg9NKgtn1vB72T8J09xnhQ">
 {{#description}}<meta name="description" content="{{description}}">{{/description}}
 {{#keywords}}<meta name="keywords" content="{{keywords}}">{{/keywords}}
 {{#author}}<meta name="author" content="{{author}}">{{/author}}
@@ -14,20 +15,23 @@
 <meta property="og:site_name" content="{{siteName}}">
 {{#description}}<meta property="og:description" content="{{description}}">{{/description}}
 {{#canonical}}<meta property="og:url" content="{{canonical}}">{{/canonical}}
-{{#image}}<meta property="og:image" content="{{image}}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">{{/image}}
+{{#image}}<meta property="og:image" content="{{image}}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="Pudu SMF — Pudu State Management Foundation">{{/image}}
 {{#lang}}<meta property="og:locale" content="{{lang}}">{{/lang}}
 <meta name="twitter:card" content="{{#image}}summary_large_image{{/image}}{{^image}}summary{{/image}}">
 <meta name="twitter:title" content="{{title}}">
 {{#description}}<meta name="twitter:description" content="{{description}}">{{/description}}
-{{#image}}<meta name="twitter:image" content="{{image}}">{{/image}}
+{{#image}}<meta name="twitter:image" content="{{image}}"><meta name="twitter:image:alt" content="Pudu SMF — Pudu State Management Foundation">{{/image}}
 {{#extraMeta}}<meta name="{{name}}" content="{{content}}">
 {{/extraMeta}}
 <meta name="color-scheme" content="light dark">
 <meta name="view-transition" content="same-origin">
 {{#themeColor}}<meta name="theme-color" content="{{themeColor}}">{{/themeColor}}
-{{#favicon}}<link rel="icon" href="{{favicon}}">{{/favicon}}
-{{#touchIcon}}<link rel="apple-touch-icon" href="{{touchIcon}}">{{/touchIcon}}
+{{#favicon}}<link rel="icon" type="image/png" sizes="48x48" href="{{favicon}}">{{/favicon}}
+<link rel="icon" href="{{root}}favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="192x192" href="{{root}}logo.png">
+{{#touchIcon}}<link rel="apple-touch-icon" sizes="192x192" href="{{touchIcon}}">{{/touchIcon}}
 <link rel="manifest" href="{{root}}site.webmanifest">
+<link rel="sitemap" type="application/xml" href="{{root}}sitemap.xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600&family=Inter:wght@400;500;600&family=DM+Mono:ital@0;1&display=swap">
