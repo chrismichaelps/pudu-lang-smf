@@ -7,12 +7,14 @@ import Std.Map as Map
 import Std.Result as Result
 import Std.Sync as Sync
 import Std.Test as Test
+import PuduLangSmf.Core.Callback {Callback, CallbackOf}
 import PuduLangSmf.Core.DestroyRef as DestroyRef
 import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Di.Token as Token
 import PuduLangSmf.Signals.Signal as Signal
 import PuduLangSmf as Smf
+import PuduLangSmf.Testing.Fixtures as Fixtures
 import PuduLangSmf.Testing.TestBed as TestBed
 import PuduLangSmf.Web.Component as Component
 import PuduLangValidator.Validator as Validator
@@ -39,7 +41,7 @@ fn mountSchema() -> Validator.Validator[MountFacts] {
       Security.check("dirtyFlush", |f: MountFacts| f.dirtyFlush, |n: Int| n == 1, "DirtyFlush", "A dirty flush must run the changed effect."),
       Security.check("afterRuns", |f: MountFacts| f.afterRuns, |n: Int| n == 2, "EffectRerun", "The effect must have run twice."),
       Security.check("html", |f: MountFacts| f.html, |html: Str| html.contains("Ready"), "MountedLabel", "A mounted component must read bed providers."),
-      Security.check("destroyed", |f: MountFacts| f.destroyed, |b: Bool| b, "BedDestroyed", "Destroying the bed must destroy its environment.")
+      Security.check("destroyed", |f: MountFacts| f.destroyed, Fixtures.holds, "BedDestroyed", "Destroying the bed must destroy its environment.")
     ])
 }
 
@@ -66,7 +68,7 @@ fn checkMountAndFlush() -> Bool {
   var bed = TestBed.configure("widget", [Injector.useValue(&labelTok, "Ready")])
   let count = Smf.signal(&bed.env, 1)
   let runs = Sync.counter(0)
-  let eff = Smf.effect(&bed.env, fn(_onCleanup: fn(fn() -> ()) -> ()) -> () {
+  let eff = Smf.effect(&bed.env, fn(_onCleanup: CallbackOf[Callback]) -> () {
       let _v = Signal.get(&count)
       let _n = Sync.increment(&runs, 1)
     })

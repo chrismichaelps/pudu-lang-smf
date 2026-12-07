@@ -29,6 +29,10 @@ export fn showIf(condition: Bool, node: H.Node) -> H.Node {
   if condition { node } else { H.nothing() }
 }
 
+/** @Smf.Web.Template.ItemRenderer — renders one list item given its index */
+@since("0.1.0")
+export type ItemRenderer[T] = fn(&T, Int) -> H.Node
+
 /// Declarative keyed list rendering with mandatory `keyOf` tracking (`data-smf-key`) and an `emptyNode` fallback.
 ///
 /// @param items      items to render in order
@@ -40,7 +44,7 @@ export fn showIf(condition: Bool, node: H.Node) -> H.Node {
 export fn each[T](
   items: &Array[T],
   keyOf: KeyOf[T],
-  renderItem: fn(&T, Int) -> H.Node,
+  renderItem: ItemRenderer[T],
   emptyNode: H.Node
 ) -> Array[H.Node] {
   if items.isEmpty() { return [emptyNode] }

@@ -20,7 +20,8 @@ declarative HTML control flow (when, each with track key, switchOn, classMap)
 ```pudu
 export fn when(condition: Bool, thenNode: H.Node, elseNode: H.Node) -> H.Node
 export fn showIf(condition: Bool, node: H.Node) -> H.Node
-export fn each[T](items: &Array[T], keyOf: KeyOf[T], renderItem: fn(&T, Int) -> H.Node, emptyNode: H.Node) -> Array[H.Node]
+export type ItemRenderer[T] = fn(&T, Int) -> H.Node
+export fn each[T](items: &Array[T], keyOf: KeyOf[T], renderItem: ItemRenderer[T], emptyNode: H.Node) -> Array[H.Node]
 export fn switchOn(key: Str, branches: &Map[Str, Thunk[H.Node]], fallback: Thunk[H.Node]) -> H.Node
 export fn letBind[T](value: T, render: Mapper[T, H.Node]) -> H.Node
 export fn classMap(entries: &Array[(Str, Bool)]) -> Str
@@ -43,7 +44,11 @@ Implements `PuduLangSmf.Web.Template` within its assigned pure dependency layer,
 - **Q:** Why do signatures use the shared Callback types?
   **A:** Signatures use the shared Callback types so each function-typed parameter reads by its role.
 
+## Related
+
+- [[src/PuduLangSmf/Core/Callback]] — `KeyOf`, `Mapper`, and `Thunk` aliases.
+
 ## Referenced by
 
+[[src/PuduLangSmf/Core/Callback]]
 [[src/PuduLangSmf/Web/_MOC]]
-

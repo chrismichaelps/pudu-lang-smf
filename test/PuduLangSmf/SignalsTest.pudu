@@ -6,6 +6,7 @@ import Std.Io as Io
 import Std.Result as Result
 import Std.Sync as Sync
 import Std.Test as Test
+import PuduLangSmf.Core.Callback {Callback, CallbackOf}
 import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Signals.Binding as Binding
@@ -15,6 +16,7 @@ import PuduLangSmf.Signals.Linked as Linked
 import PuduLangSmf.Signals.Signal as Signal
 import PuduLangSmf.Signals.Track as Track
 import PuduLangSmf as Smf
+import PuduLangSmf.Testing.Fixtures as Fixtures
 import PuduLangValidator.Validator as Validator
 
 /** @Test.Signals.DiamondFacts — diamond reads before, at, and after an equal write, plus the derivation count */
@@ -62,10 +64,10 @@ fn linkedSchema() -> Validator.Validator[LinkedFacts] {
 /// Effects rerun only on tracked reads, run every cleanup, and stop with their injector.
 fn effectSchema() -> Validator.Validator[EffectFacts] {
   Security.schema([
-      Security.check("ranOnIgnored", |f: EffectFacts| f.ranOnIgnored, |b: Bool| !b, "UntrackedRead", "An untracked read must not rerun the effect."),
-      Security.check("ranOnTracked", |f: EffectFacts| f.ranOnTracked, |b: Bool| b, "TrackedRead", "A tracked read must rerun the effect."),
+      Security.check("ranOnIgnored", |f: EffectFacts| f.ranOnIgnored, Fixtures.fails, "UntrackedRead", "An untracked read must not rerun the effect."),
+      Security.check("ranOnTracked", |f: EffectFacts| f.ranOnTracked, Fixtures.holds, "TrackedRead", "A tracked read must rerun the effect."),
       Security.check("runs", |f: EffectFacts| f.runs, |n: Int| n == 2, "EffectRuns", "The effect must run once initially and once per tracked change."),
-      Security.check("destroyed", |f: EffectFacts| f.destroyed, |b: Bool| b, "EffectDestroyed", "Destroying the injector must destroy the effect."),
+      Security.check("destroyed", |f: EffectFacts| f.destroyed, Fixtures.holds, "EffectDestroyed", "Destroying the injector must destroy the effect."),
       Security.check("cleanups", |f: EffectFacts| f.cleanups, |n: Int| n == 2, "EffectCleanups", "Every run's cleanup must execute.")
     ])
 }
@@ -77,8 +79,8 @@ fn bindingSchema() -> Validator.Validator[BindingFacts] {
       Security.check("beforeBind", |f: BindingFacts| f.beforeBind, |v: Result[Int, Str]| v != Ok(42), "RequiredUnbound", "A required input must not read before binding."),
       Security.check("afterBind", |f: BindingFacts| f.afterBind, |v: Result[Int, Str]| v == Ok(42), "RequiredBound", "A bound input must read its value."),
       Security.check("emitted", |f: BindingFacts| f.emitted, |v: Str| v == "ok", "OutputEmit", "An output must reach its subscriber."),
-      Security.check("model", |f: BindingFacts| f.model, |b: Bool| b, "ModelSet", "setModel must update the model."),
-      Security.check("modelChange", |f: BindingFacts| f.modelChange, |b: Bool| b, "ModelChange", "setModel must announce the change.")
+      Security.check("model", |f: BindingFacts| f.model, Fixtures.holds, "ModelSet", "setModel must update the model."),
+      Security.check("modelChange", |f: BindingFacts| f.modelChange, Fixtures.holds, "ModelChange", "setModel must announce the change.")
     ])
 }
 
@@ -95,7 +97,7 @@ fn trackSchema() -> Validator.Validator[Track.TrackDiff[Str]] {
 /// Parallel updates finish and none is lost.
 fn updateSchema() -> Validator.Validator[UpdateFacts] {
   Security.schema([
-      Security.check("ran", |f: UpdateFacts| f.ran, |b: Bool| b, "WorkersRan", "Every worker must finish."),
+      Security.check("ran", |f: UpdateFacts| f.ran, Fixtures.holds, "WorkersRan", "Every worker must finish."),
       Security.check("total", |f: UpdateFacts| f.total, |n: Int| n == 1600, "NoLostWrite", "Every update must land.")
     ])
 }
@@ -147,11 +149,11 @@ fn checkEffectAndDestroy() -> Bool {
   let count = Smf.signal(&env, 1)
   let ignored = Smf.signal(&env, 100)
   let cleanups = Sync.counter(0)
-  let eff = Smf.effect(&env, fn(onCleanup: fn(fn() -> ()) -> ()) -> () {
+  let eff = Smf.effect(&env, fn(onCleanup: CallbackOf[Callback]) -> () {
       let _ = Signal.get(&count)
       let _ = Smf.untracked(&env, fn() -> Int { Signal.get(&ignored) })
 
-      onCleanup(fn() -> () { let _ = Sync.increment(&cleanups, 1) })
+      onCleanup(Fixtures.bump(cleanups, 1))
     })
   Signal.set(&ignored, 200)
   let didRunIgnored = Effect.sync(&eff)

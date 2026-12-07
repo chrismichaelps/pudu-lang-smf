@@ -49,8 +49,12 @@ export type Spec = {
   onInit: CallbackOf[&Context],
   afterRender: CallbackOf[&Context],
   onDestroy: Callback,
-  template: fn(&Context) -> H.Node
+  template: Renderer
 }
+
+/** @Smf.Web.Component.Renderer — renders a component body from its `Context` */
+@since("0.1.0")
+export type Renderer = fn(&Context) -> H.Node
 
 /** @Smf.Web.Component.ComponentRef — mounted component instance owning its host Injector, DestroyRef, and rendered node
  *
@@ -80,7 +84,7 @@ fn noopDestroy() -> () { () }
 /// @param template renders the body from the active `Context`
 /// @returns a `Spec` with empty providers/hostAttrs, no styles, and no-op hooks
 @since("0.1.0")
-export fn define(selector: Str, template: fn(&Context) -> H.Node) -> Spec {
+export fn define(selector: Str, template: Renderer) -> Spec {
   Spec {
     selector: selector,
     providers: [],

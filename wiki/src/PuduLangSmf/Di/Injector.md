@@ -22,6 +22,7 @@ export type DiError
 export type Factory[T] = fn(&Injector) -> T
 export type Provider
 export type Injector
+# private (not exported): type Deliver = fn(&Injector, Str, Int) -> Result[(), DiError]
 export fn useValue[T](tok: &Token.InjectionToken[T], value: T) -> Provider
 export fn useFactory[T](tok: &Token.InjectionToken[T], make: Factory[T]) -> Provider
 export fn useExisting[T](tok: &Token.InjectionToken[T], target: &Token.InjectionToken[T]) -> Provider
@@ -66,7 +67,21 @@ A `Provider` is an erased recipe; `buildLayer` calls its `bind` once per layer, 
 - **Q:** Why does Provider no longer have a multi field?
   **A:** `Kind.ProviderKind` alone decides single versus multi dispatch, so a separate flag could disagree with the kind. _Rejected:_ a redundant `multi` field on Provider.
 
+## Related
+
+- [[src/PuduLangSmf/Web/Router]] — the router resolves route-scoped providers through this injector.
+- [[src/PuduLangSmf/Web/Route]] — route definitions carry the providers for a route child injector.
+- [[src/PuduLangSmf/Core/Callback]] — `Thunk` for default factories.
+- [[src/PuduLangSmf/Constants/Limits]] — `MAX_ALIAS_DEPTH`.
+- [[src/PuduLangSmf/Testing/Fixtures]] — provides named injector factories for specs.
+- [[src/PuduLangSmf]] — the facade builds environments with this module.
+
 ## Referenced by
 
+[[src/PuduLangSmf/Constants/Limits]]
+[[src/PuduLangSmf/Core/Callback]]
 [[src/PuduLangSmf/Di/_MOC]]
-
+[[src/PuduLangSmf/Testing/Fixtures]]
+[[src/PuduLangSmf/Web/Route]]
+[[src/PuduLangSmf/Web/Router]]
+[[src/PuduLangSmf]]

@@ -3,8 +3,11 @@
 @unstable("http-resource")
 module PuduLangSmf.Resource.HttpResource
 
+import Std.Concurrent.Cancel as Cancel
 import PuduLangHttpClient.Client as HttpClientImpl
 import PuduLangHttpClient as HttpClient
+import PuduLangHttpClient.Request as HttpRequest
+import PuduLangHttpClient.Response as HttpResponse
 import PuduLangSmf.Core.Epoch as Epoch
 import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Resource.Resource as Resource
@@ -38,36 +41,40 @@ export fn create(rt: &Epoch.Runtime, name: Str, client: HttpClientImpl.Client, u
   HttpResource{client: client, url: url, resource: Resource.create(rt, name)}
 }
 
-/// Fetches the current reactive URL via `PuduLangHttpClient` and commits the outcome into the resource signals.
+/// Starts a background `GET` of the current reactive URL, superseding any load in flight.
 ///
 /// @param httpRes HTTP resource to reload; unsafe URLs fail without a request
+/// @returns the pending load, or `None` when the URL is empty
 @since("0.1.0")
 @unstable("http-resource")
-export fn reload(httpRes: &HttpResource) -> () {
+export fn reload(httpRes: &HttpResource) -> Option[Resource.Pending] {
   let target = Signal.read(&httpRes.url)
 
-  if target.isEmpty() { return () }
-
-  if !Security.isSafeHttpUrl(target) {
-    Resource.load(&httpRes.resource, fn() -> Result[Str, Str] { Err("Unsafe HTTP URL rejected: " + target) })
-
-    return ()
-  }
+  if target.isEmpty() { return None }
 
   let client = httpRes.client
 
-  Resource.load(&httpRes.resource, fn() -> Result[Str, Str] {
-      match HttpClientImpl.getText(&client, target) {
-        case Ok(body) => Ok(body)
-        case Err(failure) => Err(HttpClient.describe(&failure))
-      }
-    })
+  Some(Resource.fetch(&httpRes.resource, fn(stop: Cancel.Token) -> Result[Str, Str] {
+        if !Security.isSafeHttpUrl(target) { return Err("Unsafe HTTP URL rejected: " + target) }
+
+        match bodyText(&client, target, stop) {
+          case Ok(body) => Ok(body)
+          case Err(failure) => Err(HttpClient.describe(&failure))
+        }
+      }))
 }
 
-/// Returns the underlying `ResourceRef[Str]` for reading `.value()`, `.status()`, `.isLoading()`, and `.error()`.
+/// The body of a successful `GET` to `target`, cancelled when `stop` fires.
+fn bodyText(client: &HttpClientImpl.Client, target: Str, stop: Cancel.Token) -> HttpClient.Outcome[Str] {
+  let response = HttpResponse.ensureSuccess(HttpClientImpl.sendWith(client, HttpRequest.get(target), stop) ?) ?
+
+  HttpResponse.text(&response)
+}
+
+/// The underlying resource exposing status, value, and error reads.
 ///
-/// @param httpRes HTTP resource whose state is exposed
-/// @returns the underlying reactive resource
+/// @param httpRes HTTP resource to expose
+/// @returns the resource the HTTP loads commit into
 @since("0.1.0")
 @unstable("http-resource")
 export fn asResource(httpRes: &HttpResource) -> Resource.ResourceRef[Str] { httpRes.resource }

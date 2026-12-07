@@ -20,8 +20,9 @@ writable derived LinkedSignal[S, T] that auto-resets when its source changes
 ```pudu
 export type Previous[S, T]
 export type LinkedSignal[S, T]
-export fn create[S, T](rt: &Epoch.Runtime, source: Signal.Signal[S], compute: fn(S, Option[Previous[S, T]]) -> T) -> LinkedSignal[S, T]
-export fn createWith[S, T](rt: &Epoch.Runtime, source: Signal.Signal[S], compute: fn(S, Option[Previous[S, T]]) -> T, equal: Equality[T]) -> LinkedSignal[S, T]
+export type Compute[S, T] = fn(S, Option[Previous[S, T]]) -> T
+export fn create[S, T](rt: &Epoch.Runtime, source: Signal.Signal[S], compute: Compute[S, T]) -> LinkedSignal[S, T]
+export fn createWith[S, T](rt: &Epoch.Runtime, source: Signal.Signal[S], compute: Compute[S, T], equal: Equality[T]) -> LinkedSignal[S, T]
 export fn peek[S, T](linked: &LinkedSignal[S, T]) -> T
 export fn version[S, T](linked: &LinkedSignal[S, T]) -> Int
 export fn get[S, T](linked: &LinkedSignal[S, T]) -> T
@@ -46,6 +47,13 @@ Implements `PuduLangSmf.Signals.Linked` within its assigned pure dependency laye
 - **Q:** Why do signatures use the shared Callback types?
   **A:** Signatures use the shared Callback types so each function-typed parameter reads by its role.
 
+## Related
+
+- [[src/PuduLangSmf/Core/Callback]] — `Equality` and `Transform` aliases.
+- [[src/PuduLangSmf]] — the facade's `linkedSignal` takes `Linked.Compute`.
+
 ## Referenced by
 
+[[src/PuduLangSmf/Core/Callback]]
 [[src/PuduLangSmf/Signals/_MOC]]
+[[src/PuduLangSmf]]

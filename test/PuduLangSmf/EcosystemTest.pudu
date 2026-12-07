@@ -17,6 +17,7 @@ import PuduLangSmf.Signals.Computed as Computed
 import PuduLangSmf as Smf
 import PuduLangSmf.Store.Entities as Entities
 import PuduLangSmf.Store.SignalStore as SignalStore
+import PuduLangSmf.Testing.Fixtures as Fixtures
 import PuduLangValidator.Rule as Rule
 import PuduLangValidator.Rules.Text as TextRules
 import PuduLangValidator.Validator as Validator
@@ -58,8 +59,8 @@ type FormFacts = { initialValid: Bool, initialEmailInvalid: Bool, finalValid: Bo
 /// Stale generations are refused, reloads keep the last value, and retries recover.
 fn resourceSchema() -> Validator.Validator[ResourceFacts] {
   Security.schema([
-      Security.check("staleAccepted", |f: ResourceFacts| f.staleAccepted, |b: Bool| !b, "StaleRefused", "A superseded generation must not resolve."),
-      Security.check("freshAccepted", |f: ResourceFacts| f.freshAccepted, |b: Bool| b, "FreshAccepted", "The current generation must resolve."),
+      Security.check("staleAccepted", |f: ResourceFacts| f.staleAccepted, Fixtures.fails, "StaleRefused", "A superseded generation must not resolve."),
+      Security.check("freshAccepted", |f: ResourceFacts| f.freshAccepted, Fixtures.holds, "FreshAccepted", "The current generation must resolve."),
       Security.check("reloadingStatus", |f: ResourceFacts| f.reloadingStatus, |s: Kind.ResourceStatus| s == Kind.Reloading, "Reloading", "A load after a value must report Reloading."),
       Security.check("reloadingValue", |f: ResourceFacts| f.reloadingValue, |v: Option[Str]| v == Some("fresh"), "ReloadKeepsValue", "Reloading must keep the last value."),
       Security.check("failedStatus", |f: ResourceFacts| f.failedStatus, |s: Kind.ResourceStatus| s == Kind.Failed, "Failed", "A failed load must report Failed."),
@@ -77,9 +78,9 @@ fn storeSchema() -> Validator.Validator[StoreFacts] {
       Security.check("accepted", |f: StoreFacts| f.accepted, |o: Messaging.Outcome[Int, Str]| o == Ok(5), "DispatchAccepted", "A succeeding handler must apply its state."),
       Security.check("refused", |f: StoreFacts| f.refused, |o: Messaging.Outcome[Int, Str]| o == Err(Messaging.Refused("forbidden")), "DispatchRefused", "A refusing handler must report its reason."),
       Security.check("beforeUndo", |f: StoreFacts| f.beforeUndo, |n: Int| n == 10, "SelectorBefore", "The selector must follow the state."),
-      Security.check("undone", |f: StoreFacts| f.undone, |b: Bool| b, "Undo", "Undo must succeed with history."),
+      Security.check("undone", |f: StoreFacts| f.undone, Fixtures.holds, "Undo", "Undo must succeed with history."),
       Security.check("afterUndo", |f: StoreFacts| f.afterUndo, |n: Int| n == 2, "SelectorUndo", "Undo must restore the previous state."),
-      Security.check("redone", |f: StoreFacts| f.redone, |b: Bool| b, "Redo", "Redo must succeed after undo."),
+      Security.check("redone", |f: StoreFacts| f.redone, Fixtures.holds, "Redo", "Redo must succeed after undo."),
       Security.check("afterRedo", |f: StoreFacts| f.afterRedo, |n: Int| n == 10, "SelectorRedo", "Redo must reapply the undone state."),
       Security.check("actions", |f: StoreFacts| f.actions, |xs: Array[Str]| xs == ["inc", "add-4"], "ActionLog", "Only applied actions may be logged."),
       Security.check("entityCount", |f: StoreFacts| f.entityCount, |n: Int| n == 1, "EntityCount", "Removing an entity must shrink the collection."),
@@ -90,12 +91,12 @@ fn storeSchema() -> Validator.Validator[StoreFacts] {
 /// The form starts invalid and becomes valid, dirty, and touched after edits.
 fn formSchema() -> Validator.Validator[FormFacts] {
   Security.schema([
-      Security.check("initialValid", |f: FormFacts| f.initialValid, |b: Bool| !b, "InitialInvalid", "Empty required fields must fail validation."),
-      Security.check("initialEmailInvalid", |f: FormFacts| f.initialEmailInvalid, |b: Bool| b, "EmailInvalid", "The empty email must be invalid."),
-      Security.check("finalValid", |f: FormFacts| f.finalValid, |b: Bool| b, "FinalValid", "Valid edits must pass validation."),
-      Security.check("emailValid", |f: FormFacts| f.email.valid, |b: Bool| b, "EmailValid", "The edited email must be valid."),
-      Security.check("emailDirty", |f: FormFacts| f.email.dirty, |b: Bool| b, "EmailDirty", "An edited field must be dirty."),
-      Security.check("emailTouched", |f: FormFacts| f.email.touched, |b: Bool| b, "EmailTouched", "A touched field must report touched.")
+      Security.check("initialValid", |f: FormFacts| f.initialValid, Fixtures.fails, "InitialInvalid", "Empty required fields must fail validation."),
+      Security.check("initialEmailInvalid", |f: FormFacts| f.initialEmailInvalid, Fixtures.holds, "EmailInvalid", "The empty email must be invalid."),
+      Security.check("finalValid", |f: FormFacts| f.finalValid, Fixtures.holds, "FinalValid", "Valid edits must pass validation."),
+      Security.check("emailValid", |f: FormFacts| f.email.valid, Fixtures.holds, "EmailValid", "The edited email must be valid."),
+      Security.check("emailDirty", |f: FormFacts| f.email.dirty, Fixtures.holds, "EmailDirty", "An edited field must be dirty."),
+      Security.check("emailTouched", |f: FormFacts| f.email.touched, Fixtures.holds, "EmailTouched", "A touched field must report touched.")
     ])
 }
 

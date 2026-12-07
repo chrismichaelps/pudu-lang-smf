@@ -8,6 +8,7 @@ import Std.Map as Map
 import Std.Result as Result
 import Std.Sync as Sync
 import Std.Test as Test
+import PuduLangSmf.Core.Callback {Thunk}
 import PuduLangSmf.Core.DestroyRef as DestroyRef
 import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
@@ -16,8 +17,10 @@ import PuduLangSmf.Signals.Computed as Computed
 import PuduLangSmf.Signals.Pipe as Pipe
 import PuduLangSmf.Signals.Signal as Signal
 import PuduLangSmf as Smf
+import PuduLangSmf.Testing.Fixtures as Fixtures
 import PuduLangSmf.Web.Component as Component
 import PuduLangSmf.Web.Directive as Directive
+import PuduLangSmf.Web.Route as Route
 import PuduLangSmf.Web.Router as Router
 import PuduLangSmf.Web.Template as Template
 import PuduLangValidator.Validator as Validator
@@ -87,7 +90,7 @@ fn rejectedSchema() -> Validator.Validator[RejectedFacts] {
 /// Unregistered hooks never run, kept hooks run once, and late registrations run immediately.
 fn unregisterSchema() -> Validator.Validator[UnregisterFacts] {
   Security.schema([
-      Security.check("distinctIds", |f: UnregisterFacts| f.kept != f.removed, |b: Bool| b, "DistinctIds", "Each registration must get its own ID."),
+      Security.check("distinctIds", |f: UnregisterFacts| f.kept != f.removed, Fixtures.holds, "DistinctIds", "Each registration must get its own ID."),
       Security.check("late", |f: UnregisterFacts| f.late, |id: Int| id == DestroyRef.RAN_IMMEDIATELY, "LateRuns", "Registering after destroy must run immediately."),
       Security.check("total", |f: UnregisterFacts| f.total, |n: Int| n == 110, "HookTotal", "Only the kept and late hooks may run.")
     ])
@@ -123,10 +126,10 @@ fn checkRouter() -> Bool {
   let roleTok = Token.create[Str]("route.role", "Route Role")
   let env = Smf.createEnvironment("router-app", [Injector.useValue(&roleTok, "guest")])
   let routes = [
-    Router.route("/", "Home", fn(_ctx: &Router.RouteContext) -> H.Node { H.h1().says("Home") }),
-    Router.redirect("/legacy", "/users/42?tab=billing"),
-    Router.Route {
-      ..Router.route("/users/:id", "User Profile", fn(ctx: &Router.RouteContext) -> H.Node {
+    Route.route("/", "Home", fn(_ctx: &Route.RouteContext) -> H.Node { H.h1().says("Home") }),
+    Route.redirect("/legacy", "/users/42?tab=billing"),
+    Route.Route {
+      ..Route.route("/users/:id", "User Profile", fn(ctx: &Route.RouteContext) -> H.Node {
           let uid = Map.getOr(&ctx.params, "id", "")
           let tab = Map.getOr(&ctx.query, "tab", "overview")
           let bio = Map.getOr(&ctx.data, "bio", "")
@@ -138,11 +141,11 @@ fn checkRouter() -> Bool {
           H.article().says(uid + ":" + tab + ":" + bio + ":" + role)
         }),
       providers: [Injector.useValue(&roleTok, "member")],
-      resolvers: [("bio", fn(ctx: &Router.RouteContext) -> Str { "bio-" + Map.getOr(&ctx.params, "id", "") })]
+      resolvers: [("bio", fn(ctx: &Route.RouteContext) -> Str { "bio-" + Map.getOr(&ctx.params, "id", "") })]
     },
-    Router.Route {
-      ..Router.route("/admin", "Admin", fn(_ctx: &Router.RouteContext) -> H.Node { H.p().says("Secret") }),
-      canActivate: [fn(_ctx: &Router.RouteContext) -> Bool { false }]
+    Route.Route {
+      ..Route.route("/admin", "Admin", Fixtures.page("Secret")),
+      canActivate: [Fixtures.refuse]
     }
   ]
   let router = Smf.createRouter(&env, routes, "/")
@@ -162,16 +165,16 @@ fn checkRouteInjectorLifecycle() -> Bool {
   let svcTok = Token.create[Str]("route.svc", "Route Service")
   let builds = Sync.counter(0)
   let env = Smf.createEnvironment("router-life", [])
-  let readSvc = fn(ctx: &Router.RouteContext) -> Str { Result.unwrapOr(Injector.inject(&ctx.injector, &svcTok), "") }
+  let readSvc = fn(ctx: &Route.RouteContext) -> Str { Result.unwrapOr(Injector.inject(&ctx.injector, &svcTok), "") }
   let routes = [
-    Router.Route {
-      ..Router.route("/a", "A", fn(ctx: &Router.RouteContext) -> H.Node { H.p().says(readSvc(ctx)) }),
+    Route.Route {
+      ..Route.route("/a", "A", fn(ctx: &Route.RouteContext) -> H.Node { H.p().says(readSvc(ctx)) }),
       providers: [Injector.useFactory(&svcTok, fn(_inj: &Injector.Injector) -> Str {
             "svc-" + show(Result.unwrapOr(Sync.increment(&builds, 1), 0))
           })],
-      canDeactivate: [fn(ctx: &Router.RouteContext) -> Bool { readSvc(ctx) == "svc-1" }]
+      canDeactivate: [fn(ctx: &Route.RouteContext) -> Bool { readSvc(ctx) == "svc-1" }]
     },
-    Router.route("/b", "B", fn(_ctx: &Router.RouteContext) -> H.Node { H.p().says("B") })
+    Route.route("/b", "B", Fixtures.page("B"))
   ]
   let router = Smf.createRouter(&env, routes, "/a")
   let first = Html.render(&Router.outlet(&router).html())
@@ -203,9 +206,9 @@ fn checkRouteInjectorLifecycle() -> Bool {
 fn checkRejectedEntryRendersNothing() -> Bool {
   let env = Smf.createEnvironment("router-reject", [])
   let routes = [
-    Router.Route {
-      ..Router.route("/vault", "Vault", fn(_ctx: &Router.RouteContext) -> H.Node { H.p().says("Secret") }),
-      canActivate: [fn(_ctx: &Router.RouteContext) -> Bool { false }]
+    Route.Route {
+      ..Route.route("/vault", "Vault", Fixtures.page("Secret")),
+      canActivate: [Fixtures.refuse]
     }
   ]
   let router = Smf.createRouter(&env, routes, "/vault")
@@ -219,14 +222,14 @@ fn checkRejectedEntryRendersNothing() -> Bool {
 fn checkDestroyRefUnregister() -> Bool {
   let parent = DestroyRef.create()
   let runs = Sync.counter(0)
-  let id = DestroyRef.register(&parent, fn() -> () { let _ = Sync.increment(&runs, 1) })
-  let kept = DestroyRef.register(&parent, fn() -> () { let _ = Sync.increment(&runs, 10) })
+  let id = DestroyRef.register(&parent, Fixtures.bump(runs, 1))
+  let kept = DestroyRef.register(&parent, Fixtures.bump(runs, 10))
 
   DestroyRef.unregister(&parent, id)
   DestroyRef.unregister(&parent, 999)
   DestroyRef.destroy(&parent)
 
-  let late = DestroyRef.register(&parent, fn() -> () { let _ = Sync.increment(&runs, 100) })
+  let late = DestroyRef.register(&parent, Fixtures.bump(runs, 100))
 
   let facts = UnregisterFacts{removed: id, kept: kept, late: late, total: Result.unwrapOr(Sync.count(&runs), 0)}
   let schema = unregisterSchema()
@@ -240,11 +243,11 @@ fn checkTemplateAndDirectives() -> Bool {
   let items = ["alpha", "beta"]
   let listNodes = Template.each(&items, |s: &Str| *s, |s: &Str, idx: Int| H.li().says(show(idx) + ":" + *s), H.li().says("Empty"))
   let emptyNodes = Template.each(&[], |s: &Str| *s, |s: &Str, _i: Int| H.li().says(*s), H.li().says("Empty"))
-  let branches: Map[Str, fn() -> H.Node] = mapOf([
-      ("ok", fn() -> H.Node { H.span().says("Ready") }),
-      ("err", fn() -> H.Node { H.span().says("Failed") })
+  let branches: Map[Str, Thunk[H.Node]] = mapOf([
+      ("ok", Fixtures.text("Ready")),
+      ("err", Fixtures.text("Failed"))
     ])
-  let sw = Template.switchOn("ok", &branches, fn() -> H.Node { H.span().says("Unknown") })
+  let sw = Template.switchOn("ok", &branches, Fixtures.text("Unknown"))
   let cls = Template.classMap(&[("btn", true), ("hidden", false), ("primary", true)])
   let spec = Component.define("smf-host", fn(ctx: &Component.Context) -> H.Node {
       Directive.compose(

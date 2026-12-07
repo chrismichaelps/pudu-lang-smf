@@ -1,77 +1,32 @@
-/** @Smf.Web.Router — signal-driven declarative router with parameterized routes, guards, resolvers, and route DI */
+/** @Smf.Web.Router — signal-driven router with cancellable, supersedable navigation, concurrent resolvers, and route DI */
 @since("0.1.0")
 module PuduLangSmf.Web.Router
 
+import Std.Concurrent.Cancel as Cancel
+import Std.Concurrent as Concurrent
+import Std.Concurrent.Future as Future
 import Std.Html.Build as H
 import Std.Map as Map
 import Std.Result as Result
-import Std.Set as Set
 import Std.Sync as Sync
 import PuduLangSmf.Constants.Limits as Limits
-import PuduLangSmf.Core.Callback {Predicate}
+import PuduLangSmf.Core.Background as Background
 import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Signals.Computed as Computed
 import PuduLangSmf.Signals.Signal as Signal
-import PuduLangValidator.Result as Validation
-import PuduLangValidator.Validator as Validator
-
-/** @Smf.Web.Router.Params — string map of path parameters, query parameters, or resolved route data */
-@since("0.1.0")
-export type Params = Map[Str, Str]
-
-/** @Smf.Web.Router.RouteContext — matched route parameters, query map, resolved data, and route-scoped Injector
- *
- * @field path     cleaned path that matched the route
- * @field params   path parameters extracted from the matched pattern
- * @field query    query-string parameters
- * @field data     values produced by the route's resolvers
- * @field injector route-scoped injector owning route providers
- */
-
-@since("0.1.0")
-export type RouteContext = {
-  path: Str,
-  params: Params,
-  query: Params,
-  data: Params,
-  injector: Injector.Injector
-}
-
-/** @Smf.Web.Router.Resolver — loads one named value for `RouteContext.data` before the route activates */
-@since("0.1.0")
-export type Resolver = fn(&RouteContext) -> Str
-
-/** @Smf.Web.Router.Route — declarative route definition with guards, data resolvers, providers, and renderer
- *
- * @field path          pattern matched against the clean path, supporting `:param` and `**`
- * @field title         document title used by `activeTitle`
- * @field redirectTo    optional target that replaces this route
- * @field providers     providers scoped to the route's child injector
- * @field canActivate   guards that must pass before entering the route
- * @field canDeactivate guards that must pass before leaving the route
- * @field resolvers     `(name, loader)` pairs populating `RouteContext.data`
- * @field render        renders the route body from its `RouteContext`
- */
-
-@since("0.1.0")
-export type Route = {
-  path: Str,
-  title: Str,
-  redirectTo: Option[Str],
-  providers: Array[Injector.Provider],
-  canActivate: Array[Predicate[RouteContext]],
-  canDeactivate: Array[Predicate[RouteContext]],
-  resolvers: Array[(Str, Resolver)],
-  render: fn(&RouteContext) -> H.Node
-}
+import PuduLangSmf.Web.Route as Route
+import PuduLangSmf.Web.RoutePath as RoutePath
 
 /** @Smf.Web.Router.NavOutcome — outcome of a router navigation attempt */
 @since("0.1.0")
-export type NavOutcome = Navigated(Str) | Redirected(Str) | GuardRejected(Str) | NotFound(Str)
+export type NavOutcome = Navigated(Str) | Redirected(Str) | GuardRejected(Str) | NotFound(Str) | Cancelled(Str)
 
-/** @Smf.Web.Router.ActiveRoute — the activated route paired with the one injector that lives while it is active */
-type ActiveRoute = { route: Route, injector: Injector.Injector }
+/** @Smf.Web.Router.ActiveRoute — the activated route with its live injector and the token fired when it is left */
+type ActiveRoute = { route: Route.Route, injector: Injector.Injector, stop: Cancel.Token }
+
+/** @Smf.Web.Router.Ticket — one navigation's identity and the token that supersedes or cancels it */
+type Ticket = { id: Int, stop: Cancel.Token }
 
 /** @Smf.Web.Router.Router — reactive signal-backed router managing active path, matched route, and outlet rendering
  *
@@ -81,110 +36,32 @@ type ActiveRoute = { route: Route, injector: Injector.Injector }
  * @field activeData   reactive values produced by the active route's resolvers
  * @field activeParams reactive path parameters of the active route
  * @field active       activated route and its live injector, replaced and disposed on each navigation
+ * @field inflight     the navigation in progress, superseded by the next one
+ * @field tickets      source of navigation identities
+ * @field commit       serializes activation so only a live navigation replaces the active route
  */
 
 @since("0.1.0")
 export type Router = {
   env: Injector.Injector,
-  routes: Array[Route],
+  routes: Array[Route.Route],
   currentPath: Signal.WritableSignal[Str],
-  activeData: Signal.WritableSignal[Params],
-  activeParams: Signal.WritableSignal[Params],
-  active: Sync.Cell[Option[ActiveRoute]]
+  activeData: Signal.WritableSignal[Route.Params],
+  activeParams: Signal.WritableSignal[Route.Params],
+  active: Sync.Cell[Option[ActiveRoute]],
+  inflight: Sync.Cell[Option[Ticket]],
+  tickets: Sync.AtomicInt,
+  commit: Sync.Mutex
 }
 
-/// Creates a declarative `Route` with `path`, `title`, and `render`; override guards/resolvers/providers via spread.
-///
-/// @param path   route pattern, supporting `:param` segments and `**`
-/// @param title  document title used by `activeTitle`
-/// @param render renders the route body from its `RouteContext`
-/// @returns a route with no redirect, providers, guards, or resolvers
+/** @Smf.Web.Router.Navigation — handle to a navigation running on its own thread
+ *
+ * @field stop    fires to cancel the navigation before it activates
+ * @field outcome settles with the navigation outcome
+ */
+
 @since("0.1.0")
-export fn route(path: Str, title: Str, render: fn(&RouteContext) -> H.Node) -> Route {
-  Route {
-    path: path,
-    title: title,
-    redirectTo: None,
-    providers: [],
-    canActivate: [],
-    canDeactivate: [],
-    resolvers: [],
-    render: render
-  }
-}
-
-/// Creates a redirect route from `path` to `target`.
-///
-/// @param path   source route pattern
-/// @param target redirect destination, validated as a safe route path
-/// @returns a route that redirects instead of rendering
-@since("0.1.0")
-export fn redirect(path: Str, target: Str) -> Route {
-  Route {
-    ..route(path, "", fn(_ctx: &RouteContext) -> H.Node { H.nothing() }),
-    redirectTo: Some(target)
-  }
-}
-
-/// Splits a URL into `(cleanPath, queryMap)`.
-fn splitQuery(raw: Str) -> (Str, Params) {
-  let parts = raw.split("?")
-  let clean = parts[0]
-  var query: Params = Map.empty()
-
-  if parts.length() > 1 {
-    var count = 0
-
-    for pair in parts[1].split("&") {
-      if count >= 64 { break }
-
-      let kv = pair.split("=")
-
-      if kv.length() == 2 && !kv[0].isEmpty() {
-        query = Map.insert(&query, kv[0], kv[1])
-        count = count + 1
-      }
-    }
-  }
-
-  (clean, query)
-}
-
-/// Matches a route pattern (supporting `:param` segments and `**` wildcard) against `path`.
-fn matchPattern(pattern: Str, path: Str) -> Option[Params] {
-  if pattern == "**" { return Some(Map.empty()) }
-
-  let pSegs = pattern.split("/").filter(|s: Str| !s.isEmpty())
-  let uSegs = path.split("/").filter(|s: Str| !s.isEmpty())
-
-  if pSegs.length() != uSegs.length() { return None }
-
-  var params: Params = Map.empty()
-  var idx = 0
-
-  while idx < pSegs.length() {
-    let seg = pSegs[idx]
-
-    if seg.startsWith(":") {
-      params = Map.insert(&params, seg.drop(1), uSegs[idx])
-    } else if seg != uSegs[idx] {
-      return None
-    }
-
-    idx = idx + 1
-  }
-
-  Some(params)
-}
-
-/// Finds the first matching route and its extracted params for `cleanPath`.
-fn findRoute(routes: &Array[Route], cleanPath: Str) -> Option[(Route, Params)] {
-  for r in *routes {
-    if let Some(params) = matchPattern(r.path, cleanPath) { return Some((r, params)) }
-  }
-
-  None
-}
+export type Navigation = { stop: Cancel.Token, outcome: Future.Future[NavOutcome] }
 
 /// Creates a signal-backed `Router` initialized at `initialPath`.
 ///
@@ -193,16 +70,19 @@ fn findRoute(routes: &Array[Route], cleanPath: Str) -> Option[(Route, Params)] {
 /// @param initialPath starting URL, including any query string
 /// @returns a router with reactive path, params, and data signals
 @since("0.1.0")
-export fn create(env: &Injector.Injector, routes: Array[Route], initialPath: Str) -> Router {
+export fn create(env: &Injector.Injector, routes: Array[Route.Route], initialPath: Str) -> Router {
   let router = Router {
     env: *env,
     routes: routes,
     currentPath: Signal.create(&env.rt, initialPath),
     activeData: Signal.create(&env.rt, Map.empty()),
     activeParams: Signal.create(&env.rt, Map.empty()),
-    active: Sync.cell(None)
+    active: Sync.cell(None),
+    inflight: Sync.cell(None),
+    tickets: Sync.atomicInt(0),
+    commit: Sync.mutex()
   }
-  let _ = navigateInternal(&router, initialPath, true, 0)
+  let _ = run(&router, initialPath, true)
 
   router
 }
@@ -213,93 +93,210 @@ fn activeRoute(router: &Router) -> Option[ActiveRoute] {
 }
 
 /// Builds the `RouteContext` of the active route from the router signals; `tracked` records signal reads.
-fn liveContext(router: &Router, cur: &ActiveRoute, tracked: Bool) -> RouteContext {
+fn liveContext(router: &Router, cur: &ActiveRoute, tracked: Bool) -> Route.RouteContext {
   let raw = if tracked { Signal.get(&router.currentPath) } else { Signal.peek(&router.currentPath) }
-  let split = splitQuery(raw)
+  let split = RoutePath.splitQuery(raw)
 
-  RouteContext {
+  Route.RouteContext {
     path: split[0],
     params: if tracked { Signal.get(&router.activeParams) } else { Signal.peek(&router.activeParams) },
     query: split[1],
     data: if tracked { Signal.get(&router.activeData) } else { Signal.peek(&router.activeData) },
-    injector: cur.injector
+    injector: cur.injector,
+    stop: cur.stop
   }
 }
 
-/// Internal navigation helper supporting initial entry without `canDeactivate` and bounded redirect depth.
-fn navigateInternal(router: &Router, targetUrl: Str, skipDeactivate: Bool, depth: Int) -> NavOutcome {
+/// Opens a navigation, firing the token of the one it supersedes.
+fn begin(router: &Router) -> Ticket {
+  let ticket = Ticket{id: Result.unwrapOr(Sync.atomicIntFetchAdd(&router.tickets, 1), 0) + 1, stop: Cancel.token()}
+  let _ = Sync.withLock(&router.commit, fn() -> () {
+      if let Some(previous) = Result.unwrapOr(Sync.swap(&router.inflight, Some(ticket)), None) {
+        let _ = Cancel.cancel(&previous.stop, Limits.CANCEL_SUPERSEDED)
+      }
+    })
+
+  ticket
+}
+
+/// Closes a navigation, leaving `inflight` alone when a newer navigation already replaced it.
+fn release(router: &Router, ticket: &Ticket) -> () {
+  let mine = ticket.id
+  let _ = Sync.withLock(&router.commit, fn() -> () {
+      match Result.unwrapOr(Sync.get(&router.inflight), None) {
+        case Some(current) => if current.id == mine { let _ = Sync.set(&router.inflight, None) }
+        case None => ()
+      }
+    })
+}
+
+/// Runs one navigation from start to release on the calling thread.
+fn run(router: &Router, targetUrl: Str, initial: Bool) -> NavOutcome {
+  let ticket = begin(router)
+  let outcome = navigateInternal(router, targetUrl, initial, 0, &ticket.stop)
+
+  release(router, &ticket)
+  outcome
+}
+
+/// The active route's path when one of its `canDeactivate` guards refuses leaving it.
+fn canLeave(router: &Router) -> Option[Str] {
+  let cur = activeRoute(router) ?
+  let curCtx = liveContext(router, &cur, false)
+
+  for guard in cur.route.canDeactivate {
+    if !guard(&curCtx) { return Some(cur.route.path) }
+  }
+
+  None
+}
+
+/// Runs every resolver of `matched` against `ctx`, concurrently when there is more than one.
+fn resolveAll(matched: &Route.Route, ctx: &Route.RouteContext) -> Result[Route.Params, Str] {
+  let shared = *ctx
+  let resolveOne = fn(pair: (Str, Route.Resolver)) -> (Str, Str) {
+    let load = pair[1]
+
+    (pair[0], load(&shared))
+  }
+  if matched.resolvers.length() < 2 { return Ok(mapOf(matched.resolvers.map(resolveOne))) }
+
+  match Concurrent.mapBounded(&matched.resolvers, matched.resolvers.length(), resolveOne) {
+    case Ok(found) => Ok(mapOf(found))
+    case Err(_) => Err(matched.path)
+  }
+}
+
+/// Activates `matched` unless the navigation was stopped; the previous route's token fires and its injector is destroyed.
+fn activate(router: &Router, matched: &Route.Route, ctx: &Route.RouteContext, targetUrl: Str, stop: &Cancel.Token) -> Bool {
+  let next = ActiveRoute{route: *matched, injector: ctx.injector, stop: Cancel.token()}
+  let snapshot = *ctx
+  let token = *stop
+
+  Result.unwrapOr(Sync.withLock(&router.commit, fn() -> Bool {
+        if Cancel.stopped(&token) { return false }
+
+        if let Some(old) = Result.unwrapOr(Sync.swap(&router.active, Some(next)), None) {
+          let _ = Cancel.cancel(&old.stop, Limits.CANCEL_DEACTIVATED)
+          Injector.destroy(&old.injector)
+        }
+
+        Signal.set(&router.activeParams, snapshot.params)
+        Signal.set(&router.activeData, snapshot.data)
+        Signal.set(&router.currentPath, targetUrl)
+        true
+      }), false)
+}
+
+/// Navigation steps shared by every entry point: leave guards, redirects, enter guards, resolvers, activation.
+fn navigateInternal(router: &Router, targetUrl: Str, initial: Bool, depth: Int, stop: &Cancel.Token) -> NavOutcome {
   if !Security.isSafeRoutePath(targetUrl) { return GuardRejected("unsafe-url:" + targetUrl) }
-  if depth > 10 { return GuardRejected("redirect-loop:" + targetUrl) }
+  if depth > Limits.MAX_REDIRECTS { return GuardRejected("redirect-loop:" + targetUrl) }
+  if Cancel.stopped(stop) { return Cancelled(targetUrl) }
 
-  if !skipDeactivate {
-    if let Some(cur) = activeRoute(router) {
-      let curCtx = liveContext(router, &cur, false)
+  if !initial {
+    if let Some(blocked) = canLeave(router) { return GuardRejected("canDeactivate:" + blocked) }
+  }
 
-      for guard in cur.route.canDeactivate {
-        if !guard(&curCtx) { return GuardRejected("canDeactivate:" + cur.route.path) }
-      }
+  let split = RoutePath.splitQuery(targetUrl)
+
+  match RoutePath.findRoute(&router.routes, split[0]) {
+    case None => NotFound(split[0])
+    case Some(found) => follow(router, found[0], found[1], split[1], targetUrl, depth, stop)
+  }
+}
+
+/// Follows a matched route: redirects recurse, other routes build their injector and enter.
+fn follow(
+  router: &Router,
+  matched: Route.Route,
+  params: Route.Params,
+  query: Route.Params,
+  targetUrl: Str,
+  depth: Int,
+  stop: &Cancel.Token
+) -> NavOutcome {
+
+  if let Some(dest) = matched.redirectTo {
+    return match navigateInternal(router, dest, true, depth + 1, stop) {
+      case Navigated(finalUrl) => Redirected(finalUrl)
+      case other => other
     }
   }
 
-  let split = splitQuery(targetUrl)
-  let cleanPath = split[0]
-  let query = split[1]
+  let routeInj = Injector.createChild(&router.env, "route:" + matched.path, matched.providers)
+  let ctx = Route.RouteContext{path: RoutePath.splitQuery(targetUrl)[0], params: params, query: query, data: Map.empty(), injector: routeInj, stop: *stop}
+  let outcome = enter(router, &matched, &ctx, targetUrl, stop)
 
-  match findRoute(&router.routes, cleanPath) {
-    case None => NotFound(cleanPath)
-    case Some(found) => {
-      let matched = found[0]
-      let params = found[1]
+  match outcome {
+    case Navigated(_) => ()
+    case _ => Injector.destroy(&routeInj)
+  }
 
-      if let Some(dest) = matched.redirectTo {
-        return match navigateInternal(router, dest, true, depth + 1) {
-          case Navigated(finalUrl) => Redirected(finalUrl)
-          case Redirected(finalUrl) => Redirected(finalUrl)
-          case GuardRejected(reason) => GuardRejected(reason)
-          case NotFound(missing) => NotFound(missing)
-        }
-      }
+  outcome
+}
 
-      let routeInj = Injector.createChild(&router.env, "route:" + matched.path, matched.providers)
-      var ctx = RouteContext{path: cleanPath, params: params, query: query, data: Map.empty(), injector: routeInj}
+/// Runs enter guards and resolvers for `matched`, then activates it.
+fn enter(router: &Router, matched: &Route.Route, ctx: &Route.RouteContext, targetUrl: Str, stop: &Cancel.Token) -> NavOutcome {
+  for guard in matched.canActivate {
+    if !guard(ctx) { return GuardRejected("canActivate:" + matched.path) }
+    if Cancel.stopped(stop) { return Cancelled(targetUrl) }
+  }
 
-      for guard in matched.canActivate {
-        if !guard(&ctx) {
-          Injector.destroy(&routeInj)
+  match resolveAll(matched, ctx) {
+    case Err(path) => GuardRejected("resolver:" + path)
+    case Ok(data) => {
+      let resolved = Route.RouteContext{..*ctx, data: data}
 
-          return GuardRejected("canActivate:" + matched.path)
-        }
-      }
-
-      var resolved: Params = Map.empty()
-
-      for res in matched.resolvers {
-        let run = res[1]
-
-        resolved = Map.insert(&resolved, res[0], run(&ctx))
-      }
-
-      let previous = Result.unwrapOr(Sync.swap(&router.active, Some(ActiveRoute{route: matched, injector: routeInj})), None)
-
-      if let Some(old) = previous { Injector.destroy(&old.injector) }
-
-      Signal.set(&router.activeParams, params)
-      Signal.set(&router.activeData, resolved)
-      Signal.set(&router.currentPath, targetUrl)
-      Navigated(targetUrl)
+      if activate(router, matched, &resolved, targetUrl, stop) { Navigated(targetUrl) } else { Cancelled(targetUrl) }
     }
   }
 }
 
-/// Navigates `router` to `targetUrl`, running `canDeactivate` guards, redirects, `canActivate` guards, and resolvers.
+/// Navigates `router` to `targetUrl` on the calling thread, superseding any navigation in flight.
 ///
 /// @param router    router receiving the navigation
 /// @param targetUrl destination URL, including any query string
-/// @returns the navigation outcome, including the reason for guard rejection
+/// @returns the navigation outcome, including the reason for rejection or cancellation
 @since("0.1.0")
-export fn navigate(router: &Router, targetUrl: Str) -> NavOutcome {
-  navigateInternal(router, targetUrl, false, 0)
+export fn navigate(router: &Router, targetUrl: Str) -> NavOutcome { run(router, targetUrl, false) }
+
+/// Starts a navigation on its own thread so slow guards and resolvers never block the caller.
+///
+/// @param router    router receiving the navigation
+/// @param targetUrl destination URL, including any query string
+/// @returns a handle to wait on or cancel the navigation
+@since("0.1.0")
+export fn navigateAsync(router: &Router, targetUrl: Str) -> Navigation {
+  let ticket = begin(router)
+  let target = *router
+  let outcome = Background.run(fn() -> NavOutcome {
+      let result = navigateInternal(&target, targetUrl, false, 0, &ticket.stop)
+
+      release(&target, &ticket)
+      result
+    })
+
+  Navigation{stop: ticket.stop, outcome: outcome}
 }
+
+/// Blocks until a navigation started by `navigateAsync` settles.
+///
+/// @param nav navigation handle
+/// @returns its outcome; a failed navigation thread reports `GuardRejected("navigation-failed")`
+@since("0.1.0")
+export fn awaitNavigation(nav: &Navigation) -> NavOutcome {
+  match Future.wait(&nav.outcome) {
+    case Ok(outcome) => outcome
+    case Err(_) => GuardRejected("navigation-failed")
+  }
+}
+
+/// Cancels a navigation before it activates; a navigation that already activated is unaffected.
+///
+/// @param nav navigation handle
+@since("0.1.0")
+export fn cancelNavigation(nav: &Navigation) -> () { let _ = Cancel.cancel(&nav.stop, Limits.CANCEL_ABORTED) }
 
 /// Returns a reactive `Computed[Str]` tracking the active route's title.
 ///
@@ -311,75 +308,20 @@ export fn activeTitle(router: &Router) -> Computed.Computed[Str] {
   let routes = router.routes
 
   Computed.create(&router.env.rt, fn() -> Str {
-      let clean = splitQuery(Signal.get(&pathSig))[0]
-
-      match findRoute(&routes, clean) {
+      match RoutePath.findRoute(&routes, RoutePath.splitQuery(Signal.get(&pathSig))[0]) {
         case Some(found) => found[0].title
         case None => ""
       }
     })
 }
 
-/// Checks that every route path is `"**"` or a safe in-app route path.
-fn allRoutePathsSafe(routes: Array[Route]) -> Bool {
-  for r in routes {
-    if r.path != "**" && !Security.isSafeRoutePath(r.path) { return false }
-  }
-
-  true
-}
-
-/// Checks that every redirect target is safe and does not self-redirect.
-fn allRedirectsSafe(routes: Array[Route]) -> Bool {
-  for r in routes {
-    if let Some(dest) = r.redirectTo {
-      if dest == r.path || !Security.isSafeRoutePath(dest) { return false }
-    }
-  }
-
-  true
-}
-
-/// Checks that no two routes share the same path pattern.
-fn noDuplicatePaths(routes: Array[Route]) -> Bool {
-  var seen: Set[Str] = Set.empty()
-
-  for r in routes {
-    if r.path in seen { return false }
-
-    seen = Set.insert(&seen, r.path)
-  }
-
-  true
-}
-
-/// Builds the declarative `PuduLangValidator` schema for route tables.
-fn routesValidator() -> Validator.Validator[Array[Route]] {
-  Security.schema([
-      Security.check("paths", |rs: Array[Route]| rs, allRoutePathsSafe, "SMF_ROUTE_PATH", "Route table contains an unsafe or malformed path"),
-      Security.check("redirects", |rs: Array[Route]| rs, allRedirectsSafe, "SMF_ROUTE_REDIRECT", "Route table contains an unsafe or self-referencing redirect"),
-      Security.check("duplicates", |rs: Array[Route]| rs, noDuplicatePaths, "SMF_ROUTE_DUPLICATE", "Route table contains duplicate path patterns")
-    ])
-}
-
-/// Validates a route table using `PuduLangValidator` before mounting a `Router`.
-///
-/// @param routes route definitions to validate
-/// @returns a validation result listing path, redirect, or duplicate violations
-@since("0.1.0")
-export fn validateRoutes(routes: &Array[Route]) -> Validation.ValidationResult {
-  let validator = routesValidator()
-
-  Validator.validate(&validator, *routes)
-}
-
-/// Renders the active route inside a `<div data-smf-outlet="true">` container (`RouterOutlet`).
+/// Renders the active route inside a `<div data-smf-outlet="...">` container (`RouterOutlet`).
 ///
 /// @param router router whose active route is rendered
 /// @returns the outlet container, or a not-found message when nothing matches
 @since("0.1.0")
 export fn outlet(router: &Router) -> H.Node {
-  let path = splitQuery(Signal.get(&router.currentPath))[0]
+  let path = RoutePath.splitQuery(Signal.get(&router.currentPath))[0]
 
   match activeRoute(router) {
     case None => H.div().at(Limits.ATTR_OUTLET, "not-found").says("Not found: " + path)
@@ -392,10 +334,13 @@ export fn outlet(router: &Router) -> H.Node {
   }
 }
 
-/// Destroys the active route's injector and clears the active route; call when the router is discarded.
+/// Fires the active route's token, destroys its injector, and clears it; call when the router is discarded.
 ///
 /// @param router router whose active route is released
 @since("0.1.0")
 export fn dispose(router: &Router) -> () {
-  if let Some(old) = Result.unwrapOr(Sync.swap(&router.active, None), None) { Injector.destroy(&old.injector) }
+  if let Some(old) = Result.unwrapOr(Sync.swap(&router.active, None), None) {
+    let _ = Cancel.cancel(&old.stop, Limits.CANCEL_DEACTIVATED)
+    Injector.destroy(&old.injector)
+  }
 }

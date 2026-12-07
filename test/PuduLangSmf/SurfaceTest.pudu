@@ -26,6 +26,7 @@ import PuduLangSmf.Signals.Computed as Computed
 import PuduLangSmf.Signals.Signal as Signal
 import PuduLangSmf as Smf
 import PuduLangSmf.Store.SignalStore as SignalStore
+import PuduLangSmf.Testing.Fixtures as Fixtures
 import PuduLangSmf.Web.Component as Component
 import PuduLangSmf.Web.Template as Template
 import PuduLangValidator.Rule as Rule
@@ -114,20 +115,20 @@ fn viewSchema() -> Validator.Validator[ViewFacts] {
 /// Readonly and hidden flags surface on the field state and clear independently.
 fn flagSchema() -> Validator.Validator[FlagFacts] {
   Security.schema([
-      Security.check("flaggedReadonly", |f: FlagFacts| f.flagged.readonly, |b: Bool| b, "FlaggedReadonly", "setReadonly must mark the field readonly."),
-      Security.check("flaggedHidden", |f: FlagFacts| f.flagged.hidden, |b: Bool| b, "FlaggedHidden", "setHidden must mark the field hidden."),
-      Security.check("clearedReadonly", |f: FlagFacts| f.cleared.readonly, |b: Bool| b, "ClearedReadonly", "Clearing hidden must keep readonly."),
-      Security.check("clearedHidden", |f: FlagFacts| f.cleared.hidden, |b: Bool| !b, "ClearedHidden", "setHidden false must clear the flag.")
+      Security.check("flaggedReadonly", |f: FlagFacts| f.flagged.readonly, Fixtures.holds, "FlaggedReadonly", "setReadonly must mark the field readonly."),
+      Security.check("flaggedHidden", |f: FlagFacts| f.flagged.hidden, Fixtures.holds, "FlaggedHidden", "setHidden must mark the field hidden."),
+      Security.check("clearedReadonly", |f: FlagFacts| f.cleared.readonly, Fixtures.holds, "ClearedReadonly", "Clearing hidden must keep readonly."),
+      Security.check("clearedHidden", |f: FlagFacts| f.cleared.hidden, Fixtures.fails, "ClearedHidden", "setHidden false must clear the flag.")
     ])
 }
 
 /// HTTP resources load through their client, report busy states, and fail unsafe URLs.
 fn httpSchema() -> Validator.Validator[HttpFacts] {
   Security.schema([
-      Security.check("loadingBefore", |f: HttpFacts| f.loadingBefore, |b: Bool| !b, "IdleBefore", "A fresh HTTP resource must not be loading."),
+      Security.check("loadingBefore", |f: HttpFacts| f.loadingBefore, Fixtures.fails, "IdleBefore", "A fresh HTTP resource must not be loading."),
       Security.check("loadedStatus", |f: HttpFacts| f.loadedStatus, |s: Kind.ResourceStatus| s == Kind.Resolved, "LoadedStatus", "A safe URL must resolve."),
       Security.check("loadedValue", |f: HttpFacts| f.loadedValue, |v: Option[Str]| v == Some("pudu"), "LoadedValue", "The response body must become the value."),
-      Security.check("loadingAfterBegin", |f: HttpFacts| f.loadingAfterBegin, |b: Bool| b, "Busy", "A started load must report loading."),
+      Security.check("loadingAfterBegin", |f: HttpFacts| f.loadingAfterBegin, Fixtures.holds, "Busy", "A started load must report loading."),
       Security.check("unsafeStatus", |f: HttpFacts| f.unsafeStatus, |s: Kind.ResourceStatus| s == Kind.Failed, "UnsafeRejected", "An unsafe URL must fail without a request.")
     ])
 }
@@ -135,10 +136,10 @@ fn httpSchema() -> Validator.Validator[HttpFacts] {
 /// Facade validators agree with their modules and template helpers render only what they should.
 fn facadeSchema() -> Validator.Validator[FacadeFacts] {
   Security.schema([
-      Security.check("safeUrl", |f: FacadeFacts| f.safeUrl, |b: Bool| b, "SafeUrl", "inspectSecurity must accept a safe URL."),
-      Security.check("unsafeUrl", |f: FacadeFacts| f.unsafeUrl, |b: Bool| !b, "UnsafeUrl", "inspectSecurity must reject a script URL."),
-      Security.check("goodSpec", |f: FacadeFacts| f.goodSpec, |b: Bool| b, "GoodSpec", "validateComponent must accept a safe selector."),
-      Security.check("badSpec", |f: FacadeFacts| f.badSpec, |b: Bool| !b, "BadSpec", "validateComponent must reject a script selector."),
+      Security.check("safeUrl", |f: FacadeFacts| f.safeUrl, Fixtures.holds, "SafeUrl", "inspectSecurity must accept a safe URL."),
+      Security.check("unsafeUrl", |f: FacadeFacts| f.unsafeUrl, Fixtures.fails, "UnsafeUrl", "inspectSecurity must reject a script URL."),
+      Security.check("goodSpec", |f: FacadeFacts| f.goodSpec, Fixtures.holds, "GoodSpec", "validateComponent must accept a safe selector."),
+      Security.check("badSpec", |f: FacadeFacts| f.badSpec, Fixtures.fails, "BadSpec", "validateComponent must reject a script selector."),
       Security.check("shown", |f: FacadeFacts| f.shown, |html: Str| html.contains("on") && !html.contains("off"), "ShowIf", "showIf must render only the true branch."),
       Security.check("bound", |f: FacadeFacts| f.bound, |html: Str| html.contains("42"), "LetBind", "letBind must render with the bound value.")
     ])
@@ -155,7 +156,7 @@ fn checkFacadeLayers() -> Bool {
   let url = Smf.layerFrom(&urlTok, [Token.ref(&hostTok), Token.ref(&portTok)], fn(inj: &Injector.Injector) -> Str {
       Result.unwrapOr(Injector.inject(inj, &hostTok), "?") + ":" + show(Result.unwrapOr(Injector.inject(inj, &portTok), 0))
     })
-  let pool = Smf.layerScoped(&poolTok, [], fn(_inj: &Injector.Injector) -> Int { 8 }, fn() -> () { let _ = Sync.increment(&released, 1) })
+  let pool = Smf.layerScoped(&poolTok, [], fn(_inj: &Injector.Injector) -> Int { 8 }, Fixtures.bump(released, 1))
   let exposed = Layer.build("facade", &Smf.layerProvideMerge(&Smf.layerMerge(&url, &pool), &base))
   let narrowed = Layer.build("facade-narrow", &Smf.layerProvide(&url, &base))
   let resolvedUrl = resolvedIn(exposed, &urlTok)
@@ -257,6 +258,14 @@ fn checkFormFlags() -> Bool {
   Validator.validate(&schema, facts).isValid
 }
 
+/// Waits for a background load when one was started.
+fn settle(pending: Option[Resource.Pending]) -> Bool {
+  match pending {
+    case Some(load) => Resource.wait(&load)
+    case None => false
+  }
+}
+
 /// Verifies an HTTP resource loads through its client, rejects unsafe URLs, and reports busy states.
 fn checkHttpResource() -> Bool {
   let env = Smf.createEnvironment("http", [])
@@ -266,13 +275,13 @@ fn checkHttpResource() -> Bool {
   let http = HttpResource.create(&env.rt, "user", HttpClient.create(Stub.send(&stub)), Signal.asReadonly(&url))
   let res = HttpResource.asResource(&http)
   let loadingBefore = Resource.isLoading(&res)
-  HttpResource.reload(&http)
+  let _ = settle(HttpResource.reload(&http))
   let loadedStatus = Resource.status(&res)
   let loadedValue = Resource.value(&res)
   let _ = Resource.beginLoad(&res)
   let loadingAfterBegin = Resource.isLoading(&res)
   Signal.set(&url, "javascript:alert(1)")
-  HttpResource.reload(&http)
+  let _ = settle(HttpResource.reload(&http))
   let facts = HttpFacts {
     loadingBefore: loadingBefore,
     loadedStatus: loadedStatus,
@@ -287,8 +296,8 @@ fn checkHttpResource() -> Bool {
 
 /// Verifies the facade security and component validators and the conditional template helpers.
 fn checkFacadeChecksAndTemplates() -> Bool {
-  let good = Component.define("app-ok", fn(_ctx: &Component.Context) -> H.Node { H.p().says("ok") })
-  let bad = Component.define("script", fn(_ctx: &Component.Context) -> H.Node { H.p().says("no") })
+  let good = Component.define("app-ok", Fixtures.view("ok"))
+  let bad = Component.define("script", Fixtures.view("no"))
   let facts = FacadeFacts {
     safeUrl: Smf.inspectSecurity(Security.UrlContext, "https://pudu.dev").isValid,
     unsafeUrl: Smf.inspectSecurity(Security.UrlContext, "javascript:alert(1)").isValid,

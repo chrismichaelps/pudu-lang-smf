@@ -6,12 +6,13 @@ import Std.Test as Test
 import Layers.Catalog as Catalog
 import Layers.Graph as Graph
 import PuduLangSmf.Core.Security as Security
+import PuduLangSmf.Testing.Fixtures as Fixtures
 import PuduLangValidator.Validator as Validator
 
 /// A report that fails with exactly one cycle.
 fn cycleSchema() -> Validator.Validator[Graph.Report] {
   Security.schema([
-      Security.check("passed", |r: Graph.Report| Graph.passed(&r), |b: Bool| !b, "CycleRefused", "A cyclic graph must fail the gate."),
+      Security.check("passed", |r: Graph.Report| Graph.passed(&r), Fixtures.fails, "CycleRefused", "A cyclic graph must fail the gate."),
       Security.check("cycles", |r: Graph.Report| r.cycles.length(), |n: Int| n == 1, "OneCycle", "The cycle must be reported once.")
     ])
 }
@@ -19,7 +20,7 @@ fn cycleSchema() -> Validator.Validator[Graph.Report] {
 /// A report that fails with exactly one violation.
 fn violationSchema() -> Validator.Validator[Graph.Report] {
   Security.schema([
-      Security.check("passed", |r: Graph.Report| Graph.passed(&r), |b: Bool| !b, "ViolationRefused", "A refused import must fail the gate."),
+      Security.check("passed", |r: Graph.Report| Graph.passed(&r), Fixtures.fails, "ViolationRefused", "A refused import must fail the gate."),
       Security.check("violations", |r: Graph.Report| r.violations.length(), |n: Int| n == 1, "OneViolation", "The refused import must be reported once.")
     ])
 }

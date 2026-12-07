@@ -12,6 +12,7 @@ import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Di.Layer as Layer
 import PuduLangSmf.Di.Token as Token
+import PuduLangSmf.Testing.Fixtures as Fixtures
 import PuduLangValidator.Validator as Validator
 
 /** @Test.TypedDi.Config — structured service value proving tokens carry their own type */
@@ -74,7 +75,7 @@ fn memoSchema() -> Validator.Validator[MemoFacts] {
 /// Parallel resolution finishes and never crosses values.
 fn concurrencySchema() -> Validator.Validator[ConcurrencyFacts] {
   Security.schema([
-      Security.check("ran", |f: ConcurrencyFacts| f.ran, |b: Bool| b, "WorkersRan", "Every worker must finish."),
+      Security.check("ran", |f: ConcurrencyFacts| f.ran, Fixtures.holds, "WorkersRan", "Every worker must finish."),
       Security.check("mismatches", |f: ConcurrencyFacts| f.mismatches, |n: Int| n == 0, "NoCrossing", "No worker may read another injector's value.")
     ])
 }

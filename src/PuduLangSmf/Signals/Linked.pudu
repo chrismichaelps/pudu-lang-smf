@@ -25,6 +25,10 @@ type State[S, T] = {
   version: Int
 }
 
+/** @Smf.Signals.Linked.Compute — derives the linked value from the source and the optional previous pair */
+@since("0.1.0")
+export type Compute[S, T] = fn(S, Option[Previous[S, T]]) -> T
+
 /** @Smf.Signals.Linked.LinkedSignal — writable signal derived from a reactive source signal
  *
  * @field id      unique producer identifier allocated by the runtime
@@ -40,7 +44,7 @@ export type LinkedSignal[S, T] = {
   id: Int,
   rt: Epoch.Runtime,
   source: Signal.Signal[S],
-  compute: fn(S, Option[Previous[S, T]]) -> T,
+  compute: Compute[S, T],
   equal: Equality[T],
   state: Sync.Cell[State[S, T]]
 }
@@ -58,7 +62,7 @@ fn defaultEqual[T](left: &T, right: &T) -> Bool { *left == *right }
 export fn create[S, T](
   rt: &Epoch.Runtime,
   source: Signal.Signal[S],
-  compute: fn(S, Option[Previous[S, T]]) -> T
+  compute: Compute[S, T]
 ) -> LinkedSignal[S, T] {
   createWith(rt, source, compute, defaultEqual)
 }
@@ -74,7 +78,7 @@ export fn create[S, T](
 export fn createWith[S, T](
   rt: &Epoch.Runtime,
   source: Signal.Signal[S],
-  compute: fn(S, Option[Previous[S, T]]) -> T,
+  compute: Compute[S, T],
   equal: Equality[T]
 ) -> LinkedSignal[S, T] {
   let init: State[S, T] = State {

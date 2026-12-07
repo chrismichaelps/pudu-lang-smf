@@ -1,0 +1,288 @@
+/** @Test.Async.Suite — verifies background resource loads, supersession, aborts, and cancellable navigation with concurrent resolvers */
+module PuduLangSmf.AsyncTest
+
+import Std.Concurrent.Cancel as Cancel
+import Std.Concurrent.Coordinate as Coordinate
+import Std.Html.Build as H
+import Std.Html as Html
+import Std.Io as Io
+import Std.Result as Result
+import Std.Sync as Sync
+import Std.Test as Test
+import PuduLangSmf.Core.Kind as Kind
+import PuduLangSmf.Core.Security as Security
+import PuduLangSmf.Resource.Resource as Resource
+import PuduLangSmf.Signals.Signal as Signal
+import PuduLangSmf as Smf
+import PuduLangSmf.Testing.Fixtures as Fixtures
+import PuduLangSmf.Web.Route as Route
+import PuduLangSmf.Web.Router as Router
+import PuduLangValidator.Validator as Validator
+
+/// Longest any test waits on a token or latch, so a regression fails instead of hanging.
+const PATIENCE: Int = 2000
+
+/** @Test.Async.FetchFacts — resource state after a background load settles */
+type FetchFacts = { settled: Bool, status: Kind.ResourceStatus, value: Option[Str], error: Option[Str] }
+
+/** @Test.Async.SupersedeFacts — outcome of a slow load replaced by a newer one */
+type SupersedeFacts = { slowStopped: Bool, status: Kind.ResourceStatus, value: Option[Str] }
+
+/** @Test.Async.AbortFacts — outcome of aborting a load in flight */
+type AbortFacts = { aborted: Bool, stopped: Bool, status: Kind.ResourceStatus, value: Option[Str], abortedAgain: Bool }
+
+/** @Test.Async.NavigationFacts — navigation outcomes and the route left active */
+type NavigationFacts = { first: Router.NavOutcome, second: Router.NavOutcome, outlet: Str }
+
+/** @Test.Async.ResolverFacts — data from resolvers that only finish when they run at the same time */
+type ResolverFacts = { outcome: Router.NavOutcome, left: Option[Str], right: Option[Str] }
+
+/** @Test.Async.LeaveFacts — whether a route's stop token fires when the route is left */
+type LeaveFacts = { stopBeforeLeaving: Bool, stopAfterLeaving: Bool }
+
+/// Loader that waits for its token, or `PATIENCE`, before answering `label`.
+fn slowLoader(label: Str) -> Resource.Loader[Str] {
+  fn(stop: Cancel.Token) -> Result[Str, Str] {
+    let _ = Cancel.pause(&stop, PATIENCE)
+
+    Ok(label)
+  }
+}
+
+/// Guard that waits for its navigation's token, or `PATIENCE`, before allowing entry.
+fn slowGuard(ctx: &Route.RouteContext) -> Bool {
+  let _ = Cancel.pause(&ctx.stop, PATIENCE)
+
+  true
+}
+
+/// A route rendering `label`.
+fn page(path: Str, label: Str) -> Route.Route {
+  Route.route(path, label, Fixtures.page(label))
+}
+
+/// A background load settles into `Resolved` with its value.
+fn fetchSchema() -> Validator.Validator[FetchFacts] {
+  Security.schema([
+      Security.check("settled", |f: FetchFacts| f.settled, Fixtures.holds, "FetchSettled", "wait must return once the loader returned."),
+      Security.check("status", |f: FetchFacts| f.status, |s: Kind.ResourceStatus| s == Kind.Resolved, "FetchResolved", "A successful loader must resolve the resource."),
+      Security.check("value", |f: FetchFacts| f.value, |v: Option[Str]| v == Some("pudu"), "FetchValue", "The loaded value must be committed.")
+    ])
+}
+
+/// A failing background load settles into `Failed` with its message.
+fn failSchema() -> Validator.Validator[FetchFacts] {
+  Security.schema([
+      Security.check("status", |f: FetchFacts| f.status, |s: Kind.ResourceStatus| s == Kind.Failed, "FetchFailed", "A failing loader must fail the resource."),
+      Security.check("error", |f: FetchFacts| f.error, |e: Option[Str]| e == Some("offline"), "FetchError", "The loader's message must be kept.")
+    ])
+}
+
+/// A newer load fires the older one's token and only the newer result commits.
+fn supersedeSchema() -> Validator.Validator[SupersedeFacts] {
+  Security.schema([
+      Security.check("slowStopped", |f: SupersedeFacts| f.slowStopped, Fixtures.holds, "SlowStopped", "A superseded load must see its token fire."),
+      Security.check("status", |f: SupersedeFacts| f.status, |s: Kind.ResourceStatus| s == Kind.Resolved, "NewestResolved", "The newest load must resolve."),
+      Security.check("value", |f: SupersedeFacts| f.value, |v: Option[Str]| v == Some("fast"), "NewestValue", "The superseded result must be discarded.")
+    ])
+}
+
+/// Aborting fires the token, settles back to `Idle`, and reports nothing to abort afterwards.
+fn abortSchema() -> Validator.Validator[AbortFacts] {
+  Security.schema([
+      Security.check("aborted", |f: AbortFacts| f.aborted, Fixtures.holds, "Aborted", "abort must report the load it stopped."),
+      Security.check("stopped", |f: AbortFacts| f.stopped, Fixtures.holds, "AbortStopped", "abort must fire the load's token."),
+      Security.check("status", |f: AbortFacts| f.status, |s: Kind.ResourceStatus| s == Kind.Idle, "AbortIdle", "An aborted first load must settle to Idle."),
+      Security.check("value", |f: AbortFacts| f.value, |v: Option[Str]| v == None, "AbortNoValue", "An aborted load must not commit its value."),
+      Security.check("abortedAgain", |f: AbortFacts| f.abortedAgain, Fixtures.fails, "AbortIdempotent", "abort with nothing in flight must report false.")
+    ])
+}
+
+/// A newer navigation cancels the slow one and becomes active.
+fn supersededNavigationSchema() -> Validator.Validator[NavigationFacts] {
+  Security.schema([
+      Security.check("first", |f: NavigationFacts| f.first, |o: Router.NavOutcome| o == Router.Cancelled("/slow"), "SlowCancelled", "A superseded navigation must report Cancelled."),
+      Security.check("second", |f: NavigationFacts| f.second, |o: Router.NavOutcome| o == Router.Navigated("/fast"), "FastNavigated", "The newer navigation must activate."),
+      Security.check("outlet", |f: NavigationFacts| f.outlet, |html: Str| html.contains("Fast") && !html.contains("Slow"), "FastRendered", "Only the newer route may render.")
+    ])
+}
+
+/// A cancelled navigation never activates and leaves the current route in place.
+fn cancelledNavigationSchema() -> Validator.Validator[NavigationFacts] {
+  Security.schema([
+      Security.check("first", |f: NavigationFacts| f.first, |o: Router.NavOutcome| o == Router.Cancelled("/slow"), "NavigationCancelled", "A cancelled navigation must report Cancelled."),
+      Security.check("outlet", |f: NavigationFacts| f.outlet, |html: Str| html.contains("Home") && !html.contains("Slow"), "HomeKept", "The current route must stay active.")
+    ])
+}
+
+/// Both resolvers finish only if they ran at the same time.
+fn resolverSchema() -> Validator.Validator[ResolverFacts] {
+  Security.schema([
+      Security.check("outcome", |f: ResolverFacts| f.outcome, |o: Router.NavOutcome| o == Router.Navigated("/pair"), "PairNavigated", "The route with resolvers must activate."),
+      Security.check("left", |f: ResolverFacts| f.left, |v: Option[Str]| v == Some("met"), "LeftMet", "The first resolver must meet the second."),
+      Security.check("right", |f: ResolverFacts| f.right, |v: Option[Str]| v == Some("met"), "RightMet", "The second resolver must meet the first.")
+    ])
+}
+
+/// A route's token stays live while active and fires once it is left.
+fn leaveSchema() -> Validator.Validator[LeaveFacts] {
+  Security.schema([
+      Security.check("stopBeforeLeaving", |f: LeaveFacts| f.stopBeforeLeaving, Fixtures.fails, "LiveWhileActive", "An active route's token must not fire."),
+      Security.check("stopAfterLeaving", |f: LeaveFacts| f.stopAfterLeaving, Fixtures.holds, "FiredOnLeave", "Leaving a route must fire its token.")
+    ])
+}
+
+/// Observes a resource after a background load of `loader` settles.
+fn fetched(name: Str, loader: Resource.Loader[Str]) -> FetchFacts {
+  let env = Smf.createEnvironment(name, [])
+  let res: Resource.ResourceRef[Str] = Smf.resource(&env, name)
+  let pending = Resource.fetch(&res, loader)
+  let settled = Resource.wait(&pending)
+
+  FetchFacts{settled: settled, status: Resource.status(&res), value: Resource.value(&res), error: Resource.error(&res)}
+}
+
+/// Verifies `fetch` resolves on its own thread.
+fn checkFetchResolves() -> Bool {
+  let schema = fetchSchema()
+
+  Validator.validate(&schema, fetched("fetch-ok", fn(_stop: Cancel.Token) -> Result[Str, Str] { Ok("pudu") })).isValid
+}
+
+/// Verifies a failing background loader fails the resource.
+fn checkFetchFails() -> Bool {
+  let schema = failSchema()
+
+  Validator.validate(&schema, fetched("fetch-bad", fn(_stop: Cancel.Token) -> Result[Str, Str] { Err("offline") })).isValid
+}
+
+/// Verifies a newer `fetch` supersedes a slow one.
+fn checkSupersede() -> Bool {
+  let env = Smf.createEnvironment("supersede", [])
+  let res: Resource.ResourceRef[Str] = Smf.resource(&env, "user")
+  let slow = Resource.fetch(&res, slowLoader("slow"))
+  let fast = Resource.fetch(&res, fn(_stop: Cancel.Token) -> Result[Str, Str] { Ok("fast") })
+  let _ = Resource.wait(&fast)
+  let _ = Resource.wait(&slow)
+  let facts = SupersedeFacts{slowStopped: Cancel.stopped(&slow.stop), status: Resource.status(&res), value: Resource.value(&res)}
+  let schema = supersedeSchema()
+
+  Validator.validate(&schema, facts).isValid
+}
+
+/// Verifies `abort` stops a load in flight and settles the resource.
+fn checkAbort() -> Bool {
+  let env = Smf.createEnvironment("abort", [])
+  let res: Resource.ResourceRef[Str] = Smf.resource(&env, "user")
+  let slow = Resource.fetch(&res, slowLoader("late"))
+  let aborted = Resource.abort(&res)
+  let _ = Resource.wait(&slow)
+  let facts = AbortFacts {
+    aborted: aborted,
+    stopped: Cancel.stopped(&slow.stop),
+    status: Resource.status(&res),
+    value: Resource.value(&res),
+    abortedAgain: Resource.abort(&res)
+  }
+  let schema = abortSchema()
+
+  Validator.validate(&schema, facts).isValid
+}
+
+/// Routes with an instant page and one behind a guard that waits for its navigation's token.
+fn racingRoutes() -> Array[Route.Route] {
+  [
+    page("/", "Home"),
+    page("/fast", "Fast"),
+    Route.Route{..page("/slow", "Slow"), canActivate: [slowGuard]}
+  ]
+}
+
+/// Verifies a newer navigation supersedes a slow one in flight.
+fn checkSupersededNavigation() -> Bool {
+  let env = Smf.createEnvironment("nav-superseded", [])
+  let router = Smf.createRouter(&env, racingRoutes(), "/")
+  let slow = Router.navigateAsync(&router, "/slow")
+  let fast = Router.navigate(&router, "/fast")
+  let facts = NavigationFacts{first: Router.awaitNavigation(&slow), second: fast, outlet: Html.render(&Router.outlet(&router).html())}
+  let schema = supersededNavigationSchema()
+
+  Validator.validate(&schema, facts).isValid
+}
+
+/// Verifies a cancelled navigation never activates and leaves the current route in place.
+fn checkCancelledNavigation() -> Bool {
+  let env = Smf.createEnvironment("nav-cancelled", [])
+  let router = Smf.createRouter(&env, racingRoutes(), "/")
+  let pending = Router.navigateAsync(&router, "/slow")
+  Router.cancelNavigation(&pending)
+  let facts = NavigationFacts{first: Router.awaitNavigation(&pending), second: Router.awaitNavigation(&pending), outlet: Html.render(&Router.outlet(&router).html())}
+  let schema = cancelledNavigationSchema()
+
+  Validator.validate(&schema, facts).isValid
+}
+
+/// Verifies resolvers run concurrently: each waits for the other at a two-party latch.
+fn checkConcurrentResolvers() -> Bool {
+  let env = Smf.createEnvironment("nav-resolvers", [])
+  let meeting = Coordinate.latch(2)
+  let meet = fn(_ctx: &Route.RouteContext) -> Str {
+    Coordinate.countDown(&meeting)
+
+    if Result.unwrapOr(Coordinate.waitLatchWithin(&meeting, PATIENCE), false) { "met" } else { "alone" }
+  }
+  let routes = [page("/", "Home"), Route.Route{..page("/pair", "Pair"), resolvers: [("left", meet), ("right", meet)]}]
+  let router = Smf.createRouter(&env, routes, "/")
+  let outcome = Router.navigate(&router, "/pair")
+  let data = Signal.peek(&router.activeData)
+  let facts = ResolverFacts{outcome: outcome, left: data.get("left"), right: data.get("right")}
+  let schema = resolverSchema()
+
+  Validator.validate(&schema, facts).isValid
+}
+
+/// Verifies leaving a route fires the stop token its render received.
+fn checkRouteStopOnLeave() -> Bool {
+  let env = Smf.createEnvironment("nav-leave", [])
+  let seen: Sync.Cell[Option[Cancel.Token]] = Sync.cell(None)
+  let watched = Route.route("/watched", "Watched", fn(ctx: &Route.RouteContext) -> H.Node {
+      let _ = Sync.set(&seen, Some(ctx.stop))
+
+      H.p().says("Watched")
+    })
+  let router = Smf.createRouter(&env, [watched, page("/away", "Away")], "/watched")
+  let _ = Router.outlet(&router)
+  let stopOf = fn() -> Bool {
+    match Result.unwrapOr(Sync.get(&seen), None) {
+      case Some(token) => Cancel.stopped(&token)
+      case None => false
+    }
+  }
+  let before = stopOf()
+  let _ = Router.navigate(&router, "/away")
+  let facts = LeaveFacts{stopBeforeLeaving: before, stopAfterLeaving: stopOf()}
+  let schema = leaveSchema()
+
+  Validator.validate(&schema, facts).isValid
+}
+
+/// Runs the async model test suite.
+fn main() -> Int {
+  let checks = Test.suite("Async", &[
+      Test.that("fetch resolves on its own thread", checkFetchResolves()),
+      Test.that("a failing background loader fails the resource", checkFetchFails()),
+      Test.that("a newer fetch supersedes a slow one", checkSupersede()),
+      Test.that("abort stops the load in flight and settles the resource", checkAbort()),
+      Test.that("a newer navigation supersedes a slow one", checkSupersededNavigation()),
+      Test.that("a cancelled navigation never activates", checkCancelledNavigation()),
+      Test.that("resolvers run concurrently", checkConcurrentResolvers()),
+      Test.that("leaving a route fires its stop token", checkRouteStopOnLeave())
+    ])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}

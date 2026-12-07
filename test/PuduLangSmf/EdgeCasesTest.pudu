@@ -9,6 +9,7 @@ import Std.Show {Show}
 import Std.Sync as Sync
 import Std.Test as Test
 import PuduLangSmf.Core.Attributes {StateSnapshot}
+import PuduLangSmf.Core.Callback {Callback, CallbackOf}
 import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Di.Layer as Layer
@@ -19,7 +20,9 @@ import PuduLangSmf.Signals.Linked as Linked
 import PuduLangSmf.Signals.Signal as Signal
 import PuduLangSmf as Smf
 import PuduLangSmf.Store.SignalStore as SignalStore
+import PuduLangSmf.Testing.Fixtures as Fixtures
 import PuduLangSmf.Web.Hydration as Hydration
+import PuduLangSmf.Web.Route as Route
 import PuduLangSmf.Web.Router as Router
 import PuduLangValidator.Validator as Validator
 
@@ -63,10 +66,10 @@ fn cacheSchema() -> Validator.Validator[CacheFacts] {
 /// `provide` hides the dependency from consumers yet still releases it on destroy.
 fn encapsulationSchema() -> Validator.Validator[EncapsulationFacts] {
   Security.schema([
-      Security.check("secretExposed", |f: EncapsulationFacts| f.secretExposed, |b: Bool| !b, "SecretUnexposed", "The provided dependency must not be exposed."),
-      Security.check("repoExposed", |f: EncapsulationFacts| f.repoExposed, |b: Bool| b, "RepoExposed", "The target layer must be exposed."),
+      Security.check("secretExposed", |f: EncapsulationFacts| f.secretExposed, Fixtures.fails, "SecretUnexposed", "The provided dependency must not be exposed."),
+      Security.check("repoExposed", |f: EncapsulationFacts| f.repoExposed, Fixtures.holds, "RepoExposed", "The target layer must be exposed."),
       Security.check("repo", |f: EncapsulationFacts| f.repo, |v: Option[Str]| v == Some("repo(conn-ok)"), "RepoValue", "The target must read its hidden dependency."),
-      Security.check("secretHidden", |f: EncapsulationFacts| f.secretHidden, |b: Bool| b, "SecretNotFound", "Injecting the hidden token must report NotFound."),
+      Security.check("secretHidden", |f: EncapsulationFacts| f.secretHidden, Fixtures.holds, "SecretNotFound", "Injecting the hidden token must report NotFound."),
       Security.check("released", |f: EncapsulationFacts| f.released, |n: Int| n == 1, "HiddenRelease", "Destroy must release the hidden scoped value once.")
     ])
 }
@@ -87,7 +90,7 @@ fn chainSchema() -> Validator.Validator[ChainFacts] {
       Security.check("first", |f: ChainFacts| f.first, |n: Int| n == 21, "ChainFirst", "The effect must see the derived chain."),
       Security.check("afterOverride", |f: ChainFacts| f.afterOverride, |n: Int| n == 100, "ChainOverride", "A linked override must flow to the effect."),
       Security.check("afterSourceReset", |f: ChainFacts| f.afterSourceReset, |n: Int| n == 51, "ChainReset", "A source change must reset the override."),
-      Security.check("redoAvailable", |f: ChainFacts| f.redoAvailable, |b: Bool| !b, "RedoCleared", "A new patch after undo must clear redo."),
+      Security.check("redoAvailable", |f: ChainFacts| f.redoAvailable, Fixtures.fails, "RedoCleared", "A new patch after undo must clear redo."),
       Security.check("state", |f: ChainFacts| f.state, |n: Int| n == 11, "BranchState", "The branch patch must apply to the undone state."),
       Security.check("stateKey", |f: ChainFacts| f.json, |json: Str| json.contains("account_id"), "StateKey", "The snapshot must use the state key."),
       Security.check("redacted", |f: ChainFacts| f.json, |json: Str| json.contains("[redacted]") && !json.contains("top-secret"), "Redacted", "Redacted fields must not leak."),
@@ -132,7 +135,7 @@ fn checkLayerProvideEncapsulation() -> Bool {
   let secretTok = Token.create[Str]("db.secret", "DB Secret")
   let repoTok = Token.create[Str]("user.repo", "User Repo")
   let released = Sync.counter(0)
-  let secretLayer = Layer.scoped(&secretTok, [], fn(_inj: &Injector.Injector) -> Str { "conn-ok" }, fn() -> () {
+  let secretLayer = Layer.scoped(&secretTok, [], Fixtures.constant("conn-ok"), fn() -> () {
       let _ = Sync.increment(&released, 1)
     })
   let repoLayer = Layer.fromFactory(&repoTok, [Token.ref(&secretTok)], fn(inj: &Injector.Injector) -> Str {
@@ -169,30 +172,30 @@ fn checkLayerProvideEncapsulation() -> Bool {
 /// Verifies Router skips canDeactivate on initial mount, catches redirect loops, and propagates guard failures through redirects.
 fn checkRouterGuardsAndRedirectLoops() -> Bool {
   let env = Smf.createEnvironment("router-edge", [])
-  let editorRoute = Router.Route {
-    ..Router.route("/editor", "Editor", fn(_ctx: &Router.RouteContext) -> H.Node { H.p().says("Editor") }),
-    canDeactivate: [fn(_ctx: &Router.RouteContext) -> Bool { false }],
-    resolvers: [("draft", fn(_ctx: &Router.RouteContext) -> Str { "loaded" })]
+  let editorRoute = Route.Route {
+    ..Route.route("/editor", "Editor", Fixtures.page("Editor")),
+    canDeactivate: [Fixtures.refuse],
+    resolvers: [("draft", fn(_ctx: &Route.RouteContext) -> Str { "loaded" })]
   }
-  let adminRoute = Router.Route {
-    ..Router.route("/admin", "Admin", fn(_ctx: &Router.RouteContext) -> H.Node { H.p().says("Admin") }),
-    canActivate: [fn(_ctx: &Router.RouteContext) -> Bool { false }]
+  let adminRoute = Route.Route {
+    ..Route.route("/admin", "Admin", Fixtures.page("Admin")),
+    canActivate: [Fixtures.refuse]
   }
   let router = Router.create(&env, [
       editorRoute,
       adminRoute,
-      Router.redirect("/loop-a", "/loop-b"),
-      Router.redirect("/loop-b", "/loop-a"),
-      Router.redirect("/old-admin", "/admin")
+      Route.redirect("/loop-a", "/loop-b"),
+      Route.redirect("/loop-b", "/loop-a"),
+      Route.redirect("/old-admin", "/admin")
     ], "/editor")
   let initialDraft = Signal.peek(&router.activeData).get("draft")
   let leave = Router.navigate(&router, "/admin")
   let openRouter = Router.create(&env, [
-      Router.route("/", "Home", fn(_ctx: &Router.RouteContext) -> H.Node { H.p().says("Home") }),
+      Route.route("/", "Home", Fixtures.page("Home")),
       adminRoute,
-      Router.redirect("/loop-a", "/loop-b"),
-      Router.redirect("/loop-b", "/loop-a"),
-      Router.redirect("/old-admin", "/admin")
+      Route.redirect("/loop-a", "/loop-b"),
+      Route.redirect("/loop-b", "/loop-a"),
+      Route.redirect("/old-admin", "/admin")
     ], "/")
   let redirectLoop = Router.navigate(&openRouter, "/loop-a")
   let facts = GuardFacts{initialDraft: initialDraft, leave: leave, redirectLoop: redirectLoop, guardedRedirect: Router.navigate(&openRouter, "/old-admin")}
@@ -210,7 +213,7 @@ fn checkReactiveChainAndHydrationBridge() -> Bool {
     })
   let derived = Smf.computed(&env, fn() -> Int { Linked.get(&linked) + 1 })
   let observed = Sync.cell(0)
-  let eff = Smf.effect(&env, fn(_onCleanup: fn(fn() -> ()) -> ()) -> () {
+  let eff = Smf.effect(&env, fn(_onCleanup: CallbackOf[Callback]) -> () {
       let _ = Sync.set(&observed, Computed.get(&derived))
     })
   let first = Result.unwrapOr(Sync.get(&observed), 0)

@@ -30,6 +30,10 @@ export type Equality[T] = fn(&T, &T) -> Bool
 @since("0.1.0")
 export type Predicate[T] = fn(&T) -> Bool
 
+/** @Smf.Core.Callback.Projection — pure read of a derived value from a borrowed source */
+@since("0.1.0")
+export type Projection[S, R] = fn(&S) -> R
+
 /** @Smf.Core.Callback.KeyOf — stable identity key extracted from a borrowed value */
 @since("0.1.0")
 export type KeyOf[T] = fn(&T) -> Str

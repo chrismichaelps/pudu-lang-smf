@@ -10,6 +10,7 @@ import PuduLangSmf.Core.Kind as Kind
 import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Di.Token as Token
+import PuduLangSmf.Testing.Fixtures as Fixtures
 import PuduLangValidator.Validator as Validator
 
 /** @Test.Di.ValueFacts — a value provider and its alias resolved from the root */
@@ -53,7 +54,7 @@ fn hostSchema() -> Validator.Validator[HostFacts] {
 fn teardownSchema() -> Validator.Validator[TeardownFacts] {
   Security.schema([
       Security.check("hookRuns", |f: TeardownFacts| f.hookRuns, |n: Int| n == 1, "LeafHook", "The leaf hook must run once."),
-      Security.check("leafDestroyed", |f: TeardownFacts| f.leafDestroyed, |b: Bool| b, "LeafDestroyed", "The leaf must be destroyed with the root.")
+      Security.check("leafDestroyed", |f: TeardownFacts| f.leafDestroyed, Fixtures.holds, "LeafDestroyed", "The leaf must be destroyed with the root.")
     ])
 }
 
@@ -90,7 +91,7 @@ fn main() -> Int {
   let allPlugins = Injector.injectMulti(&leafInj, &plugins)
   let tornDown = Sync.counter(0)
   let leafRef = Injector.destroyRef(&leafInj)
-  DestroyRef.onDestroy(&leafRef, fn() -> () { let _ = Sync.increment(&tornDown, 1) })
+  DestroyRef.onDestroy(&leafRef, Fixtures.bump(tornDown, 1))
   Injector.destroy(&rootEnv)
   let values = ValueFacts{api: Injector.inject(&rootEnv, &apiUrl), primary: Injector.inject(&rootEnv, &primaryUrl)}
   let factory = FactoryFacts{first: log1, second: log2, builds: Result.unwrapOr(Sync.count(&factoryCalls), 0)}

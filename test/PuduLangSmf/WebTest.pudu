@@ -14,6 +14,7 @@ import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Di.Token as Token
 import PuduLangSmf.Signals.Signal as Signal
 import PuduLangSmf as Smf
+import PuduLangSmf.Testing.Fixtures as Fixtures
 import PuduLangSmf.Web.AppLayout as AppLayout
 import PuduLangSmf.Web.BridgeScript as Bridge
 import PuduLangSmf.Web.Component as Component
@@ -135,7 +136,7 @@ fn checkComponentAndLayout() -> Bool {
     styles: Some(S.sheet([S.rule(Sel.el("smf-card"), [S.displayMode(S.Block)])])),
     onInit: fn(_ctx: &Component.Context) -> () { let _ = Sync.increment(&events, 1) },
     afterRender: fn(_ctx: &Component.Context) -> () { let _ = Sync.increment(&events, 10) },
-    onDestroy: fn() -> () { let _ = Sync.increment(&events, 100) }
+    onDestroy: Fixtures.bump(events, 100)
   }
   let mounted = Smf.mountComponent(&env, &spec, mapOf([("default", H.p().says("Projected body"))]))
   let compHtml = Component.html(&mounted)

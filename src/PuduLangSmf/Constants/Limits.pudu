@@ -77,3 +77,23 @@ export const ATTR_SIGNAL_ROW: Str = "data-smf-signal-row"
 /// HTML data attribute marking the search input that filters inspector rows.
 @since("0.1.0")
 export const ATTR_FILTER: Str = "data-smf-filter"
+
+/// Cancellation reason given to work replaced by a newer load or navigation.
+@since("0.1.0")
+export const CANCEL_SUPERSEDED: Str = "superseded"
+
+/// Cancellation reason given to work stopped by an explicit abort.
+@since("0.1.0")
+export const CANCEL_ABORTED: Str = "aborted"
+
+/// Cancellation reason given to a route's work when the route is left or disposed.
+@since("0.1.0")
+export const CANCEL_DEACTIVATED: Str = "deactivated"
+
+/// Most `key=value` query pairs read from one URL; later pairs are ignored.
+@since("0.1.0")
+export const MAX_QUERY_PAIRS: Int = 64
+
+/// Most redirects one navigation follows before it is rejected as a loop.
+@since("0.1.0")
+export const MAX_REDIRECTS: Int = 10

@@ -15,12 +15,14 @@ import PuduLangSmf.Di.Layer as Layer
 import PuduLangSmf.Di.Token as Token
 import PuduLangSmf.Forms.SignalForm as SignalForm
 import PuduLangSmf as Smf
+import PuduLangSmf.Testing.Fixtures as Fixtures
 import PuduLangSmf.Web.AppLayout as AppLayout
 import PuduLangSmf.Web.BridgeScript as Bridge
 import PuduLangSmf.Web.Component as Component
 import PuduLangSmf.Web.Defer as Defer
 import PuduLangSmf.Web.Directive as Directive
 import PuduLangSmf.Web.Hydration as Hydration
+import PuduLangSmf.Web.Route as Route
 import PuduLangSmf.Web.Router as Router
 import PuduLangSmf.Web.Template as Template
 import PuduLangValidator.Result as Validation
@@ -125,8 +127,8 @@ fn webDefenseSchema() -> Validator.Validator[WebDefenses] {
 
 fn runtimeSnapshotSchema() -> Validator.Validator[RuntimeSnapshot] {
   Security.schema([
-      Security.check("protoRelBlocked", |s: RuntimeSnapshot| s.protoRelBlocked, |b: Bool| b, "ProtoRel", "Protocol-relative route must be blocked."),
-      Security.check("traversalBlocked", |s: RuntimeSnapshot| s.traversalBlocked, |b: Bool| b, "Traversal", "Path traversal route must be blocked."),
+      Security.check("protoRelBlocked", |s: RuntimeSnapshot| s.protoRelBlocked, Fixtures.holds, "ProtoRel", "Protocol-relative route must be blocked."),
+      Security.check("traversalBlocked", |s: RuntimeSnapshot| s.traversalBlocked, Fixtures.holds, "Traversal", "Path traversal route must be blocked."),
       Security.check("scriptHtml", |s: RuntimeSnapshot| s.scriptHtml, |h: Str| !h.contains("</script><script>"), "NoBreakout", "Hydration script must prevent tag breakout."),
       Security.check("scriptHtml", |s: RuntimeSnapshot| s.scriptHtml, |h: Str| h.contains("\\u003c/script\\u003e"), "EscapedScript", "Hydration script must Unicode-escape angle brackets."),
       Security.check("bridgeScript", |s: RuntimeSnapshot| s.bridgeScript, |b: Str| b.contains("Object.create(null)"), "NullProto", "Bridge script must use null-prototype store."),
@@ -136,7 +138,7 @@ fn runtimeSnapshotSchema() -> Validator.Validator[RuntimeSnapshot] {
       Security.check("err1", |s: RuntimeSnapshot| s.err1.length(), |n: Int| n == 1, "Err1Count", "Initial form state must report one error."),
       Security.check("err2", |s: RuntimeSnapshot| s.err2.length(), |n: Int| n == 1, "Err2Count", "Updated form state must report one error."),
       Security.check("errDiff", |s: RuntimeSnapshot| s.err1[0] != s.err2[0], |changed: Bool| changed, "ErrDiff", "Form error list must update when failing field changes."),
-      Security.check("disabled", |s: RuntimeSnapshot| s.disabled, |b: Bool| b, "DisabledGuard", "Disabled field must reject programmatic updates."),
+      Security.check("disabled", |s: RuntimeSnapshot| s.disabled, Fixtures.holds, "DisabledGuard", "Disabled field must reject programmatic updates."),
       Security.check("untrackedProperty", |s: RuntimeSnapshot| s.untrackedProperty, |p: Str| p == "email", "UntrackedField", "Untracked reads must see the field state.")
     ])
 }
@@ -223,19 +225,19 @@ fn checkComponentDirectiveTemplateAndLayout() -> Bool {
       AppLayout.NavItem{href: "javascript:evil()", label: "Bad"},
       AppLayout.NavItem{href: "/ok", label: "Good"}
     ], "Footer")
-  let goodSpec = Component.define("app-safe", fn(_ctx: &Component.Context) -> H.Node { H.p().says("Ok") })
+  let goodSpec = Component.define("app-safe", Fixtures.view("Ok"))
   let badRoutes = [
-    Router.route("/", "Home", fn(_ctx: &Router.RouteContext) -> H.Node { H.p().says("Home") }),
-    Router.route("/", "Dup", fn(_ctx: &Router.RouteContext) -> H.Node { H.p().says("Dup") }),
-    Router.redirect("/bad", "//evil.example")
+    Route.route("/", "Home", Fixtures.page("Home")),
+    Route.route("/", "Dup", Fixtures.page("Dup")),
+    Route.redirect("/bad", "//evil.example")
   ]
   let goodRoutes = [
-    Router.route("/", "Home", fn(_ctx: &Router.RouteContext) -> H.Node { H.p().says("Home") }),
-    Router.route("**", "404", fn(_ctx: &Router.RouteContext) -> H.Node { H.p().says("404") })
+    Route.route("/", "Home", Fixtures.page("Home")),
+    Route.route("**", "404", Fixtures.page("404"))
   ]
   let aTok = Token.create[Str]("svc.a", "A")
   let bTok = Token.create[Str]("svc.b", "B")
-  let badLayer = Layer.fromFactory(&aTok, [Token.ref(&bTok)], fn(_inj: &Injector.Injector) -> Str { "a" })
+  let badLayer = Layer.fromFactory(&aTok, [Token.ref(&bTok)], Fixtures.constant("a"))
   let goodLayer = Layer.succeed(&aTok, "ok")
   let goodShell = AppLayout.shell("Pudu App", "/", [AppLayout.NavItem{href: "/ok", label: "Ok"}], "Footer")
   let badDefer = Defer.DeferSpec {
@@ -271,7 +273,7 @@ fn checkComponentDirectiveTemplateAndLayout() -> Bool {
 fn checkRouterHydrationBridgeFormAndRedact() -> Bool {
   let env = Smf.createEnvironment("sec-rt", [])
   let router = Router.create(&env, [
-      Router.route("/", "Home", fn(_ctx: &Router.RouteContext) -> H.Node { H.p().says("Home") })
+      Route.route("/", "Home", Fixtures.page("Home"))
     ], "/")
   let protoRelBlocked = match Router.navigate(&router, "//evil.example/login") {
     case Router.GuardRejected(_) => true

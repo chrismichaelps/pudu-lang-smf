@@ -29,7 +29,7 @@ export fn buildLayer(name: Str, layer: &Layer.ServiceLayer) -> Result[Injector.I
 export fn token[T](id: Str, label: Str) -> Token.InjectionToken[T]
 export fn signal[T](env: &Injector.Injector, initial: T) -> Signal.WritableSignal[T]
 export fn computed[T](env: &Injector.Injector, derive: Thunk[T]) -> Computed.Computed[T]
-export fn linkedSignal[S, T](env: &Injector.Injector, source: Signal.Signal[S], compute: fn(S, Option[Linked.Previous[S, T]]) -> T) -> Linked.LinkedSignal[S, T]
+export fn linkedSignal[S, T](env: &Injector.Injector, source: Signal.Signal[S], compute: Linked.Compute[S, T]) -> Linked.LinkedSignal[S, T]
 export fn effect(env: &Injector.Injector, runner: CallbackOf[CallbackOf[Callback]]) -> Effect.EffectRef
 export fn untracked[T](env: &Injector.Injector, action: Thunk[T]) -> T
 export fn input[T](env: &Injector.Injector, name: Str, defaultValue: T) -> Binding.InputSignal[T]
@@ -40,7 +40,7 @@ export fn store[S](env: &Injector.Injector, name: Str, initial: S) -> SignalStor
 export fn entities[T]() -> Entities.EntityCollection[T]
 export fn form[T](modelSignal: Signal.WritableSignal[T], validator: Validator.Validator[T]) -> SignalForm.SignalForm[T]
 export fn pipe[I, O](name: Str, transform: Mapper[I, O]) -> Pipe.Pipe[I, O]
-export fn createRouter(env: &Injector.Injector, routes: Array[Router.Route], initialPath: Str) -> Router.Router
+export fn createRouter(env: &Injector.Injector, routes: Array[Route.Route], initialPath: Str) -> Router.Router
 export fn mountComponent(parent: &Injector.Injector, spec: &Component.Spec, slots: Map[Str, H.Node]) -> Component.ComponentRef
 export fn appPage(cfg: &AppLayout.AppShell, title: Str, description: Str, activePath: Str, env: &Injector.Injector, entries: &Array[Hydration.SignalEntry], content: H.Node) -> Str
 export fn appWorkspace(cfg: &AppLayout.AppShell, title: Str, description: Str, activePath: Str, env: &Injector.Injector, entries: &Array[Hydration.SignalEntry], content: H.Node) -> Str
@@ -49,7 +49,7 @@ export fn testBed(name: Str, providers: Array[Injector.Provider]) -> TestBed.Tes
 export fn inspectSecurity(ctx: Security.SecurityContext, raw: Str) -> Validation.ValidationResult
 export fn validateLayer(layer: &Layer.ServiceLayer) -> Validation.ValidationResult
 export fn validateComponent(spec: &Component.Spec) -> Validation.ValidationResult
-export fn validateRoutes(routes: &Array[Router.Route]) -> Validation.ValidationResult
+export fn validateRoutes(routes: &Array[Route.Route]) -> Validation.ValidationResult
 export fn validateShell(cfg: &AppLayout.AppShell) -> Validation.ValidationResult
 export fn validateDefer(spec: &Defer.DeferSpec) -> Validation.ValidationResult
 ```
@@ -70,7 +70,27 @@ Implements `PuduLangSmf` within its assigned pure dependency layer, preserving t
 - **Q:** Why do signatures use the shared Callback types?
   **A:** Signatures use the shared Callback types so each function-typed parameter reads by its role.
 
+## Related
+
+- [[src/PuduLangSmf/Core/Callback]] — shared callback aliases used across the facade.
+- [[src/PuduLangSmf/Signals/Linked]] — `Compute` for `linkedSignal`.
+- [[src/PuduLangSmf/Web/Route]] — `Array[Route]` for `createRouter` and `validateRoutes`.
+- [[src/PuduLangSmf/Web/Router]] — `createRouter` returns this router.
+- [[src/PuduLangSmf/Web/Component]] — `mountComponent` takes a component spec.
+- [[src/PuduLangSmf/Resource/Resource]] — `resource` builds this resource.
+- [[src/PuduLangSmf/Core/Security]] — `inspectSecurity`.
+- [[src/PuduLangSmf/Store/SignalStore]] — `store` builds this store.
+- [[src/PuduLangSmf/Di/Injector]] — environments and layers.
+
 ## Referenced by
 
+[[src/PuduLangSmf/Core/Callback]]
+[[src/PuduLangSmf/Core/Security]]
+[[src/PuduLangSmf/Di/Injector]]
+[[src/PuduLangSmf/Resource/Resource]]
+[[src/PuduLangSmf/Signals/Linked]]
+[[src/PuduLangSmf/Store/SignalStore]]
+[[src/PuduLangSmf/Web/Component]]
+[[src/PuduLangSmf/Web/Route]]
+[[src/PuduLangSmf/Web/Router]]
 [[src/_MOC]]
-

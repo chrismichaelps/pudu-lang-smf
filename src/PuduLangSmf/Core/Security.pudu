@@ -58,7 +58,7 @@ export fn schema[T](rules: Array[Rule.Rule[T]]) -> Validator.Validator[T] {
 export fn check[T, V](
   name: Str,
   select: Mapper[T, V],
-  predicate: fn(V) -> Bool,
+  predicate: Mapper[V, Bool],
   code: Str,
   message: Str
 ) -> Rule.Rule[T] {

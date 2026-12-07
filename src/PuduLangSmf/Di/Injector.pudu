@@ -28,7 +28,10 @@ export type Factory[T] = fn(&Injector) -> T
  * @field deliver resolves the value against the binding's own layer view and stores it under the request key
  */
 
-type Binding = { deliver: fn(&Injector, Str, Int) -> Result[(), DiError] }
+/** @Smf.Di.Injector.Deliver — resolves one binding against a layer view and stores it under a request key */
+type Deliver = fn(&Injector, Str, Int) -> Result[(), DiError]
+
+type Binding = { deliver: Deliver }
 
 /** @Smf.Di.Injector.Provider — type-erased binding recipe dispatched by Core.Kind.ProviderKind
  *

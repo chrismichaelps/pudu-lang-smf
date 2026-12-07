@@ -1,0 +1,23 @@
+/** @Smf.Core.Background — starts work on its own thread and answers a future of its result */
+@since("0.1.0")
+module PuduLangSmf.Core.Background
+
+import Std.Concurrent.Future as Future
+import PuduLangSmf.Core.Callback {Thunk}
+
+/// Starts `action` on a thread of its own; when no thread can start, runs it on the caller and answers it settled.
+///
+/// @param action work producing the future's value
+/// @returns a future settling with the action's value
+@since("0.1.0")
+export fn run[T](action: Thunk[T]) -> Future.Future[T] {
+  match Future.start(action) {
+    case Ok(started) => started
+    case Err(_) => {
+      let settled: Future.Future[T] = Future.promise()
+      let _ = Future.fulfil(&settled, action())
+
+      settled
+    }
+  }
+}

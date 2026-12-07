@@ -12,6 +12,7 @@ import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Di.Layer as Layer
 import PuduLangSmf.Di.Token as Token
+import PuduLangSmf.Testing.Fixtures as Fixtures
 import PuduLangValidator.Validator as Validator
 
 @injectable("root")
@@ -78,7 +79,7 @@ fn checkLayerGraphAndScopedRelease() -> Bool {
   let cfgLayer = Layer.succeed(&cfgTok, "postgres://local")
   let dbLayer = Layer.scoped(&dbTok, [Token.ref(&cfgTok)], fn(inj: &Injector.Injector) -> Str {
       "pool(" + Result.unwrapOr(Injector.inject(inj, &cfgTok), "missing") + ")"
-    }, fn() -> () { let _ = Sync.increment(&closed, 1) })
+    }, Fixtures.bump(closed, 1))
   let repoLayer = Layer.fromFactory(&repoTok, [Token.ref(&dbTok)], fn(inj: &Injector.Injector) -> Str {
       "repo->" + Result.unwrapOr(Injector.inject(inj, &dbTok), "missing")
     })
@@ -105,9 +106,9 @@ fn checkLayerGraphAndScopedRelease() -> Bool {
 fn checkLayerValidationErrors() -> Bool {
   let aTok = Token.create[Str]("svc.a", "Service A")
   let bTok = Token.create[Str]("svc.b", "Service B")
-  let missingLayer = Layer.fromFactory(&aTok, [Token.ref(&bTok)], fn(_inj: &Injector.Injector) -> Str { "a" })
-  let cycleA = Layer.fromFactory(&aTok, [Token.ref(&bTok)], fn(_inj: &Injector.Injector) -> Str { "a" })
-  let cycleB = Layer.fromFactory(&bTok, [Token.ref(&aTok)], fn(_inj: &Injector.Injector) -> Str { "b" })
+  let missingLayer = Layer.fromFactory(&aTok, [Token.ref(&bTok)], Fixtures.constant("a"))
+  let cycleA = Layer.fromFactory(&aTok, [Token.ref(&bTok)], Fixtures.constant("a"))
+  let cycleB = Layer.fromFactory(&bTok, [Token.ref(&aTok)], Fixtures.constant("b"))
   let cyclic = Layer.merge(&cycleA, &cycleB)
   let facts = ValidationFacts{missing: Layer.validate(&missingLayer), cyclic: Layer.validate(&cyclic)}
   let schema = validationSchema()
