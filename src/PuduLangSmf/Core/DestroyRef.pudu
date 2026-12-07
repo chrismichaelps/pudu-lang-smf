@@ -4,9 +4,10 @@ module PuduLangSmf.Core.DestroyRef
 
 import Std.Result as Result
 import Std.Sync as Sync
+import PuduLangSmf.Core.Callback {Callback}
 
 /** @Smf.Core.DestroyRef.DestroyState — internal state of a DestroyRef registry */
-type DestroyState = { destroyed: Bool, hooks: Array[fn() -> ()] }
+type DestroyState = { destroyed: Bool, hooks: Array[Callback] }
 
 /** @Smf.Core.DestroyRef.DestroyRef — handle that runs registered cleanup hooks once upon destruction */
 @since("0.1.0")
@@ -20,7 +21,7 @@ export fn create() -> DestroyRef {
 
 /// Registers a teardown hook; if already destroyed, runs `cleanup` immediately.
 @since("0.1.0")
-export fn onDestroy(ref: &DestroyRef, cleanup: fn() -> ()) -> () {
+export fn onDestroy(ref: &DestroyRef, cleanup: Callback) -> () {
   let cur = Result.unwrapOr(Sync.get(&ref.state), DestroyState{destroyed: true, hooks: []})
 
   if cur.destroyed {

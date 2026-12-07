@@ -4,6 +4,7 @@ module PuduLangSmf
 
 import Std.Html.Build as H
 import Std.Html as Html
+import PuduLangSmf.Core.Callback {Callback, CallbackOf}
 import PuduLangSmf.Core.Epoch as Epoch
 import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
@@ -57,7 +58,7 @@ export fn layerScoped(
   tok: &Token.InjectionToken,
   requires: Array[Token.InjectionToken],
   acquire: fn(&Injector.Injector) -> Str,
-  release: fn() -> ()
+  release: Callback
 ) -> Layer.ServiceLayer {
   Layer.scoped(tok, requires, acquire, release)
 }
@@ -110,7 +111,7 @@ export fn linkedSignal[S, T](
 
 /// Creates a reactive side-effect observer automatically tied to `env`'s `DestroyRef`.
 @since("0.1.0")
-export fn effect(env: &Injector.Injector, runner: fn(fn(fn() -> ()) -> ()) -> ()) -> Effect.EffectRef {
+export fn effect(env: &Injector.Injector, runner: CallbackOf[CallbackOf[Callback]]) -> Effect.EffectRef {
   Effect.createIn(&env.rt, &env.destroyHandle, runner)
 }
 

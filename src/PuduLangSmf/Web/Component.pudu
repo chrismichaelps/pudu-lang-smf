@@ -6,6 +6,7 @@ import Std.Html.Build as H
 import Std.Html as Html
 import Std.Map as Map
 import Std.Web.Style as S
+import PuduLangSmf.Core.Callback {Callback, CallbackOf}
 import PuduLangSmf.Core.DestroyRef as DestroyRef
 import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
@@ -27,9 +28,9 @@ export type Spec = {
   providers: Array[Injector.Provider],
   hostAttrs: Array[(Str, Str)],
   styles: Option[S.Sheet],
-  onInit: fn(&Context) -> (),
-  afterRender: fn(&Context) -> (),
-  onDestroy: fn() -> (),
+  onInit: CallbackOf[&Context],
+  afterRender: CallbackOf[&Context],
+  onDestroy: Callback,
   template: fn(&Context) -> H.Node
 }
 

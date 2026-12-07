@@ -5,6 +5,10 @@ tags: [changelog]
 
 # Changelog
 
+## 2026-12-06 — Global Callback Types
+
+- Added `Core.Callback` (`Callback`, `CallbackOf[A]`) and replaced every void-returning `fn(...) -> ()` type in `DestroyRef`, `Effect`, `Binding`, `Layer`, `Component`, and the root facade.
+
 ## 2026-12-06 — Security Hardening, Edge-Case Fixes & Expanded Docs
 
 - Added `Core.Security` pure sanitizers (`isSafeUrl`, `sanitizeUrl`, `isSafeRoutePath`, `isSafeHttpUrl`, `isSafeComponentSelector`, `sanitizeSelector`, `isSafeHostAttr`) blocking XSS URLs, control-char/backslash bypasses, CRLF, open redirects, path traversal, dangerous component selectors (`script`, `svg:script`, `iframe`), inline `on*` handlers, and SVG/SMIL/style sinks.

@@ -6,6 +6,7 @@ tags: [moc]
 # Core
 
 - [[src/PuduLangSmf/Core/Attributes]] — Compile-time state attributes and `StateSnapshot` derive.
+- [[src/PuduLangSmf/Core/Callback]] — shared callback function types (`Callback`, `CallbackOf[A]`)
 - [[src/PuduLangSmf/Core/DestroyRef]] — scoped lifecycle teardown registry for injectors, effects, and resources
 - [[src/PuduLangSmf/Core/Epoch]] — isolated lock-free reactive runtime holding epoch, node IDs, and dependency capture stack
 - [[src/PuduLangSmf/Core/Kind]]

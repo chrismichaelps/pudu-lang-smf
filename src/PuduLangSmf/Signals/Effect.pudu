@@ -4,6 +4,7 @@ module PuduLangSmf.Signals.Effect
 
 import Std.Result as Result
 import Std.Sync as Sync
+import PuduLangSmf.Core.Callback {Callback, CallbackOf}
 import PuduLangSmf.Core.DestroyRef as DestroyRef
 import PuduLangSmf.Core.Epoch as Epoch
 
@@ -12,7 +13,7 @@ type EffectState = {
   destroyed: Bool,
   runs: Int,
   deps: Array[(Epoch.ProducerRef, Int)],
-  cleanup: Option[fn() -> ()]
+  cleanup: Option[Callback]
 }
 
 /** @Smf.Signals.Effect.EffectRef — handle controlling a reactive side-effect lifecycle */
@@ -21,12 +22,12 @@ export type EffectRef = {
   id: Int,
   rt: Epoch.Runtime,
   state: Sync.Cell[EffectState],
-  runner: fn(fn(fn() -> ()) -> ()) -> ()
+  runner: CallbackOf[CallbackOf[Callback]]
 }
 
 /// Creates a reactive effect, executes its initial run to capture dependencies, and returns its `EffectRef`.
 @since("0.1.0")
-export fn create(rt: &Epoch.Runtime, runner: fn(fn(fn() -> ()) -> ()) -> ()) -> EffectRef {
+export fn create(rt: &Epoch.Runtime, runner: CallbackOf[CallbackOf[Callback]]) -> EffectRef {
   let init = EffectState{destroyed: false, runs: 0, deps: [], cleanup: None}
   let eff = EffectRef{id: Epoch.allocId(rt), rt: *rt, state: Sync.cell(init), runner: runner}
 
@@ -36,7 +37,7 @@ export fn create(rt: &Epoch.Runtime, runner: fn(fn(fn() -> ()) -> ()) -> ()) -> 
 
 /// Creates a reactive effect bound to a `DestroyRef` so it automatically cleans up when its scope destroys.
 @since("0.1.0")
-export fn createIn(rt: &Epoch.Runtime, ref: &DestroyRef.DestroyRef, runner: fn(fn(fn() -> ()) -> ()) -> ()) -> EffectRef {
+export fn createIn(rt: &Epoch.Runtime, ref: &DestroyRef.DestroyRef, runner: CallbackOf[CallbackOf[Callback]]) -> EffectRef {
   let eff = create(rt, runner)
   let copy = eff
 
@@ -62,8 +63,8 @@ fn execute(eff: &EffectRef) -> () {
   if cur.destroyed { return () }
 
   runCleanup(&cur)
-  let nextCleanup: Sync.Cell[Option[fn() -> ()]] = Sync.cell(None)
-  let register = fn(cb: fn() -> ()) -> () {
+  let nextCleanup: Sync.Cell[Option[Callback]] = Sync.cell(None)
+  let register = fn(cb: Callback) -> () {
     let _ = Sync.set(&nextCleanup, Some(cb))
   }
   let runFn = eff.runner

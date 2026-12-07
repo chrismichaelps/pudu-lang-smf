@@ -1,0 +1,11 @@
+/** @Smf.Core.Callback — shared callback function types so every hook, listener, and cleanup reads as a callback */
+@since("0.1.0")
+module PuduLangSmf.Core.Callback
+
+/** @Smf.Core.Callback.Callback — zero-argument callback that runs for its side effect only */
+@since("0.1.0")
+export type Callback = fn() -> ()
+
+/** @Smf.Core.Callback.CallbackOf — one-argument callback that receives a value or context and runs for its side effect only */
+@since("0.1.0")
+export type CallbackOf[A] = fn(A) -> ()

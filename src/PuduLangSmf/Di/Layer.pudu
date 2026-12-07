@@ -4,6 +4,7 @@ module PuduLangSmf.Di.Layer
 
 import Std.Map as Map
 import Std.Set as Set
+import PuduLangSmf.Core.Callback {Callback}
 import PuduLangSmf.Core.DestroyRef as DestroyRef
 import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
@@ -23,7 +24,7 @@ export type LayerNode = {
   tokenId: Str,
   requires: Array[Str],
   provider: Injector.Provider,
-  onRelease: Option[fn() -> ()]
+  onRelease: Option[Callback]
 }
 
 /** @Smf.Di.Layer.ServiceLayer — composable DAG of service providers and their upstream requirements */
@@ -75,7 +76,7 @@ export fn scoped(
   tok: &Token.InjectionToken,
   requires: Array[Token.InjectionToken],
   acquire: fn(&Injector.Injector) -> Str,
-  release: fn() -> ()
+  release: Callback
 ) -> ServiceLayer {
   var reqIds: Array[Str] = []
 

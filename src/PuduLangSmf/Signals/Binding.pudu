@@ -4,6 +4,7 @@ module PuduLangSmf.Signals.Binding
 
 import Std.Result as Result
 import Std.Sync as Sync
+import PuduLangSmf.Core.Callback {CallbackOf}
 import PuduLangSmf.Core.DestroyRef as DestroyRef
 import PuduLangSmf.Core.Epoch as Epoch
 import PuduLangSmf.Signals.Signal as Signal
@@ -14,7 +15,7 @@ export type InputSignal[T] = { name: Str, required: Bool, inner: Signal.Writable
 
 /** @Smf.Signals.Binding.OutputEmitter — typed event emitter from component to parent listeners */
 @since("0.1.0")
-export type OutputEmitter[T] = { name: Str, listeners: Sync.Cell[Array[fn(T) -> ()]] }
+export type OutputEmitter[T] = { name: Str, listeners: Sync.Cell[Array[CallbackOf[T]]] }
 
 /** @Smf.Signals.Binding.ModelSignal — two-way reactive binding combining writable signal and change emitter */
 @since("0.1.0")
@@ -51,14 +52,14 @@ export fn output[T](name: Str) -> OutputEmitter[T] { OutputEmitter{name: name, l
 
 /// Subscribes a listener to `emitter`.
 @since("0.1.0")
-export fn subscribe[T](emitter: &OutputEmitter[T], listener: fn(T) -> ()) -> () {
+export fn subscribe[T](emitter: &OutputEmitter[T], listener: CallbackOf[T]) -> () {
   let cur = Result.unwrapOr(Sync.get(&emitter.listeners), [])
   let _ = Sync.set(&emitter.listeners, cur.push(listener))
 }
 
 /// Subscribes a listener and clears all listeners when `ref` is destroyed.
 @since("0.1.0")
-export fn subscribeIn[T](emitter: &OutputEmitter[T], ref: &DestroyRef.DestroyRef, listener: fn(T) -> ()) -> () {
+export fn subscribeIn[T](emitter: &OutputEmitter[T], ref: &DestroyRef.DestroyRef, listener: CallbackOf[T]) -> () {
   subscribe(emitter, listener)
   let cell = emitter.listeners
 
