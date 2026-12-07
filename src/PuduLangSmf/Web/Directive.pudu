@@ -6,7 +6,12 @@ import Std.Html.Build as H
 import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Web.Component as Component
 
-/** @Smf.Web.Directive.Directive — reusable host enhancer transforming a node within a Component.Context */
+/** @Smf.Web.Directive.Directive — reusable host enhancer transforming a node within a Component.Context
+ *
+ * @field name    directive name used for diagnostics
+ * @field enhance pure node transform receiving the active component context
+ */
+
 @since("0.1.0")
 export type Directive = {
   name: Str,
@@ -14,12 +19,21 @@ export type Directive = {
 }
 
 /// Defines a named reusable directive.
+///
+/// @param name    directive name used for diagnostics
+/// @param enhance pure node transform receiving the active component context
+/// @returns a directive applying `enhance`
 @since("0.1.0")
 export fn define(name: Str, enhance: fn(H.Node, &Component.Context) -> H.Node) -> Directive {
   Directive{name: name, enhance: enhance}
 }
 
 /// Applies an ordered list of directives (directive composition) to `node`.
+///
+/// @param node       node receiving the enhancements
+/// @param ctx        active component context passed to each directive
+/// @param directives directives applied in order
+/// @returns the enhanced node
 @since("0.1.0")
 export fn compose(node: H.Node, ctx: &Component.Context, directives: &Array[Directive]) -> H.Node {
   var current = node
@@ -34,6 +48,10 @@ export fn compose(node: H.Node, ctx: &Component.Context, directives: &Array[Dire
 }
 
 /// Built-in directive that attaches a sanitized ARIA or semantic attribute to the host node.
+///
+/// @param name  attribute name to attach
+/// @param value attribute value to attach
+/// @returns a directive that attaches the attribute when it is safe
 @since("0.1.0")
 export fn hostAttr(name: Str, value: Str) -> Directive {
   define("hostAttr:" + name, fn(node: H.Node, _ctx: &Component.Context) -> H.Node {
@@ -42,6 +60,10 @@ export fn hostAttr(name: Str, value: Str) -> Directive {
 }
 
 /// Built-in directive that conditionally appends a CSS class when `active` is true.
+///
+/// @param className class appended to the host node
+/// @param active    whether the class is applied
+/// @returns a directive that toggles the class
 @since("0.1.0")
 export fn toggleClass(className: Str, active: Bool) -> Directive {
   define("toggleClass:" + className, fn(node: H.Node, _ctx: &Component.Context) -> H.Node {

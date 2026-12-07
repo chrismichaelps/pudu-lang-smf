@@ -6,7 +6,12 @@ import Std.Sync as Sync
 import PuduLangSmf.Core.Epoch as Epoch
 import PuduLangSmf.Signals.Signal as Signal
 
-/** @Smf.Signals.Linked.Previous — previous source and derived values passed to a LinkedSignal computation */
+/** @Smf.Signals.Linked.Previous — previous source and derived values passed to a LinkedSignal computation
+ *
+ * @field source previous source value
+ * @field value  previously derived value
+ */
+
 @since("0.1.0")
 export type Previous[S, T] = { source: S, value: T }
 
@@ -19,7 +24,16 @@ type State[S, T] = {
   version: Int
 }
 
-/** @Smf.Signals.Linked.LinkedSignal — writable signal derived from a reactive source signal */
+/** @Smf.Signals.Linked.LinkedSignal — writable signal derived from a reactive source signal
+ *
+ * @field id      unique producer identifier allocated by the runtime
+ * @field rt      runtime owning the linked signal's version clock
+ * @field source  upstream signal whose changes reset the derived value
+ * @field compute derives the value from `source` and the optional previous pair
+ * @field equal   comparator deciding whether a recomputation changed the value
+ * @field state   cached source stamp, derived value, and version
+ */
+
 @since("0.1.0")
 export type LinkedSignal[S, T] = {
   id: Int,
@@ -34,6 +48,11 @@ export type LinkedSignal[S, T] = {
 fn defaultEqual[T](left: &T, right: &T) -> Bool { *left == *right }
 
 /// Creates a `LinkedSignal[S, T]` that derives from `source` and resets whenever `source` changes.
+///
+/// @param rt      runtime owning the linked signal's version clock
+/// @param source  upstream signal whose changes reset the derived value
+/// @param compute derives the value from `source` and the optional previous pair
+/// @returns a writable signal derived from `source`
 @since("0.1.0")
 export fn create[S, T](
   rt: &Epoch.Runtime,
@@ -44,6 +63,12 @@ export fn create[S, T](
 }
 
 /// Creates a `LinkedSignal[S, T]` with a custom equality comparator.
+///
+/// @param rt      runtime owning the linked signal's version clock
+/// @param source  upstream signal whose changes reset the derived value
+/// @param compute derives the value from `source` and the optional previous pair
+/// @param equal   comparator deciding whether a recomputation changed the value
+/// @returns a writable signal derived from `source`
 @since("0.1.0")
 export fn createWith[S, T](
   rt: &Epoch.Runtime,
@@ -103,10 +128,16 @@ fn syncFromSource[S, T](linked: &LinkedSignal[S, T]) -> T {
 }
 
 /// Reads the current value of `linked` without recording a dependency.
+///
+/// @param linked linked signal to read
+/// @returns the current derived value, recomputing if `source` changed
 @since("0.1.0")
 export fn peek[S, T](linked: &LinkedSignal[S, T]) -> T { syncFromSource(linked) }
 
 /// Returns the current version of `linked`.
+///
+/// @param linked linked signal to inspect
+/// @returns the version assigned by the last value-changing update
 @since("0.1.0")
 export fn version[S, T](linked: &LinkedSignal[S, T]) -> Int {
   let _ = syncFromSource(linked)
@@ -118,6 +149,9 @@ export fn version[S, T](linked: &LinkedSignal[S, T]) -> Int {
 }
 
 /// Reads `linked`, auto-resetting if `source` changed, and records it as a producer dependency.
+///
+/// @param linked linked signal to read
+/// @returns the current derived value
 @since("0.1.0")
 export fn get[S, T](linked: &LinkedSignal[S, T]) -> T {
   let val = syncFromSource(linked)
@@ -128,6 +162,9 @@ export fn get[S, T](linked: &LinkedSignal[S, T]) -> T {
 }
 
 /// Manually overrides the value of `linked` until `source` changes again.
+///
+/// @param linked linked signal to override
+/// @param next   value to hold until the next source change
 @since("0.1.0")
 export fn set[S, T](linked: &LinkedSignal[S, T], next: T) -> () {
   let current = syncFromSource(linked)
@@ -145,6 +182,9 @@ export fn set[S, T](linked: &LinkedSignal[S, T], next: T) -> () {
 }
 
 /// Transforms the current value of `linked` locally until `source` changes again.
+///
+/// @param linked    linked signal to update
+/// @param transform pure transform applied to the current value
 @since("0.1.0")
 export fn update[S, T](linked: &LinkedSignal[S, T], transform: fn(T) -> T) -> () {
   let current = peek(linked)
@@ -153,6 +193,9 @@ export fn update[S, T](linked: &LinkedSignal[S, T], transform: fn(T) -> T) -> ()
 }
 
 /// Exposes a read-only `Signal[T]` view of `linked`.
+///
+/// @param linked linked signal to expose
+/// @returns a read-only signal view backed by `linked`
 @since("0.1.0")
 export fn asReadonly[S, T](linked: &LinkedSignal[S, T]) -> Signal.Signal[T] {
   let copy = *linked

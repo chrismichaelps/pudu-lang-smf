@@ -5,7 +5,14 @@ module PuduLangSmf.Signals.Track
 import Std.Map as Map
 import Std.Set as Set
 
-/** @Smf.Signals.Track.TrackDiff — keyed reconciliation result separating added, removed, moved, and retained items */
+/** @Smf.Signals.Track.TrackDiff — keyed reconciliation result separating added, removed, moved, and retained items
+ *
+ * @field added    items whose keys are new, in next order
+ * @field removed  keys present in `prev` but absent from `next`
+ * @field retained items whose keys existed in `prev`, in next order
+ * @field moved    retained keys whose index changed
+ */
+
 @since("0.1.0")
 export type TrackDiff[T] = {
   added: Array[T],
@@ -15,6 +22,11 @@ export type TrackDiff[T] = {
 }
 
 /// Computes a keyed diff between `prev` and `next` using `keyOf`, enabling minimal keyed updates.
+///
+/// @param prev  previous item list
+/// @param next  next item list
+/// @param keyOf stable key extractor for each item
+/// @returns added, removed, retained, and moved partitions
 @since("0.1.0")
 export fn diff[T](prev: &Array[T], next: &Array[T], keyOf: fn(&T) -> Str) -> TrackDiff[T] {
   var prevIndex: Map[Str, Int] = Map.empty()

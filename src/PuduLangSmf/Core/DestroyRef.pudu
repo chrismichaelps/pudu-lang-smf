@@ -9,17 +9,26 @@ import PuduLangSmf.Core.Callback {Callback}
 /** @Smf.Core.DestroyRef.DestroyState — internal state of a DestroyRef registry */
 type DestroyState = { destroyed: Bool, hooks: Array[Callback] }
 
-/** @Smf.Core.DestroyRef.DestroyRef — handle that runs registered cleanup hooks once upon destruction */
+/** @Smf.Core.DestroyRef.DestroyRef — handle that runs registered cleanup hooks once upon destruction
+ *
+ * @field state destroyed flag plus cleanup hooks awaiting teardown
+ */
+
 @since("0.1.0")
 export type DestroyRef = { state: Sync.Cell[DestroyState] }
 
 /// Creates a live `DestroyRef` lifecycle registry.
+///
+/// @returns a registry with no hooks that is not yet destroyed
 @since("0.1.0")
 export fn create() -> DestroyRef {
   DestroyRef{state: Sync.cell(DestroyState{destroyed: false, hooks: []})}
 }
 
 /// Registers a teardown hook; if already destroyed, runs `cleanup` immediately.
+///
+/// @param ref     registry receiving the cleanup hook
+/// @param cleanup callback run on destruction, or immediately when already destroyed
 @since("0.1.0")
 export fn onDestroy(ref: &DestroyRef, cleanup: Callback) -> () {
   let cur = Result.unwrapOr(Sync.get(&ref.state), DestroyState{destroyed: true, hooks: []})
@@ -32,6 +41,8 @@ export fn onDestroy(ref: &DestroyRef, cleanup: Callback) -> () {
 }
 
 /// Marks the registry destroyed and runs every registered cleanup hook once in reverse order.
+///
+/// @param ref registry to destroy; already-destroyed registries are a no-op
 @since("0.1.0")
 export fn destroy(ref: &DestroyRef) -> () {
   let cur = Result.unwrapOr(Sync.get(&ref.state), DestroyState{destroyed: true, hooks: []})
@@ -50,6 +61,9 @@ export fn destroy(ref: &DestroyRef) -> () {
 }
 
 /// Whether `destroy` has already been called on `ref`.
+///
+/// @param ref registry to inspect
+/// @returns `true` once the registry has been destroyed
 @since("0.1.0")
 export fn isDestroyed(ref: &DestroyRef) -> Bool {
   Result.unwrapOr(Sync.get(&ref.state), DestroyState{destroyed: true, hooks: []}).destroyed

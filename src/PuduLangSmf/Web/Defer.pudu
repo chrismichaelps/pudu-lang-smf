@@ -12,7 +12,17 @@ import PuduLangValidator.Validator as Validator
 @since("0.1.0")
 export type TriggerKind = OnIdle | OnViewport | OnInteraction | OnHover | OnImmediate | When
 
-/** @Smf.Web.Defer.DeferSpec — typed slots for a deferred view block */
+/** @Smf.Web.Defer.DeferSpec — typed slots for a deferred view block
+ *
+ * @field id         safe DOM identifier for the deferred block
+ * @field trigger    trigger controlling when the block loads
+ * @field hydrateOn  trigger controlling when the block hydrates
+ * @field ready      whether `content` is rendered instead of `placeholder`
+ * @field placeholder node shown before the block is ready
+ * @field loading    node representing the loading state
+ * @field content    resolved block content
+ */
+
 @since("0.1.0")
 export type DeferSpec = {
   id: Str,
@@ -36,6 +46,9 @@ export const TRIGGER_ATTRS: Map[TriggerKind, Str] = mapOf([
   ])
 
 /// Returns the factory-dispatched attribute value for `trigger`.
+///
+/// @param trigger trigger to serialize
+/// @returns the HTML attribute value for `trigger`
 @since("0.1.0")
 export fn triggerAttr(trigger: TriggerKind) -> Str { Option.unwrapOr(TRIGGER_ATTRS.get(trigger), "idle") }
 
@@ -50,6 +63,9 @@ fn deferValidator() -> Validator.Validator[DeferSpec] {
 }
 
 /// Validates a `DeferSpec` with `PuduLangValidator`.
+///
+/// @param spec deferred block definition to validate
+/// @returns a validation result listing unsafe DOM identifier violations
 @since("0.1.0")
 export fn validateSpec(spec: &DeferSpec) -> Validation.ValidationResult {
   let validator = deferValidator()
@@ -58,6 +74,9 @@ export fn validateSpec(spec: &DeferSpec) -> Validation.ValidationResult {
 }
 
 /// Renders a deferred view block with incremental hydration metadata attributes.
+///
+/// @param spec deferred block definition to render
+/// @returns the deferred container node with trigger and hydration attributes
 @since("0.1.0")
 export fn render(spec: &DeferSpec) -> H.Node {
   let body = if spec.ready { spec.content } else { spec.placeholder }

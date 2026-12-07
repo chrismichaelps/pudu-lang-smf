@@ -19,6 +19,15 @@ tags: [grammar]
 5. **Typed Web Generation:** Render HTML via `Std.Html.Build` (`Layout` pattern), CSS via `Std.Web.Style`, and browser JS via `Std.Web.Script`. Zero raw CSS or JS strings.
 6. **File Size Limit:** Every file under `src/` stays at or below 500 lines.
 
+## Doc Tags (JSDoc-style)
+
+Doc comments carry plain `@` tags that `pudu doc` preserves verbatim and IDE hovers display. No custom attribute is needed.
+
+- Functions (`///`): summary line, blank `///`, then `@param <name> <description>` per parameter in signature order, then `@returns <description>` unless the result is `()`.
+- Record types (`/** */`): anchor line, blank ` *`, then `@field <name> <description>` per field in declaration order.
+- Tag names must match the real parameter or field names; align descriptions in a column.
+- Reference implementation: `src/PuduLangSmf/Web/Component.pudu`; applied to every exported module API under `src/`.
+
 ## Referenced by
 
 [[00-INDEX]] · [[src/PuduLangSmf]] · [[src/PuduLangSmf/Constants/Limits]] · [[src/PuduLangSmf/Core/Attributes]] · [[src/PuduLangSmf/Core/Callback]] · [[src/PuduLangSmf/Core/DestroyRef]] · [[src/PuduLangSmf/Core/Epoch]] · [[src/PuduLangSmf/Core/Kind]] · [[src/PuduLangSmf/Core/Security]] · [[src/PuduLangSmf/Di/Injector]] · [[src/PuduLangSmf/Di/Layer]] · [[src/PuduLangSmf/Di/Token]] · [[src/PuduLangSmf/Forms/SignalForm]] · [[src/PuduLangSmf/Resource/HttpResource]] · [[src/PuduLangSmf/Resource/Resource]] · [[src/PuduLangSmf/Signals/Binding]] · [[src/PuduLangSmf/Signals/Computed]] · [[src/PuduLangSmf/Signals/Effect]] · [[src/PuduLangSmf/Signals/Linked]] · [[src/PuduLangSmf/Signals/Pipe]] · [[src/PuduLangSmf/Signals/Signal]] · [[src/PuduLangSmf/Signals/Track]] · [[src/PuduLangSmf/Store/Entities]] · [[src/PuduLangSmf/Store/SignalStore]] · [[src/PuduLangSmf/Testing/TestBed]] · [[src/PuduLangSmf/Web/AppLayout]] · [[src/PuduLangSmf/Web/BridgeScript]] · [[src/PuduLangSmf/Web/Component]] · [[src/PuduLangSmf/Web/Defer]] · [[src/PuduLangSmf/Web/Directive]] · [[src/PuduLangSmf/Web/Hydration]] · [[src/PuduLangSmf/Web/InspectorLayout]] · [[src/PuduLangSmf/Web/InspectorStyles]] · [[src/PuduLangSmf/Web/Router]] · [[src/PuduLangSmf/Web/Template]]

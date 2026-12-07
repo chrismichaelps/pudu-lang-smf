@@ -30,9 +30,15 @@ export attribute model_field(Str)
 @since("0.1.0")
 export trait StateSnapshot {
   /// Returns visible (key, value) pairs, masking `@redact` fields and omitting `@transient` fields.
+  ///
+  /// @param self state record to snapshot
+  /// @returns visible `(key, value)` pairs in field declaration order
   fn snapshot(self: &Self) -> Array[(Str, Str)]
 
   /// Returns (storageKey, value) pairs for fields annotated with `@persist("...")`.
+  ///
+  /// @param self state record to inspect
+  /// @returns persisted `(storageKey, value)` pairs, excluding redacted and transient fields
   fn persistedFields(self: &Self) -> Array[(Str, Str)]
 }
 

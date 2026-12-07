@@ -16,7 +16,15 @@ type Cache[T] = {
   deps: Array[(Epoch.ProducerRef, Int)]
 }
 
-/** @Smf.Signals.Computed.Computed — lazy read-only derived signal with glitch-free pull validation */
+/** @Smf.Signals.Computed.Computed — lazy read-only derived signal with glitch-free pull validation
+ *
+ * @field id     unique producer identifier allocated by the runtime
+ * @field rt     runtime owning the computed's dependency clock
+ * @field cache  memoized value, version, and dependency stamps
+ * @field derive pure derivation evaluated on demand
+ * @field equal  comparator deciding whether a recomputation changed the value
+ */
+
 @since("0.1.0")
 export type Computed[T] = {
   id: Int,
@@ -30,12 +38,21 @@ export type Computed[T] = {
 fn defaultEqual[T](left: &T, right: &T) -> Bool { *left == *right }
 
 /// Creates a lazy memoized computed signal with automatic dependency tracking and structural equality.
+///
+/// @param rt     runtime owning the computed's dependency clock
+/// @param derive pure derivation evaluated on demand
+/// @returns a lazy read-only computed signal
 @since("0.1.0")
 export fn create[T](rt: &Epoch.Runtime, derive: fn() -> T) -> Computed[T] {
   createWith(rt, derive, defaultEqual)
 }
 
 /// Creates a lazy memoized computed signal with a custom equality comparator.
+///
+/// @param rt     runtime owning the computed's dependency clock
+/// @param derive pure derivation evaluated on demand
+/// @param equal  comparator deciding whether a recomputation changed the value
+/// @returns a lazy read-only computed signal
 @since("0.1.0")
 export fn createWith[T](rt: &Epoch.Runtime, derive: fn() -> T, equal: fn(&T, &T) -> Bool) -> Computed[T] {
   let init: Cache[T] = Cache {
@@ -68,6 +85,9 @@ fn needsRecompute[T](rt: &Epoch.Runtime, cache: &Cache[T]) -> Bool {
 }
 
 /// Evaluates or returns the memoized value of `comp` without recording a dependency in an outer consumer.
+///
+/// @param comp computed signal to evaluate
+/// @returns the current memoized value
 @since("0.1.0")
 export fn peek[T](comp: &Computed[T]) -> T {
   let cur = match Sync.get(&comp.cache) {
@@ -117,6 +137,9 @@ export fn peek[T](comp: &Computed[T]) -> T {
 }
 
 /// Returns the current version of `comp`, lazily validating if stale.
+///
+/// @param comp computed signal to inspect
+/// @returns the version assigned by the last value-changing recomputation
 @since("0.1.0")
 export fn version[T](comp: &Computed[T]) -> Int {
   let _ = peek(comp)
@@ -128,6 +151,9 @@ export fn version[T](comp: &Computed[T]) -> Int {
 }
 
 /// Reads `comp` lazily and registers it as a producer dependency of any enclosing consumer.
+///
+/// @param comp computed signal to read
+/// @returns the current memoized value
 @since("0.1.0")
 export fn get[T](comp: &Computed[T]) -> T {
   let val = peek(comp)
@@ -138,6 +164,9 @@ export fn get[T](comp: &Computed[T]) -> T {
 }
 
 /// Exposes `comp` as a generic read-only `Signal[T]`.
+///
+/// @param comp computed signal to expose
+/// @returns a read-only signal view backed by `comp`
 @since("0.1.0")
 export fn asSignal[T](comp: &Computed[T]) -> Signal.Signal[T] {
   let copy = *comp

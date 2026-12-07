@@ -146,5 +146,7 @@ fn inspectorSheet() -> S.Sheet {
 export const STYLES: Str = S.render(&inspectorSheet())
 
 /// Returns the `<style>` node embedding `STYLES`.
+///
+/// @returns a style node containing the inspector stylesheet
 @since("0.1.0")
 export fn styleNode() -> H.Node { H.style().raw(STYLES) }

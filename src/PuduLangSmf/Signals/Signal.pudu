@@ -6,7 +6,14 @@ import Std.Result as Result
 import Std.Sync as Sync
 import PuduLangSmf.Core.Epoch as Epoch
 
-/** @Smf.Signals.Signal.Signal — read-only reactive value view exposing read, peek, and version */
+/** @Smf.Signals.Signal.Signal — read-only reactive value view exposing read, peek, and version
+ *
+ * @field id          unique producer identifier allocated by the runtime
+ * @field readValue   reads the value and records a dependency
+ * @field peekValue   reads the value without recording a dependency
+ * @field readVersion reads the current version
+ */
+
 @since("0.1.0")
 export type Signal[T] = {
   id: Int,
@@ -15,7 +22,15 @@ export type Signal[T] = {
   readVersion: fn() -> Int
 }
 
-/** @Smf.Signals.Signal.WritableSignal — generic writable reactive signal with equality short-circuiting */
+/** @Smf.Signals.Signal.WritableSignal — generic writable reactive signal with equality short-circuiting
+ *
+ * @field id    unique producer identifier allocated by the runtime
+ * @field rt    runtime owning the signal's version clock
+ * @field cell  mutable cell holding the current value
+ * @field ver   atomic version advanced on value-changing writes
+ * @field equal comparator short-circuiting equal writes
+ */
+
 @since("0.1.0")
 export type WritableSignal[T] = {
   id: Int,
@@ -29,12 +44,21 @@ export type WritableSignal[T] = {
 fn defaultEqual[T](left: &T, right: &T) -> Bool { *left == *right }
 
 /// Creates a generic writable signal initialized to `initial` with structural equality.
+///
+/// @param rt      runtime owning the signal's version clock
+/// @param initial initial signal value
+/// @returns a writable signal using structural equality
 @since("0.1.0")
 export fn create[T](rt: &Epoch.Runtime, initial: T) -> WritableSignal[T] {
   createWith(rt, initial, defaultEqual)
 }
 
 /// Creates a generic writable signal with a custom equality comparator.
+///
+/// @param rt      runtime owning the signal's version clock
+/// @param initial initial signal value
+/// @param equal   comparator short-circuiting equal writes
+/// @returns a writable signal using `equal`
 @since("0.1.0")
 export fn createWith[T](rt: &Epoch.Runtime, initial: T, equal: fn(&T, &T) -> Bool) -> WritableSignal[T] {
   WritableSignal {
@@ -47,12 +71,18 @@ export fn createWith[T](rt: &Epoch.Runtime, initial: T, equal: fn(&T, &T) -> Boo
 }
 
 /// Reads the current version of `sig`.
+///
+/// @param sig writable signal to inspect
+/// @returns the signal's current version
 @since("0.1.0")
 export fn version[T](sig: &WritableSignal[T]) -> Int {
   Result.unwrapOr(Sync.atomicIntLoad(&sig.ver), 0)
 }
 
 /// Reads the current value of `sig` without recording a reactive dependency.
+///
+/// @param sig writable signal to read
+/// @returns the current value
 @since("0.1.0")
 export fn peek[T](sig: &WritableSignal[T]) -> T {
   match Sync.get(&sig.cell) {
@@ -62,6 +92,9 @@ export fn peek[T](sig: &WritableSignal[T]) -> T {
 }
 
 /// Reads the current value of `sig` and registers it with any active computed or effect consumer.
+///
+/// @param sig writable signal to read
+/// @returns the current value
 @since("0.1.0")
 export fn get[T](sig: &WritableSignal[T]) -> T {
   let verRef = sig.ver
@@ -72,6 +105,9 @@ export fn get[T](sig: &WritableSignal[T]) -> T {
 }
 
 /// Replaces the value of `sig` and advances the runtime epoch unless equal by `sig.equal`.
+///
+/// @param sig  writable signal to update
+/// @param next new signal value
 @since("0.1.0")
 export fn set[T](sig: &WritableSignal[T], next: T) -> () {
   let current = peek(sig)
@@ -85,6 +121,9 @@ export fn set[T](sig: &WritableSignal[T], next: T) -> () {
 }
 
 /// Transforms the current value of `sig` with `transform` and writes the result.
+///
+/// @param sig       writable signal to update
+/// @param transform pure transform applied to the current value
 @since("0.1.0")
 export fn update[T](sig: &WritableSignal[T], transform: fn(T) -> T) -> () {
   let current = peek(sig)
@@ -93,6 +132,9 @@ export fn update[T](sig: &WritableSignal[T], transform: fn(T) -> T) -> () {
 }
 
 /// Exposes a read-only `Signal[T]` view of `sig` so services can keep writes encapsulated.
+///
+/// @param sig writable signal to expose
+/// @returns a read-only signal view backed by `sig`
 @since("0.1.0")
 export fn asReadonly[T](sig: &WritableSignal[T]) -> Signal[T] {
   let copy = *sig
@@ -106,6 +148,9 @@ export fn asReadonly[T](sig: &WritableSignal[T]) -> Signal[T] {
 }
 
 /// Reads a read-only `Signal[T]` with dependency tracking.
+///
+/// @param sig read-only signal to read
+/// @returns the current value
 @since("0.1.0")
 export fn read[T](sig: &Signal[T]) -> T {
   let r = sig.readValue
@@ -114,6 +159,9 @@ export fn read[T](sig: &Signal[T]) -> T {
 }
 
 /// Peeks a read-only `Signal[T]` without dependency tracking.
+///
+/// @param sig read-only signal to read
+/// @returns the current value
 @since("0.1.0")
 export fn peekSignal[T](sig: &Signal[T]) -> T {
   let p = sig.peekValue
@@ -122,6 +170,9 @@ export fn peekSignal[T](sig: &Signal[T]) -> T {
 }
 
 /// Returns the current version of a read-only `Signal[T]`.
+///
+/// @param sig read-only signal to inspect
+/// @returns the signal's current version
 @since("0.1.0")
 export fn signalVersion[T](sig: &Signal[T]) -> Int {
   let rv = sig.readVersion

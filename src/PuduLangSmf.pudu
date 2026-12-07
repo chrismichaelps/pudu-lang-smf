@@ -31,18 +31,31 @@ import PuduLangValidator.Result as Validation
 import PuduLangValidator.Validator as Validator
 
 /// Creates a root hierarchical `EnvironmentInjector` owning its isolated reactive runtime.
+///
+/// @param name      environment name used for diagnostics and injector layer labels
+/// @param providers root provider bindings available to every descendant injector
+/// @returns a root environment injector owning its own reactive runtime and `DestroyRef`
 @since("0.1.0")
 export fn createEnvironment(name: Str, providers: Array[Injector.Provider]) -> Injector.Injector {
   Injector.createEnvironment(name, providers)
 }
 
 /// Lifts a static value into a self-contained service layer.
+///
+/// @param tok   token identifying the provided service
+/// @param value constant value bound to `tok`
+/// @returns a single-node layer exposing only `tok`
 @since("0.1.0")
 export fn layerSucceed(tok: &Token.InjectionToken, value: Str) -> Layer.ServiceLayer {
   Layer.succeed(tok, value)
 }
 
 /// Creates a service layer whose factory depends on upstream tokens.
+///
+/// @param tok      token identifying the produced service
+/// @param requires upstream tokens that must be resolved before `factory` runs
+/// @param factory  builds the service value from the active injector
+/// @returns a single-node layer exposing `tok`
 @since("0.1.0")
 export fn layerFrom(
   tok: &Token.InjectionToken,
@@ -53,6 +66,12 @@ export fn layerFrom(
 }
 
 /// Creates a scoped service layer with an automatic release hook on injector teardown.
+///
+/// @param tok      token identifying the produced service
+/// @param requires upstream tokens that must be resolved before `acquire` runs
+/// @param acquire  builds the service value from the active injector
+/// @param release  cleanup callback registered on the built injector's `DestroyRef`
+/// @returns a single-node layer exposing `tok` with a teardown hook
 @since("0.1.0")
 export fn layerScoped(
   tok: &Token.InjectionToken,
@@ -64,42 +83,75 @@ export fn layerScoped(
 }
 
 /// Combines two independent service layers horizontally.
+///
+/// @param left  layer whose nodes and exposures are kept first
+/// @param right layer whose matching nodes override `left` and whose exposures are added
+/// @returns a merged layer exposing the union of both layers
 @since("0.1.0")
 export fn layerMerge(left: &Layer.ServiceLayer, right: &Layer.ServiceLayer) -> Layer.ServiceLayer {
   Layer.merge(left, right)
 }
 
 /// Feeds `dependency` into `target` while keeping only `target`'s outputs exposed.
+///
+/// @param target     layer whose requirements are satisfied and whose exposures are kept
+/// @param dependency layer providing the upstream nodes
+/// @returns a composed layer exposing only `target`'s tokens
 @since("0.1.0")
 export fn layerProvide(target: &Layer.ServiceLayer, dependency: &Layer.ServiceLayer) -> Layer.ServiceLayer {
   Layer.provide(target, dependency)
 }
 
 /// Feeds `dependency` into `target` and exposes outputs from both layers.
+///
+/// @param target     layer whose requirements are satisfied
+/// @param dependency layer providing the upstream nodes
+/// @returns a composed layer exposing the union of both layers' tokens
 @since("0.1.0")
 export fn layerProvideMerge(target: &Layer.ServiceLayer, dependency: &Layer.ServiceLayer) -> Layer.ServiceLayer {
   Layer.provideMerge(target, dependency)
 }
 
 /// Validates and builds a root `Injector` from a composed `ServiceLayer` graph.
+///
+/// @param name  environment name for the resulting injector
+/// @param layer service graph to order, validate, and instantiate
+/// @returns the built injector, or a `LayerError` for missing requirements or cycles
 @since("0.1.0")
 export fn buildLayer(name: Str, layer: &Layer.ServiceLayer) -> Result[Injector.Injector, Layer.LayerError] {
   Layer.build(name, layer)
 }
 
 /// Defines a typed `InjectionToken`.
+///
+/// @param id    stable unique token identifier
+/// @param label human-readable token label for diagnostics
+/// @returns a root-scoped token without a default factory
 @since("0.1.0")
 export fn token(id: Str, label: Str) -> Token.InjectionToken { Token.create(id, label) }
 
 /// Creates a generic writable reactive signal inside `env`'s reactive runtime.
+///
+/// @param env     injector owning the isolated reactive runtime
+/// @param initial initial signal value
+/// @returns a writable signal using structural equality
 @since("0.1.0")
 export fn signal[T](env: &Injector.Injector, initial: T) -> Signal.WritableSignal[T] { Signal.create(&env.rt, initial) }
 
 /// Creates a lazy memoized computed signal with automatic dependency tracking.
+///
+/// @param env    injector owning the isolated reactive runtime
+/// @param derive pure derivation re-evaluated when tracked dependencies change
+/// @returns a lazy read-only computed signal
 @since("0.1.0")
 export fn computed[T](env: &Injector.Injector, derive: fn() -> T) -> Computed.Computed[T] { Computed.create(&env.rt, derive) }
 
 /// Creates a writable linked signal that automatically resets whenever `source` changes.
+///
+/// @param env     injector owning the isolated reactive runtime
+/// @param source  upstream signal whose changes reset the linked value
+/// @param compute derives the next value from `source` and the optional previous pair
+/// @returns a writable signal derived from `source`
 @since("0.1.0")
 export fn linkedSignal[S, T](
   env: &Injector.Injector,
@@ -110,46 +162,82 @@ export fn linkedSignal[S, T](
 }
 
 /// Creates a reactive side-effect observer automatically tied to `env`'s `DestroyRef`.
+///
+/// @param env    injector whose runtime and `DestroyRef` own the effect
+/// @param runner effect body receiving a cleanup-registration callback
+/// @returns a handle controlling the effect lifecycle
 @since("0.1.0")
 export fn effect(env: &Injector.Injector, runner: CallbackOf[CallbackOf[Callback]]) -> Effect.EffectRef {
   Effect.createIn(&env.rt, &env.destroyHandle, runner)
 }
 
 /// Executes `action` without recording any signal reads as reactive dependencies.
+///
+/// @param env    injector owning the reactive runtime
+/// @param action computation to run with dependency capture suspended
+/// @returns the value produced by `action`
 @since("0.1.0")
 export fn untracked[T](env: &Injector.Injector, action: fn() -> T) -> T { Epoch.untracked(&env.rt, action) }
 
 /// Declares an optional reactive component input with a default value.
+///
+/// @param env          injector owning the isolated reactive runtime
+/// @param name         input binding name
+/// @param defaultValue value used until the parent binds the input
+/// @returns a read-only input signal
 @since("0.1.0")
 export fn input[T](env: &Injector.Injector, name: Str, defaultValue: T) -> Binding.InputSignal[T] {
   Binding.input(&env.rt, name, defaultValue)
 }
 
 /// Declares a typed reactive component output emitter.
+///
+/// @param name emitter name used for diagnostics
+/// @returns an output emitter accepting typed listeners
 @since("0.1.0")
 export fn output[T](name: Str) -> Binding.OutputEmitter[T] { Binding.output(name) }
 
 /// Declares a two-way reactive component model binding.
+///
+/// @param env     injector owning the isolated reactive runtime
+/// @param name    model binding name
+/// @param initial initial model value
+/// @returns a two-way model signal with a `Change` emitter
 @since("0.1.0")
 export fn model[T](env: &Injector.Injector, name: Str, initial: T) -> Binding.ModelSignal[T] {
   Binding.model(&env.rt, name, initial)
 }
 
 /// Creates a declarative 6-state reactive `ResourceRef[T]`.
+///
+/// @param env  injector owning the isolated reactive runtime
+/// @param name resource name used for diagnostics
+/// @returns a resource starting in the `Idle` state
 @since("0.1.0")
 export fn resource[T](env: &Injector.Injector, name: Str) -> Resource.ResourceRef[T] { Resource.create(&env.rt, name) }
 
 /// Creates a composable `SignalStore[S]`.
+///
+/// @param env     injector owning the isolated reactive runtime
+/// @param name    store name used for diagnostics and logging
+/// @param initial initial store state
+/// @returns a signal-backed store with history and optional logging
 @since("0.1.0")
 export fn store[S](env: &Injector.Injector, name: Str, initial: S) -> SignalStore.SignalStore[S] {
   SignalStore.create(&env.rt, name, initial)
 }
 
 /// Creates an empty normalized `EntityCollection[T]`.
+///
+/// @returns an empty collection preserving insertion order
 @since("0.1.0")
 export fn entities[T]() -> Entities.EntityCollection[T] { Entities.empty() }
 
 /// Creates a schema-driven `SignalForm[T]` backed by `PuduLangValidator`.
+///
+/// @param modelSignal writable model signal holding the form value
+/// @param validator   schema validated reactively against the model
+/// @returns a reactive form with validation and field interaction state
 @since("0.1.0")
 @unstable("signal-forms")
 export fn form[T](modelSignal: Signal.WritableSignal[T], validator: Validator.Validator[T]) -> SignalForm.SignalForm[T] {
@@ -157,22 +245,45 @@ export fn form[T](modelSignal: Signal.WritableSignal[T], validator: Validator.Va
 }
 
 /// Creates a pure memoized value transform `Pipe[I, O]`.
+///
+/// @param name      pipe name used in composed pipe labels
+/// @param transform pure input-to-output transform
+/// @returns a memoized pipe caching its last `(input, output)` pair
 @since("0.1.0")
 export fn pipe[I, O](name: Str, transform: fn(I) -> O) -> Pipe.Pipe[I, O] { Pipe.pure(name, transform) }
 
 /// Creates a signal-backed declarative `Router` initialized at `initialPath`.
+///
+/// @param env         injector owning the router runtime and route-scoped children
+/// @param routes      declarative route table
+/// @param initialPath starting URL, including any query string
+/// @returns a router with reactive path, params, and data signals
 @since("0.1.0")
 export fn createRouter(env: &Injector.Injector, routes: Array[Router.Route], initialPath: Str) -> Router.Router {
   Router.create(env, routes, initialPath)
 }
 
 /// Mounts a declarative component with its own host Injector, DestroyRef, and projected content slots.
+///
+/// @param parent injector the component's host injector is created under
+/// @param spec   component definition to mount
+/// @param slots  projected content, keyed by slot name
+/// @returns the mounted component instance
 @since("0.1.0")
 export fn mountComponent(parent: &Injector.Injector, spec: &Component.Spec, slots: Map[Str, H.Node]) -> Component.ComponentRef {
   Component.mount(parent, spec, slots)
 }
 
 /// Renders a standard document page using the reusable `AppLayout` shell.
+///
+/// @param cfg        application shell configuration
+/// @param title      document `<title>` text
+/// @param description meta description text
+/// @param activePath navigation path highlighted as current
+/// @param env        injector owning the hydration runtime
+/// @param entries    signals serialized into the SSR hydration payload
+/// @param content    main page content
+/// @returns the complete HTML document text
 @since("0.1.0")
 export fn appPage(
   cfg: &AppLayout.AppShell,
@@ -187,6 +298,15 @@ export fn appPage(
 }
 
 /// Renders a full-window workspace page using the reusable `AppLayout` shell.
+///
+/// @param cfg        application shell configuration
+/// @param title      document `<title>` text
+/// @param description meta description text
+/// @param activePath navigation path highlighted as current
+/// @param env        injector owning the hydration runtime
+/// @param entries    signals serialized into the SSR hydration payload
+/// @param content    main workspace content
+/// @returns the complete HTML document text without a footer
 @since("0.1.0")
 export fn appWorkspace(
   cfg: &AppLayout.AppShell,
@@ -201,6 +321,12 @@ export fn appWorkspace(
 }
 
 /// Renders the standalone interactive Reactive State & DI Inspector HTML document.
+///
+/// @param title   page title and banner heading
+/// @param lead    banner lead paragraph
+/// @param inj     injector whose signals and layers are inspected
+/// @param entries signals rendered in the live inspection table
+/// @returns the complete inspector HTML document text
 @since("0.1.0")
 @unstable("inspector")
 export fn inspectorPage(title: Str, lead: Str, inj: &Injector.Injector, entries: &Array[Hydration.SignalEntry]) -> Str {
@@ -208,42 +334,65 @@ export fn inspectorPage(title: Str, lead: Str, inj: &Injector.Injector, entries:
 }
 
 /// Configures an isolated `TestBed` for deterministic DI overrides, component mounting, and effect flushing.
+///
+/// @param name      test bed name used in the isolated environment label
+/// @param providers provider bindings available inside the test bed
+/// @returns a fresh isolated test bed
 @since("0.1.0")
 export fn testBed(name: Str, providers: Array[Injector.Provider]) -> TestBed.TestBed {
   TestBed.configure(name, providers)
 }
 
 /// Validates a raw string against a `SecurityContext` using `PuduLangValidator`.
+///
+/// @param ctx sanitization context selecting the policy pipeline
+/// @param raw candidate string to validate
+/// @returns the full validation result, including every failure
 @since("0.1.0")
 export fn inspectSecurity(ctx: Security.SecurityContext, raw: Str) -> Validation.ValidationResult {
   Security.inspect(ctx, raw)
 }
 
 /// Validates a composed `ServiceLayer` dependency graph using `PuduLangValidator`.
+///
+/// @param layer service graph to inspect
+/// @returns a validation result listing token, requirement, or cycle violations
 @since("0.1.0")
 export fn validateLayer(layer: &Layer.ServiceLayer) -> Validation.ValidationResult {
   Layer.inspect(layer)
 }
 
 /// Validates a `Component.Spec` using `PuduLangValidator`.
+///
+/// @param spec component definition to validate
+/// @returns a validation result listing selector and host attribute violations
 @since("0.1.0")
 export fn validateComponent(spec: &Component.Spec) -> Validation.ValidationResult {
   Component.validateSpec(spec)
 }
 
 /// Validates a route table using `PuduLangValidator`.
+///
+/// @param routes route definitions to validate
+/// @returns a validation result listing path, redirect, or duplicate violations
 @since("0.1.0")
 export fn validateRoutes(routes: &Array[Router.Route]) -> Validation.ValidationResult {
   Router.validateRoutes(routes)
 }
 
 /// Validates an `AppLayout.AppShell` configuration using `PuduLangValidator`.
+///
+/// @param cfg application shell configuration to validate
+/// @returns a validation result listing name, brand, or navigation violations
 @since("0.1.0")
 export fn validateShell(cfg: &AppLayout.AppShell) -> Validation.ValidationResult {
   AppLayout.validateShell(cfg)
 }
 
 /// Validates a `Defer.DeferSpec` block using `PuduLangValidator`.
+///
+/// @param spec deferred block definition to validate
+/// @returns a validation result listing unsafe DOM identifier violations
 @since("0.1.0")
 export fn validateDefer(spec: &Defer.DeferSpec) -> Validation.ValidationResult {
   Defer.validateSpec(spec)

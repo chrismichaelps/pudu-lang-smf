@@ -31,6 +31,9 @@ fn compilePattern(pattern: Str) -> Regex.Regex {
 }
 
 /// Composes an array of `PuduLangValidator` rules into a single flat `Validator[T]`.
+///
+/// @param rules ordered rules evaluated by the resulting validator
+/// @returns a validator running every supplied rule
 @since("0.1.0")
 export fn schema[T](rules: Array[Rule.Rule[T]]) -> Validator.Validator[T] {
   var built = Validator.create()
@@ -43,6 +46,13 @@ export fn schema[T](rules: Array[Rule.Rule[T]]) -> Validator.Validator[T] {
 }
 
 /// Builds a single coded `Rule[T]` from a selector, predicate, error code, and message without nested calls.
+///
+/// @param name      rule name reported in validation failures
+/// @param select    extracts the value under test from a candidate
+/// @param predicate accepts or rejects the extracted value
+/// @param code      stable error code attached to failures
+/// @param message   human-readable failure message
+/// @returns a fully built `PuduLangValidator` rule
 @since("0.1.0")
 export fn check[T, V](
   name: Str,
@@ -148,6 +158,10 @@ const ATTR_SINK_CONTEXTS: Map[Str, SecurityContext] = mapOf([
   ])
 
 /// Validates `raw` against the `PuduLangValidator` pipeline for `ctx` and returns the full `ValidationResult`.
+///
+/// @param ctx sanitization context selecting the policy pipeline
+/// @param raw candidate string to validate
+/// @returns the full validation result, including every failure
 @since("0.1.0")
 export fn inspect(ctx: SecurityContext, raw: Str) -> Validation.ValidationResult {
   let subject = Subject{raw: raw, trimmed: raw.trim()}
@@ -159,40 +173,66 @@ export fn inspect(ctx: SecurityContext, raw: Str) -> Validation.ValidationResult
 }
 
 /// Returns whether `raw` passes the `PuduLangValidator` policy registered for `ctx`.
+///
+/// @param ctx sanitization context selecting the policy pipeline
+/// @param raw candidate string to validate
+/// @returns `true` when every rule in the context pipeline passes
 @since("0.1.0")
 export fn validate(ctx: SecurityContext, raw: Str) -> Bool { inspect(ctx, raw).isValid }
 
 /// Returns whether `raw` is a safe navigation URL.
+///
+/// @param raw URL candidate
+/// @returns `true` when the URL is safe for navigation sinks
 @since("0.1.0")
 export fn isSafeUrl(raw: Str) -> Bool { validate(UrlContext, raw) }
 
 /// Returns `raw` trimmed when safe, or `"about:blank"` when rejected by `UrlContext`.
+///
+/// @param raw URL candidate
+/// @returns the trimmed URL, or `"about:blank"` when unsafe
 @since("0.1.0")
 export fn sanitizeUrl(raw: Str) -> Str {
   if isSafeUrl(raw) { raw.trim() } else { "about:blank" }
 }
 
 /// Returns whether `path` is a safe in-app route path.
+///
+/// @param path route path candidate
+/// @returns `true` when the path has no traversal or protocol tricks
 @since("0.1.0")
 export fn isSafeRoutePath(path: Str) -> Bool { validate(RouteContext, path) }
 
 /// Returns whether `url` is a safe HTTP fetch target (blocks protocol-relative, userinfo, and metadata SSRF targets).
+///
+/// @param url HTTP URL candidate
+/// @returns `true` when the target is safe for outbound requests
 @since("0.1.0")
 export fn isSafeHttpUrl(url: Str) -> Bool { validate(HttpTargetContext, url) }
 
 /// Returns whether `selector` is a safe component host tag name.
+///
+/// @param selector custom element tag candidate
+/// @returns `true` when the tag is a safe, non-clobbering selector
 @since("0.1.0")
 export fn isSafeComponentSelector(selector: Str) -> Bool {
   validate(SelectorContext, selector.trim().toLower())
 }
 
 /// Returns `selector` trimmed when safe, or `"div"` when rejected by `SelectorContext`.
+///
+/// @param selector custom element tag candidate
+/// @returns the trimmed selector, or `"div"` when unsafe
 @since("0.1.0")
 export fn sanitizeSelector(selector: Str) -> Str {
   if isSafeComponentSelector(selector) { selector.trim() } else { "div" }
 }
 
 /// Returns whether a component or directive host attribute `(name, value)` passes both name and sink policies.
+///
+/// @param name  attribute name candidate
+/// @param value attribute value candidate
+/// @returns `true` when both the name and its sink-specific value are safe
 @since("0.1.0")
 export fn isSafeHostAttr(name: Str, value: Str) -> Bool {
   let attr = name.trim().toLower()

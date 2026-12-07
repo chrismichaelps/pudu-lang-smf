@@ -6,14 +6,25 @@ import Std.Result as Result
 import Std.Set as Set
 import Std.Sync as Sync
 
-/** @Smf.Core.Epoch.ProducerRef — lightweight version probe captured by active consumers */
+/** @Smf.Core.Epoch.ProducerRef — lightweight version probe captured by active consumers
+ *
+ * @field id           unique producer identifier allocated by its runtime
+ * @field readVersion  reads the producer's current version on demand
+ */
+
 @since("0.1.0")
 export type ProducerRef = { id: Int, readVersion: fn() -> Int }
 
 /** @Smf.Core.Epoch.CaptureFrame — deduplicated producer capture bucket */
 type CaptureFrame = { seen: Set[Int], list: Array[ProducerRef] }
 
-/** @Smf.Core.Epoch.Runtime — isolated per-environment reactive clock and consumer capture stack */
+/** @Smf.Core.Epoch.Runtime — isolated per-environment reactive clock and consumer capture stack
+ *
+ * @field epoch        monotonically advancing global version counter
+ * @field nextId       allocator for unique producer identifiers
+ * @field captureStack stack of active dependency-capture frames, with `None` marking `untracked` scopes
+ */
+
 @since("0.1.0")
 export type Runtime = {
   epoch: Sync.AtomicInt,
@@ -22,6 +33,8 @@ export type Runtime = {
 }
 
 /// Creates a fresh isolated reactive `Runtime` (one per `EnvironmentInjector`, SSR request, or test).
+///
+/// @returns a runtime with epoch `1`, ID counter `1`, and an empty capture stack
 @since("0.1.0")
 export fn create() -> Runtime {
   Runtime {
@@ -32,10 +45,16 @@ export fn create() -> Runtime {
 }
 
 /// Returns the current reactive epoch of `rt`.
+///
+/// @param rt runtime to read
+/// @returns the current global version counter
 @since("0.1.0")
 export fn current(rt: &Runtime) -> Int { Result.unwrapOr(Sync.atomicIntLoad(&rt.epoch), 1) }
 
 /// Atomically advances and returns the next reactive epoch of `rt`.
+///
+/// @param rt runtime whose epoch advances
+/// @returns the newly stored epoch value
 @since("0.1.0")
 export fn bump(rt: &Runtime) -> Int {
   let prev = Result.unwrapOr(Sync.atomicIntLoad(&rt.epoch), 1)
@@ -46,6 +65,9 @@ export fn bump(rt: &Runtime) -> Int {
 }
 
 /// Allocates a unique monotonic node identifier in `rt`.
+///
+/// @param rt runtime owning the identifier sequence
+/// @returns a fresh identifier, unique within `rt`
 @since("0.1.0")
 export fn allocId(rt: &Runtime) -> Int {
   let prev = Result.unwrapOr(Sync.atomicIntLoad(&rt.nextId), 1)
@@ -55,6 +77,9 @@ export fn allocId(rt: &Runtime) -> Int {
 }
 
 /// Records that the active consumer in `rt` read `producer`; no-op outside a capture frame or inside `untracked`.
+///
+/// @param rt       runtime holding the capture stack
+/// @param producer version probe registered as a dependency of the active consumer
 @since("0.1.0")
 export fn recordRead(rt: &Runtime, producer: ProducerRef) -> () {
   let stack = Result.unwrapOr(Sync.get(&rt.captureStack), [])
@@ -76,6 +101,10 @@ export fn recordRead(rt: &Runtime, producer: ProducerRef) -> () {
 }
 
 /// Executes `action` while capturing every producer read in `rt`, returning `(result, producers)`.
+///
+/// @param rt     runtime holding the capture stack
+/// @param action computation whose signal reads are captured
+/// @returns the action result paired with its deduplicated producers
 @since("0.1.0")
 export fn capture[T](rt: &Runtime, action: fn() -> T) -> (T, Array[ProducerRef]) {
   let before = Result.unwrapOr(Sync.get(&rt.captureStack), [])
@@ -98,6 +127,10 @@ export fn capture[T](rt: &Runtime, action: fn() -> T) -> (T, Array[ProducerRef])
 }
 
 /// Executes `action` without recording any signal reads as dependencies of an enclosing consumer.
+///
+/// @param rt     runtime holding the capture stack
+/// @param action computation to run with capture suspended
+/// @returns the value produced by `action`
 @since("0.1.0")
 export fn untracked[T](rt: &Runtime, action: fn() -> T) -> T {
   let before = Result.unwrapOr(Sync.get(&rt.captureStack), [])

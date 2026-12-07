@@ -8,17 +8,33 @@ import PuduLangSmf.Constants.Limits as Limits
 import PuduLangSmf.Core.Epoch as Epoch
 import PuduLangSmf.Signals.Signal as Signal
 
-/** @Smf.Web.Hydration.SignalEntry — one named read-only signal exported for SSR hydration and inspection */
+/** @Smf.Web.Hydration.SignalEntry — one named read-only signal exported for SSR hydration and inspection
+ *
+ * @field name   signal name used in hydration payloads and DOM bindings
+ * @field kind   classification label shown in the inspector
+ * @field signal read-only signal serialized into the snapshot
+ */
+
 @since("0.1.0")
 export type SignalEntry = { name: Str, kind: Str, signal: Signal.Signal[Str] }
 
 /// Constructs a `SignalEntry` for hydration and inspector rendering.
+///
+/// @param name signal name used in hydration payloads and DOM bindings
+/// @param kind classification label shown in the inspector
+/// @param sig  read-only signal serialized into the snapshot
+/// @returns a hydration entry wrapping `sig`
 @since("0.1.0")
 export fn entry(name: Str, kind: Str, sig: Signal.Signal[Str]) -> SignalEntry {
   SignalEntry{name: name, kind: kind, signal: sig}
 }
 
 /// Converts `(key, value)` pairs (such as `StateSnapshot.snapshot()`) into hydration entries.
+///
+/// @param rt    runtime owning the created signals
+/// @param kind  classification label applied to every entry
+/// @param pairs `(name, value)` pairs to convert
+/// @returns hydration entries in pair order
 @since("0.1.0")
 export fn fromPairs(rt: &Epoch.Runtime, kind: Str, pairs: &Array[(Str, Str)]) -> Array[SignalEntry] {
   var out: Array[SignalEntry] = []
@@ -43,6 +59,10 @@ fn encodeEntry(item: &SignalEntry) -> Json.Json {
 }
 
 /// Serializes `entries` and the current reactive epoch to deterministic JSON.
+///
+/// @param rt      runtime whose epoch is recorded
+/// @param entries signals serialized into the payload
+/// @returns deterministic JSON containing the epoch and signal entries
 @since("0.1.0")
 export fn encodeSnapshot(rt: &Epoch.Runtime, entries: &Array[SignalEntry]) -> Str {
   let payload = Json.Object([
@@ -54,6 +74,10 @@ export fn encodeSnapshot(rt: &Epoch.Runtime, entries: &Array[SignalEntry]) -> St
 }
 
 /// Renders an XSS-safe `<script type="application/json" data-smf-state="true">` element holding the snapshot.
+///
+/// @param rt      runtime whose epoch is recorded
+/// @param entries signals serialized into the payload
+/// @returns a script node containing the escaped hydration snapshot
 @since("0.1.0")
 export fn stateScript(rt: &Epoch.Runtime, entries: &Array[SignalEntry]) -> H.Node {
   let safeJson = encodeSnapshot(rt, entries)
@@ -66,13 +90,25 @@ export fn stateScript(rt: &Epoch.Runtime, entries: &Array[SignalEntry]) -> H.Nod
 }
 
 /// Attaches a `data-smf-text` reactive binding attribute to an HTML node.
+///
+/// @param node       node receiving the binding
+/// @param signalName signal whose value drives the node's text
+/// @returns the node with the text binding attribute
 @since("0.1.0")
 export fn bindText(node: H.Node, signalName: Str) -> H.Node { node.at(Limits.ATTR_BIND_TEXT, signalName) }
 
 /// Attaches a `data-smf-value` reactive input binding attribute to an HTML node.
+///
+/// @param node       input node receiving the binding
+/// @param signalName signal whose value drives the input
+/// @returns the node with the value binding attribute
 @since("0.1.0")
 export fn bindValue(node: H.Node, signalName: Str) -> H.Node { node.at(Limits.ATTR_BIND_VALUE, signalName) }
 
 /// Attaches a `data-smf-action` click action binding attribute to an HTML node.
+///
+/// @param node       node receiving the binding
+/// @param actionName bridge action invoked on click
+/// @returns the node with the action binding attribute
 @since("0.1.0")
 export fn bindAction(node: H.Node, actionName: Str) -> H.Node { node.at(Limits.ATTR_BIND_ACTION, actionName) }

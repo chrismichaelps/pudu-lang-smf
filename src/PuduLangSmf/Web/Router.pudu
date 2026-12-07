@@ -12,7 +12,15 @@ import PuduLangSmf.Signals.Signal as Signal
 import PuduLangValidator.Result as Validation
 import PuduLangValidator.Validator as Validator
 
-/** @Smf.Web.Router.RouteContext — matched route parameters, query map, resolved data, and route-scoped Injector */
+/** @Smf.Web.Router.RouteContext — matched route parameters, query map, resolved data, and route-scoped Injector
+ *
+ * @field path     cleaned path that matched the route
+ * @field params   path parameters extracted from the matched pattern
+ * @field query    query-string parameters
+ * @field data     values produced by the route's resolvers
+ * @field injector route-scoped injector owning route providers
+ */
+
 @since("0.1.0")
 export type RouteContext = {
   path: Str,
@@ -22,7 +30,18 @@ export type RouteContext = {
   injector: Injector.Injector
 }
 
-/** @Smf.Web.Router.Route — declarative route definition with guards, data resolvers, providers, and renderer */
+/** @Smf.Web.Router.Route — declarative route definition with guards, data resolvers, providers, and renderer
+ *
+ * @field path          pattern matched against the clean path, supporting `:param` and `**`
+ * @field title         document title used by `activeTitle`
+ * @field redirectTo    optional target that replaces this route
+ * @field providers     providers scoped to the route's child injector
+ * @field canActivate   guards that must pass before entering the route
+ * @field canDeactivate guards that must pass before leaving the route
+ * @field resolvers     `(name, loader)` pairs populating `RouteContext.data`
+ * @field render        renders the route body from its `RouteContext`
+ */
+
 @since("0.1.0")
 export type Route = {
   path: Str,
@@ -39,7 +58,15 @@ export type Route = {
 @since("0.1.0")
 export type NavOutcome = Navigated(Str) | Redirected(Str) | GuardRejected(Str) | NotFound(Str)
 
-/** @Smf.Web.Router.Router — reactive signal-backed router managing active path, matched route, and outlet rendering */
+/** @Smf.Web.Router.Router — reactive signal-backed router managing active path, matched route, and outlet rendering
+ *
+ * @field env          injector owning the router runtime and route-scoped children
+ * @field routes       declarative route table
+ * @field currentPath  reactive URL, including any query string
+ * @field activeData   reactive values produced by the active route's resolvers
+ * @field activeParams reactive path parameters of the active route
+ */
+
 @since("0.1.0")
 export type Router = {
   env: Injector.Injector,
@@ -50,6 +77,11 @@ export type Router = {
 }
 
 /// Creates a declarative `Route` with `path`, `title`, and `render`; override guards/resolvers/providers via spread.
+///
+/// @param path   route pattern, supporting `:param` segments and `**`
+/// @param title  document title used by `activeTitle`
+/// @param render renders the route body from its `RouteContext`
+/// @returns a route with no redirect, providers, guards, or resolvers
 @since("0.1.0")
 export fn route(path: Str, title: Str, render: fn(&RouteContext) -> H.Node) -> Route {
   Route {
@@ -65,6 +97,10 @@ export fn route(path: Str, title: Str, render: fn(&RouteContext) -> H.Node) -> R
 }
 
 /// Creates a redirect route from `path` to `target`.
+///
+/// @param path   source route pattern
+/// @param target redirect destination, validated as a safe route path
+/// @returns a route that redirects instead of rendering
 @since("0.1.0")
 export fn redirect(path: Str, target: Str) -> Route {
   Route {
@@ -134,6 +170,11 @@ fn findRoute(routes: &Array[Route], cleanPath: Str) -> Option[(Route, Map[Str, S
 }
 
 /// Creates a signal-backed `Router` initialized at `initialPath`.
+///
+/// @param env         injector owning the router runtime and route-scoped children
+/// @param routes      declarative route table
+/// @param initialPath starting URL, including any query string
+/// @returns a router with reactive path, params, and data signals
 @since("0.1.0")
 export fn create(env: &Injector.Injector, routes: Array[Route], initialPath: Str) -> Router {
   let router = Router {
@@ -226,12 +267,19 @@ fn navigateInternal(router: &Router, targetUrl: Str, skipDeactivate: Bool, depth
 }
 
 /// Navigates `router` to `targetUrl`, running `canDeactivate` guards, redirects, `canActivate` guards, and resolvers.
+///
+/// @param router    router receiving the navigation
+/// @param targetUrl destination URL, including any query string
+/// @returns the navigation outcome, including the reason for guard rejection
 @since("0.1.0")
 export fn navigate(router: &Router, targetUrl: Str) -> NavOutcome {
   navigateInternal(router, targetUrl, false, 0)
 }
 
 /// Returns a reactive `Computed[Str]` tracking the active route's title.
+///
+/// @param router router whose active title is derived
+/// @returns a computed title, empty when no route matches
 @since("0.1.0")
 export fn activeTitle(router: &Router) -> Computed.Computed[Str] {
   let pathSig = router.currentPath
@@ -290,6 +338,9 @@ fn routesValidator() -> Validator.Validator[Array[Route]] {
 }
 
 /// Validates a route table using `PuduLangValidator` before mounting a `Router`.
+///
+/// @param routes route definitions to validate
+/// @returns a validation result listing path, redirect, or duplicate violations
 @since("0.1.0")
 export fn validateRoutes(routes: &Array[Route]) -> Validation.ValidationResult {
   let validator = routesValidator()
@@ -298,6 +349,9 @@ export fn validateRoutes(routes: &Array[Route]) -> Validation.ValidationResult {
 }
 
 /// Renders the active route inside a `<div data-smf-outlet="true">` container (`RouterOutlet`).
+///
+/// @param router router whose active route is rendered
+/// @returns the outlet container, or a not-found message when nothing matches
 @since("0.1.0")
 export fn outlet(router: &Router) -> H.Node {
   let raw = Signal.get(&router.currentPath)

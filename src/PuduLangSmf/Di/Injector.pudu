@@ -18,7 +18,16 @@ export type DiError
   | AliasCycle(Str)
   | MultiMismatch(Str)
 
-/** @Smf.Di.Injector.Provider — binding entry dispatched by Core.Kind.ProviderKind */
+/** @Smf.Di.Injector.Provider — binding entry dispatched by Core.Kind.ProviderKind
+ *
+ * @field kind        instantiation strategy for this provider
+ * @field tokenId     identifier of the token being bound
+ * @field value       literal value used by value and multi-value providers
+ * @field factory     factory used by factory and multi-factory providers
+ * @field aliasTarget token ID resolved by an alias provider
+ * @field multi       whether the provider appends to a multi extension point
+ */
+
 @since("0.1.0")
 export type Provider = {
   kind: Kind.ProviderKind,
@@ -38,7 +47,14 @@ type Layer = {
   cache: Sync.Cell[Map[Str, Str]]
 }
 
-/** @Smf.Di.Injector.Injector — hierarchical DI container owning an isolated reactive Runtime and DestroyRef */
+/** @Smf.Di.Injector.Injector — hierarchical DI container owning an isolated reactive Runtime and DestroyRef
+ *
+ * @field name          injector layer name used for diagnostics
+ * @field rt            isolated reactive runtime shared by the whole injector tree
+ * @field layers        ancestor chain ordered from local to root
+ * @field destroyHandle teardown registry cascading to children and effects
+ */
+
 @since("0.1.0")
 export type Injector = {
   name: Str,
@@ -51,30 +67,50 @@ export type Injector = {
 fn noFactory(_inj: &Injector) -> Str { "" }
 
 /// Binds a constant value to `tok`.
+///
+/// @param tok   token receiving the binding
+/// @param value constant value returned on every resolution
+/// @returns a value provider for `tok`
 @since("0.1.0")
 export fn useValue(tok: &Token.InjectionToken, value: Str) -> Provider {
   Provider{kind: Kind.UseValue, tokenId: tok.id, value: value, factory: noFactory, aliasTarget: "", multi: false}
 }
 
 /// Binds a factory function to `tok`, memoized per injector layer.
+///
+/// @param tok  token receiving the binding
+/// @param make factory invoked once per layer and cached
+/// @returns a factory provider for `tok`
 @since("0.1.0")
 export fn useFactory(tok: &Token.InjectionToken, make: fn(&Injector) -> Str) -> Provider {
   Provider{kind: Kind.UseFactory, tokenId: tok.id, value: "", factory: make, aliasTarget: "", multi: false}
 }
 
 /// Aliases `tok` to resolve through `target`.
+///
+/// @param tok    token receiving the alias binding
+/// @param target token whose resolved value is returned
+/// @returns an alias provider for `tok`
 @since("0.1.0")
 export fn useExisting(tok: &Token.InjectionToken, target: &Token.InjectionToken) -> Provider {
   Provider{kind: Kind.UseExisting, tokenId: tok.id, value: "", factory: noFactory, aliasTarget: target.id, multi: false}
 }
 
 /// Appends a value to a multi-provider extension-point token.
+///
+/// @param tok   multi token receiving the entry
+/// @param value value appended to the collected array
+/// @returns a multi-value provider for `tok`
 @since("0.1.0")
 export fn useMultiValue(tok: &Token.InjectionToken, value: Str) -> Provider {
   Provider{kind: Kind.Multi, tokenId: tok.id, value: value, factory: noFactory, aliasTarget: "", multi: true}
 }
 
 /// Appends a factory entry to a multi-provider extension-point token.
+///
+/// @param tok  multi token receiving the entry
+/// @param make factory producing the appended value
+/// @returns a multi-factory provider for `tok`
 @since("0.1.0")
 export fn useMultiFactory(tok: &Token.InjectionToken, make: fn(&Injector) -> Str) -> Provider {
   Provider{kind: Kind.Multi, tokenId: tok.id, value: "", factory: make, aliasTarget: "", multi: true}
@@ -99,6 +135,10 @@ fn buildLayer(name: Str, isHost: Bool, providers: Array[Provider]) -> Layer {
 }
 
 /// Creates a root `EnvironmentInjector` owning its own isolated reactive `Runtime` and `DestroyRef`.
+///
+/// @param name      environment name used for diagnostics
+/// @param providers root provider bindings
+/// @returns a root injector with a single host layer
 @since("0.1.0")
 export fn createEnvironment(name: Str, providers: Array[Provider]) -> Injector {
   Injector {
@@ -110,6 +150,11 @@ export fn createEnvironment(name: Str, providers: Array[Provider]) -> Injector {
 }
 
 /// Creates a child injector inheriting its parent's reactive runtime and ancestor layers.
+///
+/// @param parent    injector providing the runtime and ancestor chain
+/// @param name      child layer name used for diagnostics
+/// @param providers child-local provider bindings
+/// @returns a child injector whose teardown cascades from `parent`
 @since("0.1.0")
 export fn createChild(parent: &Injector, name: Str, providers: Array[Provider]) -> Injector {
   let local = buildLayer(name, false, providers)
@@ -121,6 +166,11 @@ export fn createChild(parent: &Injector, name: Str, providers: Array[Provider]) 
 }
 
 /// Creates a host-boundary child injector (stops `hostOnly` resolution).
+///
+/// @param parent    injector providing the runtime and ancestor chain
+/// @param name      host layer name used for diagnostics
+/// @param providers host-local provider bindings
+/// @returns a host injector whose teardown cascades from `parent`
 @since("0.1.0")
 export fn createHost(parent: &Injector, name: Str, providers: Array[Provider]) -> Injector {
   let local = buildLayer(name, true, providers)
@@ -195,6 +245,11 @@ fn resolveById(inj: &Injector, id: Str, opts: Token.InjectOptions, depth: Int) -
 }
 
 /// Resolves `tok` in `inj` using explicit `InjectOptions`.
+///
+/// @param inj  injector tree to search
+/// @param tok  token to resolve
+/// @param opts traversal modifiers controlling optional, self, skip-self, and host behavior
+/// @returns the resolved value, `Ok(None)` for an unbound optional token, or a `DiError`
 @since("0.1.0")
 export fn injectWith(inj: &Injector, tok: &Token.InjectionToken, opts: Token.InjectOptions) -> Result[Option[Str], DiError] {
   if tok.multi { return Err(MultiMismatch(tok.id)) }
@@ -214,6 +269,10 @@ export fn injectWith(inj: &Injector, tok: &Token.InjectionToken, opts: Token.Inj
 }
 
 /// Resolves a required token `tok` in `inj`.
+///
+/// @param inj injector tree to search
+/// @param tok token to resolve
+/// @returns the resolved value, or `DiError` when unbound or ambiguous
 @since("0.1.0")
 export fn inject(inj: &Injector, tok: &Token.InjectionToken) -> Result[Str, DiError] {
   let found = injectWith(inj, tok, Token.defaultOptions()) ?
@@ -225,6 +284,10 @@ export fn inject(inj: &Injector, tok: &Token.InjectionToken) -> Result[Str, DiEr
 }
 
 /// Resolves an optional token `tok` in `inj`, returning `None` when unbound.
+///
+/// @param inj injector tree to search
+/// @param tok token to resolve
+/// @returns the resolved value, or `None` when unbound
 @since("0.1.0")
 export fn injectOptional(inj: &Injector, tok: &Token.InjectionToken) -> Option[Str] {
   match injectWith(inj, tok, Token.optional()) {
@@ -234,6 +297,10 @@ export fn injectOptional(inj: &Injector, tok: &Token.InjectionToken) -> Option[S
 }
 
 /// Collects all multi-provider values registered for `tok` from root down to local injector.
+///
+/// @param inj injector tree to search
+/// @param tok multi token whose entries are collected
+/// @returns every registered value in root-to-local order
 @since("0.1.0")
 export fn injectMulti(inj: &Injector, tok: &Token.InjectionToken) -> Array[Str] {
   var collected: Array[Str] = []
@@ -253,17 +320,29 @@ export fn injectMulti(inj: &Injector, tok: &Token.InjectionToken) -> Array[Str] 
 }
 
 /// Executes `action` with `inj` passed as the active injection context.
+///
+/// @param inj    injector exposed to `action`
+/// @param action computation receiving the active injector
+/// @returns the value produced by `action`
 @since("0.1.0")
 export fn runInInjectionContext[T](inj: &Injector, action: fn(&Injector) -> T) -> T { action(inj) }
 
 /// Returns the isolated reactive `Runtime` owned by `inj`.
+///
+/// @param inj injector whose runtime is exposed
+/// @returns the injector tree's reactive runtime
 @since("0.1.0")
 export fn runtime(inj: &Injector) -> Epoch.Runtime { inj.rt }
 
 /// Returns the injector's `DestroyRef` for registering teardown hooks.
+///
+/// @param inj injector whose teardown registry is exposed
+/// @returns the injector's lifecycle registry
 @since("0.1.0")
 export fn destroyRef(inj: &Injector) -> DestroyRef.DestroyRef { inj.destroyHandle }
 
 /// Destroys the injector and cascades destruction to all child injectors and registered hooks.
+///
+/// @param inj injector to tear down
 @since("0.1.0")
 export fn destroy(inj: &Injector) -> () { DestroyRef.destroy(&inj.destroyHandle) }

@@ -39,6 +39,12 @@ fn masthead(injectorName: Str, epoch: Int) -> H.Node {
 }
 
 /// Renders a page banner following the `Layout` composition pattern.
+///
+/// @param label small uppercase banner label
+/// @param title banner heading text
+/// @param lead  lead paragraph; omitted when empty
+/// @param extra additional nodes appended after the lead
+/// @returns the rendered banner header node
 @since("0.1.0")
 export fn banner(label: Str, title: Str, lead: Str, extra: Array[H.Node]) -> H.Node {
   H.header().class("hero-banner").holding([
@@ -99,6 +105,12 @@ fn document(title: Str, stateTag: H.Node, parts: Array[H.Node]) -> Html.Html {
 }
 
 /// Renders a complete standalone Reactive State & DI Inspector HTML page.
+///
+/// @param title   page title and banner heading
+/// @param lead    banner lead paragraph
+/// @param inj     injector whose signals and layers are inspected
+/// @param entries signals rendered in the live inspection table
+/// @returns the complete inspector HTML document
 @since("0.1.0")
 @unstable("inspector")
 export fn page(title: Str, lead: Str, inj: &Injector.Injector, entries: &Array[Hydration.SignalEntry]) -> Html.Html {

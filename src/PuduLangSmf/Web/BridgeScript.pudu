@@ -91,5 +91,7 @@ fn bridgeProgram() -> Js.Program {
 export const RUNTIME_SCRIPT: Str = Js.render(&bridgeProgram())
 
 /// Returns the `<script>` node embedding the reactive bridge runtime.
+///
+/// @returns a script node containing `RUNTIME_SCRIPT`
 @since("0.1.0")
 export fn scriptNode() -> H.Node { H.script().raw(RUNTIME_SCRIPT) }

@@ -7,18 +7,33 @@ import Std.Map as Map
 import PuduLangSmf.Core.Security as Security
 
 /// Declarative conditional rendering (`when` / `else`), returning `thenNode` or `elseNode`.
+///
+/// @param condition whether to render the then branch
+/// @param thenNode  node rendered when `condition` is true
+/// @param elseNode  node rendered when `condition` is false
+/// @returns the selected node
 @since("0.1.0")
 export fn when(condition: Bool, thenNode: H.Node, elseNode: H.Node) -> H.Node {
   if condition { thenNode } else { elseNode }
 }
 
 /// Declarative conditional rendering that omits the node (`H.nothing()`) when `condition` is false.
+///
+/// @param condition whether to render `node`
+/// @param node      node rendered when `condition` is true
+/// @returns `node`, or an empty node when `condition` is false
 @since("0.1.0")
 export fn showIf(condition: Bool, node: H.Node) -> H.Node {
   if condition { node } else { H.nothing() }
 }
 
 /// Declarative keyed list rendering with mandatory `keyOf` tracking (`data-smf-key`) and an `emptyNode` fallback.
+///
+/// @param items      items to render in order
+/// @param keyOf      stable key extractor for each item
+/// @param renderItem renders one item with its index
+/// @param emptyNode  fallback rendered when `items` is empty
+/// @returns rendered item nodes, or `[emptyNode]`
 @since("0.1.0")
 export fn each[T](
   items: &Array[T],
@@ -44,6 +59,11 @@ export fn each[T](
 }
 
 /// Declarative table-driven branch rendering (`switchOn`) backed by a `Map[Str, fn() -> H.Node]` factory table.
+///
+/// @param key      branch key to look up
+/// @param branches table of render functions keyed by branch name
+/// @param fallback render function used when `key` is absent
+/// @returns the selected branch's node
 @since("0.1.0")
 export fn switchOn(key: Str, branches: &Map[Str, fn() -> H.Node], fallback: fn() -> H.Node) -> H.Node {
   match branches.get(key) {
@@ -53,10 +73,17 @@ export fn switchOn(key: Str, branches: &Map[Str, fn() -> H.Node], fallback: fn()
 }
 
 /// Scoped template alias (`letBind`) binding a computed value for a template subtree.
+///
+/// @param value  computed value scoped to the subtree
+/// @param render renders the subtree from `value`
+/// @returns the rendered subtree node
 @since("0.1.0")
 export fn letBind[T](value: T, render: fn(T) -> H.Node) -> H.Node { render(value) }
 
 /// Joins all active class names from `(className, active)` pairs into a single space-delimited class string.
+///
+/// @param entries `(className, active)` pairs in class order
+/// @returns active class names joined by spaces
 @since("0.1.0")
 export fn classMap(entries: &Array[(Str, Bool)]) -> Str {
   var active: Array[Str] = []
@@ -69,6 +96,12 @@ export fn classMap(entries: &Array[(Str, Bool)]) -> Str {
 }
 
 /// Conditionally sets a sanitized attribute on `node` when `condition` is true.
+///
+/// @param node      node receiving the attribute
+/// @param condition whether the attribute is applied
+/// @param name      attribute name, checked against host attribute policy
+/// @param value     attribute value, checked against sink policy
+/// @returns the node, with the attribute only when it is safe
 @since("0.1.0")
 export fn attrIf(node: H.Node, condition: Bool, name: Str, value: Str) -> H.Node {
   if condition && Security.isSafeHostAttr(name, value) { node.at(name, value) } else { node }

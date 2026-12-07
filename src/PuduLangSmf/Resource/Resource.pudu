@@ -11,7 +11,14 @@ import PuduLangSmf.Core.Epoch as Epoch
 import PuduLangSmf.Core.Kind as Kind
 import PuduLangSmf.Signals.Signal as Signal
 
-/** @Smf.Resource.Resource.Snapshot — immutable snapshot held inside a ResourceRef's signal */
+/** @Smf.Resource.Resource.Snapshot — immutable snapshot held inside a ResourceRef's signal
+ *
+ * @field status     current lifecycle state
+ * @field generation load generation used to discard stale responses
+ * @field value      resolved or optimistic value, when available
+ * @field error      failure message, when available
+ */
+
 @since("0.1.0")
 export type Snapshot[T] = {
   status: Kind.ResourceStatus,
@@ -20,7 +27,13 @@ export type Snapshot[T] = {
   error: Option[Str]
 }
 
-/** @Smf.Resource.Resource.ResourceRef — reactive async resource with Idle/Loading/Reloading/Resolved/Failed/Local states */
+/** @Smf.Resource.Resource.ResourceRef — reactive async resource with Idle/Loading/Reloading/Resolved/Failed/Local states
+ *
+ * @field name  resource name used for diagnostics
+ * @field state writable signal holding the current snapshot
+ * @field gen   active load generation for stale-response rejection
+ */
+
 @since("0.1.0")
 export type ResourceRef[T] = {
   name: Str,
@@ -34,6 +47,10 @@ fn snapEqual[T](left: &Snapshot[T], right: &Snapshot[T]) -> Bool {
 }
 
 /// Creates a declarative reactive resource starting in the `Idle` state.
+///
+/// @param rt   runtime owning the resource signal
+/// @param name resource name used for diagnostics
+/// @returns an idle resource with generation `0`
 @since("0.1.0")
 export fn create[T](rt: &Epoch.Runtime, name: Str) -> ResourceRef[T] {
   let init: Snapshot[T] = Snapshot{status: Kind.Idle, generation: 0, value: None, error: None}
@@ -42,6 +59,9 @@ export fn create[T](rt: &Epoch.Runtime, name: Str) -> ResourceRef[T] {
 }
 
 /// Advances generation and transitions to `Loading` (or `Reloading`, keeping the previous value).
+///
+/// @param res resource beginning a load
+/// @returns the new generation token guarding stale responses
 @since("0.1.0")
 export fn beginLoad[T](res: &ResourceRef[T]) -> Int {
   let cur = Signal.peek(&res.state)
@@ -57,6 +77,11 @@ export fn beginLoad[T](res: &ResourceRef[T]) -> Int {
 }
 
 /// Commits a resolved value if `tokenGen` matches the active generation; stale responses are ignored.
+///
+/// @param res      resource receiving the value
+/// @param tokenGen generation token captured by `beginLoad`
+/// @param data     resolved value to commit
+/// @returns `true` when the value was committed, `false` when stale
 @since("0.1.0")
 export fn resolve[T](res: &ResourceRef[T], tokenGen: Int, data: T) -> Bool {
   let active = Result.unwrapOr(Sync.atomicIntLoad(&res.gen), 0)
@@ -68,6 +93,11 @@ export fn resolve[T](res: &ResourceRef[T], tokenGen: Int, data: T) -> Bool {
 }
 
 /// Commits an error if `tokenGen` matches the active generation; stale errors are ignored.
+///
+/// @param res      resource receiving the error
+/// @param tokenGen generation token captured by `beginLoad`
+/// @param message  failure message to commit
+/// @returns `true` when the error was committed, `false` when stale
 @since("0.1.0")
 export fn fail[T](res: &ResourceRef[T], tokenGen: Int, message: Str) -> Bool {
   let active = Result.unwrapOr(Sync.atomicIntLoad(&res.gen), 0)
@@ -79,6 +109,9 @@ export fn fail[T](res: &ResourceRef[T], tokenGen: Int, message: Str) -> Bool {
 }
 
 /// Executes a loader function directly into `res` with stale-generation protection.
+///
+/// @param res    resource receiving the load outcome
+/// @param loader synchronous loader returning a value or error message
 @since("0.1.0")
 export fn load[T](res: &ResourceRef[T], loader: fn() -> Result[T, Str]) -> () {
   let g = beginLoad(res)
@@ -90,6 +123,10 @@ export fn load[T](res: &ResourceRef[T], loader: fn() -> Result[T, Str]) -> () {
 }
 
 /// Executes a loader function through a `PuduLangResilience.Pipeline` (retry, timeout, fallback, circuit breaker).
+///
+/// @param res      resource receiving the load outcome
+/// @param pipeline resilience pipeline applied to `loader`
+/// @param loader   loader receiving the pipeline context
 @since("0.1.0")
 export fn loadResilient[T](
   res: &ResourceRef[T],
@@ -105,6 +142,9 @@ export fn loadResilient[T](
 }
 
 /// Optimistically sets a local value, transitioning the resource to `Local` and invalidating in-flight loads.
+///
+/// @param res     resource receiving the optimistic value
+/// @param nextVal value to expose immediately
 @since("0.1.0")
 export fn setLocal[T](res: &ResourceRef[T], nextVal: T) -> () {
   let nextGen = Result.unwrapOr(Sync.atomicIntLoad(&res.gen), 0) + 1
@@ -114,21 +154,36 @@ export fn setLocal[T](res: &ResourceRef[T], nextVal: T) -> () {
 }
 
 /// Reads the current resource value with reactive dependency tracking.
+///
+/// @param res resource to read
+/// @returns the current value, or `None` when no value is available
 @since("0.1.0")
 export fn value[T](res: &ResourceRef[T]) -> Option[T] { Signal.get(&res.state).value }
 
 /// Reads the current `ResourceStatus` with reactive dependency tracking.
+///
+/// @param res resource to read
+/// @returns the current lifecycle state
 @since("0.1.0")
 export fn status[T](res: &ResourceRef[T]) -> Kind.ResourceStatus { Signal.get(&res.state).status }
 
 /// Reads the current error message (if in `Failed` state) with reactive dependency tracking.
+///
+/// @param res resource to read
+/// @returns the failure message, or `None` when no error is present
 @since("0.1.0")
 export fn error[T](res: &ResourceRef[T]) -> Option[Str] { Signal.get(&res.state).error }
 
 /// Whether the resource currently holds a readable value (`Resolved`, `Reloading`, or `Local`).
+///
+/// @param res resource to inspect
+/// @returns `true` when a value is available
 @since("0.1.0")
 export fn hasValue[T](res: &ResourceRef[T]) -> Bool { Kind.resourceSpec(status(res)).hasValue }
 
 /// Whether the resource is currently `Loading` or `Reloading`.
+///
+/// @param res resource to inspect
+/// @returns `true` when a load is in flight
 @since("0.1.0")
 export fn isLoading[T](res: &ResourceRef[T]) -> Bool { Kind.resourceSpec(status(res)).busy }

@@ -16,7 +16,14 @@ import PuduLangSmf.Signals.Signal as Signal
 /** @Smf.Store.SignalStore.History — bounded undo/redo stack for time-travel debugging */
 type History[S] = { past: Array[S], future: Array[S], actions: Array[Str] }
 
-/** @Smf.Store.SignalStore.SignalStore — reactive store holding a WritableSignal[S], selectors, logger, and history */
+/** @Smf.Store.SignalStore.SignalStore — reactive store holding a WritableSignal[S], selectors, logger, and history
+ *
+ * @field name    store name used for diagnostics and logging
+ * @field state   writable signal holding the current state
+ * @field history bounded undo/redo stacks and action labels
+ * @field logger  optional structured logger receiving state-patch telemetry
+ */
+
 @since("0.1.0")
 export type SignalStore[S] = {
   name: Str,
@@ -26,6 +33,11 @@ export type SignalStore[S] = {
 }
 
 /// Creates a composable `SignalStore[S]` initialized to `initial`.
+///
+/// @param rt      runtime owning the store's state signal
+/// @param name    store name used for diagnostics and logging
+/// @param initial initial store state
+/// @returns a store with empty history and no logger
 @since("0.1.0")
 export fn create[S](rt: &Epoch.Runtime, name: Str, initial: S) -> SignalStore[S] {
   SignalStore {
@@ -37,20 +49,34 @@ export fn create[S](rt: &Epoch.Runtime, name: Str, initial: S) -> SignalStore[S]
 }
 
 /// Attaches a structured `PuduLangLog.Logger` for automatic state-patch telemetry.
+///
+/// @param store  store receiving the logger
+/// @param logger structured logger used for patch and rejection events
+/// @returns a copy of `store` with the logger attached
 @since("0.1.0")
 export fn withLogger[S](store: &SignalStore[S], logger: Logger.Logger) -> SignalStore[S] {
   SignalStore{..*store, logger: Some(logger)}
 }
 
 /// Reads the current store state with reactive dependency tracking.
+///
+/// @param store store to read
+/// @returns the current state value
 @since("0.1.0")
 export fn state[S](store: &SignalStore[S]) -> S { Signal.get(&store.state) }
 
 /// Exposes the store state as a read-only `Signal[S]`.
+///
+/// @param store store to expose
+/// @returns a read-only signal view of the state
 @since("0.1.0")
 export fn asReadonly[S](store: &SignalStore[S]) -> Signal.Signal[S] { Signal.asReadonly(&store.state) }
 
 /// Derives a lazy memoized `Computed[R]` selector over the store's reactive state.
+///
+/// @param store   store whose state is selected
+/// @param project pure projection from state to selected value
+/// @returns a lazy computed signal tracking the store state
 @since("0.1.0")
 export fn select[S, R](store: &SignalStore[S], project: fn(&S) -> R) -> Computed.Computed[R] {
   let sig = store.state
@@ -63,6 +89,10 @@ export fn select[S, R](store: &SignalStore[S], project: fn(&S) -> R) -> Computed
 }
 
 /// Patches the store state with a named action label, recording bounded history and structured logs.
+///
+/// @param store       store receiving the patch
+/// @param actionLabel action name recorded in history and logs
+/// @param updater     pure state transform applied to the current state
 @since("0.1.0")
 export fn patchState[S](store: &SignalStore[S], actionLabel: Str, updater: fn(S) -> S) -> () {
   let prev = Signal.peek(&store.state)
@@ -94,6 +124,11 @@ export fn patchState[S](store: &SignalStore[S], actionLabel: Str, updater: fn(S)
 }
 
 /// Applies a fallible command returning `PuduLangMediator.Outcome[S, E]` and patches state on `Ok`.
+///
+/// @param store       store receiving the command outcome
+/// @param actionLabel action name recorded in history and logs
+/// @param command     fallible state transition evaluated against the current state
+/// @returns the command outcome, unchanged on failure
 @since("0.1.0")
 export fn dispatchOutcome[S, E](
   store: &SignalStore[S],
@@ -119,12 +154,18 @@ export fn dispatchOutcome[S, E](
 }
 
 /// Returns the recorded action labels from oldest to newest.
+///
+/// @param store store whose history is read
+/// @returns action labels in chronological order
 @since("0.1.0")
 export fn actionLog[S](store: &SignalStore[S]) -> Array[Str] {
   Result.unwrapOr(Sync.get(&store.history), History{past: [], future: [], actions: []}).actions
 }
 
 /// Reverts the store to the previous snapshot, moving current state onto the redo stack.
+///
+/// @param store store to revert
+/// @returns `true` when a snapshot was restored, `false` when history is empty
 @since("0.1.0")
 @unstable("time-travel")
 export fn undo[S](store: &SignalStore[S]) -> Bool {
@@ -141,6 +182,9 @@ export fn undo[S](store: &SignalStore[S]) -> Bool {
 }
 
 /// Re-applies the most recently undone snapshot from the redo stack.
+///
+/// @param store store to advance
+/// @returns `true` when a snapshot was reapplied, `false` when the redo stack is empty
 @since("0.1.0")
 @unstable("time-travel")
 export fn redo[S](store: &SignalStore[S]) -> Bool {
@@ -157,6 +201,9 @@ export fn redo[S](store: &SignalStore[S]) -> Bool {
 }
 
 /// Number of past snapshots available for `undo`.
+///
+/// @param store store whose history is measured
+/// @returns the number of undoable snapshots
 @since("0.1.0")
 @unstable("time-travel")
 export fn historyDepth[S](store: &SignalStore[S]) -> Int {

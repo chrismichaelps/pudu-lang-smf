@@ -14,11 +14,24 @@ import PuduLangSmf.Web.InspectorStyles as Styles
 import PuduLangValidator.Result as Validation
 import PuduLangValidator.Validator as Validator
 
-/** @Smf.Web.AppLayout.NavItem — one navigation link in the application masthead */
+/** @Smf.Web.AppLayout.NavItem — one navigation link in the application masthead
+ *
+ * @field href  navigation target, sanitized before rendering
+ * @field label visible link text
+ */
+
 @since("0.1.0")
 export type NavItem = { href: Str, label: Str }
 
-/** @Smf.Web.AppLayout.AppShell — application-wide layout configuration */
+/** @Smf.Web.AppLayout.AppShell — application-wide layout configuration
+ *
+ * @field appName     brand text shown in the masthead
+ * @field brandHref   brand link target, sanitized before rendering
+ * @field nav         masthead navigation links
+ * @field extraStyles optional extra stylesheet appended to the base sheet
+ * @field footerText  small footer text
+ */
+
 @since("0.1.0")
 export type AppShell = {
   appName: Str,
@@ -29,6 +42,12 @@ export type AppShell = {
 }
 
 /// Creates an `AppShell` configuration with navigation links and optional extra `Std.Web.Style` sheet.
+///
+/// @param appName    brand text shown in the masthead
+/// @param brandHref  brand link target
+/// @param nav        masthead navigation links
+/// @param footerText small footer text
+/// @returns a shell with no extra stylesheet
 @since("0.1.0")
 export fn shell(appName: Str, brandHref: Str, nav: Array[NavItem], footerText: Str) -> AppShell {
   AppShell{appName: appName, brandHref: brandHref, nav: nav, extraStyles: None, footerText: footerText}
@@ -56,6 +75,9 @@ fn shellValidator() -> Validator.Validator[AppShell] {
 }
 
 /// Validates an `AppShell` configuration with `PuduLangValidator`.
+///
+/// @param cfg application shell configuration to validate
+/// @returns a validation result listing name, brand, or navigation violations
 @since("0.1.0")
 export fn validateShell(cfg: &AppShell) -> Validation.ValidationResult {
   let validator = shellValidator()
@@ -64,6 +86,13 @@ export fn validateShell(cfg: &AppShell) -> Validation.ValidationResult {
 }
 
 /// Renders a page or hero banner with label, h1 title, lead paragraph, and optional extra controls.
+///
+/// @param variant optional modifier appended to the `hero-banner` class
+/// @param label   small uppercase banner label
+/// @param title   banner heading text
+/// @param lead    lead paragraph; omitted when empty
+/// @param extra   additional nodes appended after the lead
+/// @returns the rendered banner header node
 @since("0.1.0")
 export fn banner(variant: Str, label: Str, title: Str, lead: Str, extra: Array[H.Node]) -> H.Node {
   let classes = if variant.isEmpty() { "hero-banner" } else { "hero-banner " + variant }
@@ -134,6 +163,15 @@ fn document(
 }
 
 /// Renders a standard document page: skip link, masthead, `<main id="content" class="shell">`, and footer.
+///
+/// @param cfg        application shell configuration
+/// @param title      document `<title>` text
+/// @param description meta description text
+/// @param activePath navigation path highlighted as current
+/// @param env        injector owning the hydration runtime
+/// @param entries    signals serialized into the SSR hydration payload
+/// @param content    main page content
+/// @returns the complete HTML document
 @since("0.1.0")
 export fn page(
   cfg: &AppShell,
@@ -153,6 +191,15 @@ export fn page(
 }
 
 /// Renders a full-window workspace/tool page: skip link, masthead, and `<main id="content" class="workspace-shell">` without a footer.
+///
+/// @param cfg        application shell configuration
+/// @param title      document `<title>` text
+/// @param description meta description text
+/// @param activePath navigation path highlighted as current
+/// @param env        injector owning the hydration runtime
+/// @param entries    signals serialized into the SSR hydration payload
+/// @param content    main workspace content
+/// @returns the complete HTML document without a footer
 @since("0.1.0")
 export fn workspace(
   cfg: &AppShell,

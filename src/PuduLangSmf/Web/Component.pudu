@@ -13,7 +13,13 @@ import PuduLangSmf.Di.Injector as Injector
 import PuduLangValidator.Result as Validation
 import PuduLangValidator.Validator as Validator
 
-/** @Smf.Web.Component.Context — active injection context and projected content slots passed to a component template */
+/** @Smf.Web.Component.Context — active injection context and projected content slots passed to a component template
+ *
+ * @field injector   the component's host injector
+ * @field destroyRef teardown registry that fires when the component is destroyed
+ * @field slots      projected content, keyed by slot name
+ */
+
 @since("0.1.0")
 export type Context = {
   injector: Injector.Injector,
@@ -21,7 +27,18 @@ export type Context = {
   slots: Map[Str, H.Node]
 }
 
-/** @Smf.Web.Component.Spec — declarative component definition with providers, host bindings, styles, and lifecycle hooks */
+/** @Smf.Web.Component.Spec — declarative component definition with providers, host bindings, styles, and lifecycle hooks
+ *
+ * @field selector    custom element tag; validated by `Security.isSafeComponentSelector`
+ * @field providers   DI providers scoped to this component's host injector
+ * @field hostAttrs   `(name, value)` attributes set on the host element; unsafe ones are dropped
+ * @field styles      optional stylesheet rendered next to the template
+ * @field onInit      callback run before the template renders
+ * @field afterRender callback run after the template renders
+ * @field onDestroy   callback run when the component is destroyed
+ * @field template    renders the component body from its `Context`
+ */
+
 @since("0.1.0")
 export type Spec = {
   selector: Str,
@@ -34,7 +51,14 @@ export type Spec = {
   template: fn(&Context) -> H.Node
 }
 
-/** @Smf.Web.Component.ComponentRef — mounted component instance owning its host Injector, DestroyRef, and rendered node */
+/** @Smf.Web.Component.ComponentRef — mounted component instance owning its host Injector, DestroyRef, and rendered node
+ *
+ * @field selector      the spec's selector, as given
+ * @field injector      host injector created for this instance
+ * @field destroyHandle teardown registry of this instance
+ * @field node          rendered host element including style and body
+ */
+
 @since("0.1.0")
 export type ComponentRef = {
   selector: Str,
@@ -50,6 +74,10 @@ fn noopCtx(_ctx: &Context) -> () { () }
 fn noopDestroy() -> () { () }
 
 /// Creates a minimal component `Spec` with `selector` and `template`; override providers, styles, or hooks via record spread.
+///
+/// @param selector custom element tag name, e.g. `"smf-card"`
+/// @param template renders the body from the active `Context`
+/// @returns a `Spec` with empty providers/hostAttrs, no styles, and no-op hooks
 @since("0.1.0")
 export fn define(selector: Str, template: fn(&Context) -> H.Node) -> Spec {
   Spec {
@@ -65,6 +93,11 @@ export fn define(selector: Str, template: fn(&Context) -> H.Node) -> Spec {
 }
 
 /// Projects a named content slot from `ctx.slots`, falling back to `fallback` when absent.
+///
+/// @param ctx      active component context holding the slots
+/// @param slotName slot to look up
+/// @param fallback node returned when the slot is not provided
+/// @returns the slot's node, or `fallback`
 @since("0.1.0")
 export fn project(ctx: &Context, slotName: Str, fallback: H.Node) -> H.Node {
   match ctx.slots.get(slotName) {
@@ -74,6 +107,11 @@ export fn project(ctx: &Context, slotName: Str, fallback: H.Node) -> H.Node {
 }
 
 /// Mounts `spec` inside `parent` with projected `slots`, running `onInit` -> `template` -> `afterRender` and wiring `onDestroy`.
+///
+/// @param parent injector the component's host injector is created under
+/// @param spec   component definition to mount
+/// @param slots  projected content, keyed by slot name
+/// @returns the mounted `ComponentRef`
 @since("0.1.0")
 export fn mount(parent: &Injector.Injector, spec: &Spec, slots: Map[Str, H.Node]) -> ComponentRef {
   let hostInj = Injector.createHost(parent, spec.selector, spec.providers)
@@ -124,6 +162,9 @@ fn specValidator() -> Validator.Validator[Spec] {
 }
 
 /// Validates a `Component.Spec` against SMF security and grammar rules using `PuduLangValidator`.
+///
+/// @param spec component definition to validate
+/// @returns a `ValidationResult` listing every selector or hostAttrs violation
 @since("0.1.0")
 export fn validateSpec(spec: &Spec) -> Validation.ValidationResult {
   let validator = specValidator()
@@ -132,9 +173,14 @@ export fn validateSpec(spec: &Spec) -> Validation.ValidationResult {
 }
 
 /// Renders a mounted component's HTML text.
+///
+/// @param comp mounted component to render
+/// @returns the HTML text of `comp.node`
 @since("0.1.0")
 export fn html(comp: &ComponentRef) -> Str { Html.render(&comp.node.html()) }
 
 /// Destroys a mounted component, firing its `onDestroy` hook and cascading to child injectors and effects.
+///
+/// @param comp mounted component to destroy
 @since("0.1.0")
 export fn destroy(comp: &ComponentRef) -> () { Injector.destroy(&comp.injector) }

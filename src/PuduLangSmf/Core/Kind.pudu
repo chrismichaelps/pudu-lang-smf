@@ -16,11 +16,25 @@ export type ProviderKind = UseValue | UseFactory | UseExisting | Multi
 @since("0.1.0")
 export type ResourceStatus = Idle | Loading | Reloading | Resolved | Failed | Local
 
-/** @Smf.Core.Kind.ScopeSpec — factory descriptor for a ProvidedIn scope */
+/** @Smf.Core.Kind.ScopeSpec — factory descriptor for a ProvidedIn scope
+ *
+ * @field label       serialized scope name
+ * @field memoized    whether instances are cached per injector
+ * @field inheritable whether descendants inherit the binding
+ */
+
 @since("0.1.0")
 export type ScopeSpec = { label: Str, memoized: Bool, inheritable: Bool }
 
-/** @Smf.Core.Kind.ResourceSpec — factory descriptor for a ResourceStatus */
+/** @Smf.Core.Kind.ResourceSpec — factory descriptor for a ResourceStatus
+ *
+ * @field label    serialized status name
+ * @field busy     whether the status represents in-flight work
+ * @field hasValue whether a readable value is available
+ * @field hasError whether an error message is available
+ * @field isLocal  whether the value was set optimistically
+ */
+
 @since("0.1.0")
 export type ResourceSpec = { label: Str, busy: Bool, hasValue: Bool, hasError: Bool, isLocal: Bool }
 
@@ -54,16 +68,25 @@ export const RESOURCE_SPECS: Map[ResourceStatus, ResourceSpec] = mapOf([
   ])
 
 /// Returns the factory descriptor for a `ProvidedIn` scope.
+///
+/// @param scopeKind scope to describe
+/// @returns the scope's label, memoization, and inheritance flags
 @since("0.1.0")
 export fn scopeSpec(scopeKind: ProvidedIn) -> ScopeSpec {
   Option.unwrapOr(SCOPE_SPECS.get(scopeKind), ScopeSpec{label: "root", memoized: true, inheritable: true})
 }
 
 /// Returns the factory label for a `ProviderKind`.
+///
+/// @param kind provider strategy to label
+/// @returns the serialized provider strategy name
 @since("0.1.0")
 export fn providerLabel(kind: ProviderKind) -> Str { Option.unwrapOr(PROVIDER_LABELS.get(kind), "useValue") }
 
 /// Returns the factory descriptor for a `ResourceStatus`.
+///
+/// @param status resource status to describe
+/// @returns the status's label and value/error/busy flags
 @since("0.1.0")
 export fn resourceSpec(status: ResourceStatus) -> ResourceSpec {
   Option.unwrapOr(RESOURCE_SPECS.get(status), ResourceSpec{label: "idle", busy: false, hasValue: false, hasError: false, isLocal: false})

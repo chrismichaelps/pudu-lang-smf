@@ -16,7 +16,14 @@ type EffectState = {
   cleanup: Option[Callback]
 }
 
-/** @Smf.Signals.Effect.EffectRef — handle controlling a reactive side-effect lifecycle */
+/** @Smf.Signals.Effect.EffectRef — handle controlling a reactive side-effect lifecycle
+ *
+ * @field id     unique producer identifier allocated by the runtime
+ * @field rt     runtime owning the effect's dependency clock
+ * @field state  run count, dependency stamps, and cleanup hook
+ * @field runner effect body receiving a cleanup-registration callback
+ */
+
 @since("0.1.0")
 export type EffectRef = {
   id: Int,
@@ -26,6 +33,10 @@ export type EffectRef = {
 }
 
 /// Creates a reactive effect, executes its initial run to capture dependencies, and returns its `EffectRef`.
+///
+/// @param rt     runtime owning the effect's dependency clock
+/// @param runner effect body receiving a cleanup-registration callback
+/// @returns a running effect handle
 @since("0.1.0")
 export fn create(rt: &Epoch.Runtime, runner: CallbackOf[CallbackOf[Callback]]) -> EffectRef {
   let init = EffectState{destroyed: false, runs: 0, deps: [], cleanup: None}
@@ -36,6 +47,11 @@ export fn create(rt: &Epoch.Runtime, runner: CallbackOf[CallbackOf[Callback]]) -
 }
 
 /// Creates a reactive effect bound to a `DestroyRef` so it automatically cleans up when its scope destroys.
+///
+/// @param rt     runtime owning the effect's dependency clock
+/// @param ref    registry whose destruction tears down the effect
+/// @param runner effect body receiving a cleanup-registration callback
+/// @returns a running effect handle
 @since("0.1.0")
 export fn createIn(rt: &Epoch.Runtime, ref: &DestroyRef.DestroyRef, runner: CallbackOf[CallbackOf[Callback]]) -> EffectRef {
   let eff = create(rt, runner)
@@ -83,6 +99,9 @@ fn execute(eff: &EffectRef) -> () {
 }
 
 /// Checks whether any tracked dependency changed and re-runs the effect if stale.
+///
+/// @param eff effect to synchronize
+/// @returns `true` when the effect re-executed
 @since("0.1.0")
 export fn sync(eff: &EffectRef) -> Bool {
   let cur = match Sync.get(&eff.state) {
@@ -109,6 +128,8 @@ export fn sync(eff: &EffectRef) -> Bool {
 }
 
 /// Destroys the effect, invokes its last cleanup hook, and prevents future executions.
+///
+/// @param eff effect to tear down
 @since("0.1.0")
 export fn destroy(eff: &EffectRef) -> () {
   let cur = match Sync.get(&eff.state) {
@@ -123,6 +144,9 @@ export fn destroy(eff: &EffectRef) -> () {
 }
 
 /// Whether the effect has been destroyed.
+///
+/// @param eff effect to inspect
+/// @returns `true` once the effect has been destroyed
 @since("0.1.0")
 export fn isDestroyed(eff: &EffectRef) -> Bool {
   match Sync.get(&eff.state) {
@@ -132,6 +156,9 @@ export fn isDestroyed(eff: &EffectRef) -> Bool {
 }
 
 /// Number of times this effect has executed.
+///
+/// @param eff effect to inspect
+/// @returns the effect's execution count
 @since("0.1.0")
 export fn runCount(eff: &EffectRef) -> Int {
   match Sync.get(&eff.state) {

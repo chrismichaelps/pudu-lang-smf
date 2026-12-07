@@ -9,7 +9,13 @@ import PuduLangSmf.Signals.Signal as Signal
 /** @Smf.Signals.Pipe.Memo — cached last input/output pair for a pure pipe */
 type Memo[I, O] = { lastInput: Option[I], lastOutput: Option[O] }
 
-/** @Smf.Signals.Pipe.Pipe — pure memoized value transformer caching the last result */
+/** @Smf.Signals.Pipe.Pipe — pure memoized value transformer caching the last result
+ *
+ * @field name      pipe name used in composed pipe labels
+ * @field transform pure input-to-output transform
+ * @field memo      cached last input/output pair
+ */
+
 @since("0.1.0")
 export type Pipe[I, O] = {
   name: Str,
@@ -18,12 +24,20 @@ export type Pipe[I, O] = {
 }
 
 /// Creates a pure memoized `Pipe[I, O]` that caches its last `(input, output)` pair.
+///
+/// @param name      pipe name used in composed pipe labels
+/// @param transform pure input-to-output transform
+/// @returns a memoized pipe with an empty cache
 @since("0.1.0")
 export fn pure[I, O](name: Str, transform: fn(I) -> O) -> Pipe[I, O] {
   Pipe{name: name, transform: transform, memo: Sync.cell(Memo{lastInput: None, lastOutput: None})}
 }
 
 /// Applies `pipe` to `input`, returning the cached output when `input` equals the previous input.
+///
+/// @param pipe  memoized pipe to apply
+/// @param input value passed to the transform on a cache miss
+/// @returns the transform result, possibly served from cache
 @since("0.1.0")
 export fn apply[I, O](pipe: &Pipe[I, O], input: I) -> O {
   let cached = match Sync.get(&pipe.memo) {
@@ -44,12 +58,20 @@ export fn apply[I, O](pipe: &Pipe[I, O], input: I) -> O {
 }
 
 /// Composes two pure pipes into a single memoized pipeline `first |> second`.
+///
+/// @param first  pipe applied first
+/// @param second pipe applied to `first`'s output
+/// @returns a memoized pipe named `first->second`
 @since("0.1.0")
 export fn compose[A, B, C](first: Pipe[A, B], second: Pipe[B, C]) -> Pipe[A, C] {
   pure(first.name + "->" + second.name, fn(a: A) -> C { apply(&second, apply(&first, a)) })
 }
 
 /// Connects a `Pipe[I, O]` to a `WritableSignal[I]` as a lazy `Computed[O]`.
+///
+/// @param sig  writable signal supplying pipe inputs
+/// @param pipe pipe applied to every signal value
+/// @returns a computed signal tracking `sig`
 @since("0.1.0")
 export fn overSignal[I, O](sig: &Signal.WritableSignal[I], pipe: Pipe[I, O]) -> Computed.Computed[O] {
   let copy = *sig
@@ -58,13 +80,20 @@ export fn overSignal[I, O](sig: &Signal.WritableSignal[I], pipe: Pipe[I, O]) -> 
 }
 
 /// Built-in pure pipe trimming leading and trailing whitespace.
+///
+/// @returns a `trim` pipe from `Str` to `Str`
 @since("0.1.0")
 export fn trim() -> Pipe[Str, Str] { pure("trim", |s: Str| s.trim()) }
 
 /// Built-in pure pipe formatting a numeric integer as currency with the given symbol.
+///
+/// @param symbol currency symbol prepended to the amount
+/// @returns a `currency` pipe from `Int` to `Str`
 @since("0.1.0")
 export fn currency(symbol: Str) -> Pipe[Int, Str] { pure("currency", |amount: Int| symbol + show(amount)) }
 
 /// Built-in pure pipe formatting an integer percentage (`42%`).
+///
+/// @returns a `percent` pipe from `Int` to `Str`
 @since("0.1.0")
 export fn percent() -> Pipe[Int, Str] { pure("percent", |value: Int| show(value) + "%") }

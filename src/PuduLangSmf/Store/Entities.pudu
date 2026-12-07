@@ -4,19 +4,33 @@ module PuduLangSmf.Store.Entities
 
 import Std.Map as Map
 
-/** @Smf.Store.Entities.EntityCollection — ordered IDs paired with an indexed lookup map */
+/** @Smf.Store.Entities.EntityCollection — ordered IDs paired with an indexed lookup map
+ *
+ * @field ids  entity IDs in insertion order
+ * @field byId indexed lookup from entity ID to value
+ */
+
 @since("0.1.0")
 export type EntityCollection[T] = { ids: Array[Str], byId: Map[Str, T] }
 
 /// Creates an empty normalized entity collection.
+///
+/// @returns an empty collection preserving insertion order
 @since("0.1.0")
 export fn empty[T]() -> EntityCollection[T] { EntityCollection{ids: [], byId: Map.empty()} }
 
 /// Number of entities stored.
+///
+/// @param col collection to measure
+/// @returns the number of stored entities
 @since("0.1.0")
 export fn count[T](col: &EntityCollection[T]) -> Int { col.ids.length() }
 
 /// Whether `id` exists in `col`.
+///
+/// @param col collection to search
+/// @param id  entity ID to look up
+/// @returns `true` when the entity is present
 @since("0.1.0")
 export fn has[T](col: &EntityCollection[T], id: Str) -> Bool {
   match col.byId.get(id) {
@@ -26,10 +40,19 @@ export fn has[T](col: &EntityCollection[T], id: Str) -> Bool {
 }
 
 /// Looks up an entity by `id`.
+///
+/// @param col collection to search
+/// @param id  entity ID to look up
+/// @returns the entity, or `None` when absent
 @since("0.1.0")
 export fn get[T](col: &EntityCollection[T], id: Str) -> Option[T] { col.byId.get(id) }
 
 /// Inserts a new entity or replaces an existing one while preserving ID order.
+///
+/// @param col  collection to update
+/// @param id   entity ID to insert or replace
+/// @param item entity value to store
+/// @returns a new collection with the entity upserted
 @since("0.1.0")
 export fn upsert[T](col: &EntityCollection[T], id: Str, item: T) -> EntityCollection[T] {
   let nextIds = if has(col, id) { col.ids } else { col.ids.push(id) }
@@ -38,6 +61,10 @@ export fn upsert[T](col: &EntityCollection[T], id: Str, item: T) -> EntityCollec
 }
 
 /// Inserts or replaces a batch of `(id, entity)` pairs in order.
+///
+/// @param col     collection to update
+/// @param entries `(id, entity)` pairs applied in order
+/// @returns a new collection with every entry upserted
 @since("0.1.0")
 export fn upsertMany[T](col: &EntityCollection[T], entries: &Array[(Str, T)]) -> EntityCollection[T] {
   var next = *col
@@ -48,6 +75,11 @@ export fn upsertMany[T](col: &EntityCollection[T], entries: &Array[(Str, T)]) ->
 }
 
 /// Transforms an existing entity by `id`; no-op when absent.
+///
+/// @param col       collection to update
+/// @param id        entity ID to patch
+/// @param transform pure transform applied to the stored entity
+/// @returns a new collection with the patched entity
 @since("0.1.0")
 export fn patch[T](col: &EntityCollection[T], id: Str, transform: fn(T) -> T) -> EntityCollection[T] {
   match col.byId.get(id) {
@@ -57,6 +89,10 @@ export fn patch[T](col: &EntityCollection[T], id: Str, transform: fn(T) -> T) ->
 }
 
 /// Removes an entity by `id`; no-op when absent.
+///
+/// @param col collection to update
+/// @param id  entity ID to remove
+/// @returns a new collection without the entity
 @since("0.1.0")
 export fn remove[T](col: &EntityCollection[T], id: Str) -> EntityCollection[T] {
   if !has(col, id) { return *col }
@@ -65,6 +101,9 @@ export fn remove[T](col: &EntityCollection[T], id: Str) -> EntityCollection[T] {
 }
 
 /// Returns all entities in insertion order.
+///
+/// @param col collection to read
+/// @returns every stored entity in insertion order
 @since("0.1.0")
 export fn all[T](col: &EntityCollection[T]) -> Array[T] {
   var out: Array[T] = []
@@ -77,6 +116,10 @@ export fn all[T](col: &EntityCollection[T]) -> Array[T] {
 }
 
 /// Filters entities in insertion order.
+///
+/// @param col       collection to filter
+/// @param predicate test applied to each stored entity
+/// @returns matching entities in insertion order
 @since("0.1.0")
 export fn filter[T](col: &EntityCollection[T], predicate: fn(&T) -> Bool) -> Array[T] {
   var out: Array[T] = []

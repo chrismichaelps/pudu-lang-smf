@@ -8,7 +8,12 @@ import PuduLangSmf.Di.Token as Token
 import PuduLangSmf.Signals.Effect as Effect
 import PuduLangSmf.Web.Component as Component
 
-/** @Smf.Testing.TestBed.TestBed — isolated test environment with provider overrides and tracked effects */
+/** @Smf.Testing.TestBed.TestBed — isolated test environment with provider overrides and tracked effects
+ *
+ * @field env     isolated injector owning the test runtime
+ * @field effects effects synchronized deterministically by `flush`
+ */
+
 @since("0.1.0")
 export type TestBed = {
   env: Injector.Injector,
@@ -16,36 +21,61 @@ export type TestBed = {
 }
 
 /// Configures a fresh isolated `TestBed` with the given DI providers.
+///
+/// @param name      test bed name used in the isolated environment label
+/// @param providers provider bindings available inside the test bed
+/// @returns a test bed with no tracked effects
 @since("0.1.0")
 export fn configure(name: Str, providers: Array[Injector.Provider]) -> TestBed {
   TestBed{env: Injector.createEnvironment("test:" + name, providers), effects: []}
 }
 
 /// Creates a child test bed overriding `tok` with `value` without mutating the parent environment.
+///
+/// @param bed   test bed receiving the override
+/// @param tok   token to override
+/// @param value replacement value bound to `tok`
+/// @returns a test bed backed by a child injector with the override
 @since("0.1.0")
 export fn overrideValue(bed: &TestBed, tok: &Token.InjectionToken, value: Str) -> TestBed {
   TestBed{..*bed, env: Injector.createChild(&bed.env, bed.env.name + ":override", [Injector.useValue(tok, value)])}
 }
 
 /// Resolves a token inside the test bed's injector.
+///
+/// @param bed test bed whose injector is searched
+/// @param tok token to resolve
+/// @returns the resolved value, or a `DiError` when unbound
 @since("0.1.0")
 export fn inject(bed: &TestBed, tok: &Token.InjectionToken) -> Result[Str, Injector.DiError] {
   Injector.inject(&bed.env, tok)
 }
 
 /// Mounts a component inside the test bed's isolated injector.
+///
+/// @param bed   test bed providing the parent injector
+/// @param spec  component definition to mount
+/// @param slots projected content, keyed by slot name
+/// @returns the mounted component instance
 @since("0.1.0")
 export fn mount(bed: &TestBed, spec: &Component.Spec, slots: Map[Str, H.Node]) -> Component.ComponentRef {
   Component.mount(&bed.env, spec, slots)
 }
 
 /// Registers an effect with the test bed so `flush` can synchronize all tracked effects deterministically.
+///
+/// @param bed test bed receiving the effect
+/// @param eff effect tracked for deterministic flushing
+/// @returns a copy of `bed` with the effect tracked
 @since("0.1.0")
 export fn trackEffect(bed: &TestBed, eff: Effect.EffectRef) -> TestBed {
   TestBed{..*bed, effects: bed.effects.push(eff)}
 }
 
 /// Synchronizes all tracked effects and returns the number of effects that re-executed.
+///
+/// @param bed test bed whose tracked effects are synchronized
+/// @returns the number of effects that re-ran
 @since("0.1.0")
 export fn flush(bed: &TestBed) -> Int {
   var ran = 0
@@ -58,5 +88,7 @@ export fn flush(bed: &TestBed) -> Int {
 }
 
 /// Tears down the test bed's injector, cascading destruction to all mounted components and effects.
+///
+/// @param bed test bed to tear down
 @since("0.1.0")
 export fn destroy(bed: &TestBed) -> () { Injector.destroy(&bed.env) }
