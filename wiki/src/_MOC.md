@@ -15,6 +15,7 @@ tags: [moc]
 - [[src/PuduLangSmf/Store/_MOC]] — Store layer modules.
 - [[src/PuduLangSmf/Testing/_MOC]] — Testing layer modules.
 - [[src/PuduLangSmf/Web/_MOC]] — Web layer modules.
+- [[src/website/_MOC]] — Website generator modules.
 
 ## Referenced by
 

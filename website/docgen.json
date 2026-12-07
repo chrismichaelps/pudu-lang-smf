@@ -29,7 +29,9 @@
       {
         "files": [
           "favicon.png",
-          "logo.png"
+          "logo.png",
+          "site.webmanifest",
+          "social.png"
         ],
         "src": "template/public"
       }
@@ -39,14 +41,18 @@
       "default",
       "template"
     ],
+    "gitContribute": {
+      "repo": "https://github.com/chrismichaelps/pudu-lang-smf",
+      "branch": "dev",
+      "path": "website/docs"
+    },
     "globalMetadata": {
       "_appTitle": "Pudu SMF",
       "_appName": "Pudu SMF",
       "_appScript": "public/main.js",
       "_enableSearch": true,
-      "_disableContribution": true,
       "_lang": "en",
-      "_themeColor": "#e90464",
+      "_themeColor": "#fbb040",
       "_copyright": "Chris M. Perez Santiago",
       "description": "Pudu State Management Foundation: hierarchical dependency injection, fine-grained signals, declarative components, templates, routing, resources, signal stores, and typed forms.",
       "_footerLinks": [
@@ -64,7 +70,23 @@
         }
       ],
       "_appFaviconPath": "favicon.png",
-      "_appLogoPath": "logo.png"
+      "_appLogoPath": "logo.png",
+      "_baseUrl": "https://pudu-lang-smf.vercel.app/",
+      "_appOgImagePath": "social.png",
+      "_appTouchIconPath": "logo.png"
+    },
+    "sitemap": {
+      "baseUrl": "https://pudu-lang-smf.vercel.app/",
+      "priority": "0.5",
+      "changefreq": "weekly",
+      "fileOptions": {
+        "index.html": {
+          "priority": "1.0"
+        },
+        "guide/**": {
+          "priority": "0.8"
+        }
+      }
     }
   }
 }

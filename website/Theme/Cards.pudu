@@ -1,0 +1,65 @@
+/** @Website.Theme.Cards — the overview's start panel and feature card grids, revealed in sequence on load */
+module Theme.Cards
+
+import Std.Web.Style as S
+import Theme.Rule {rule}
+
+/// Delay between successive cards as they appear, in milliseconds.
+const STAGGER_MS: Int = 60
+
+/// Cards given their own delay; later cards share the last one.
+const STAGGERED: Int = 6
+
+/// One delay rule per card position in a revealed list.
+fn staggerRules() -> Array[S.Statement] {
+  var out: Array[S.Statement] = []
+  var at = 1
+
+  while at <= STAGGERED {
+    out = out.push(rule(".smf-reveal > :nth-child(" + show(at) + ")", [("animation-delay", show(at * STAGGER_MS) + "ms")]))
+    at = at + 1
+  }
+
+  out
+}
+
+/// The start panel: a tinted box of links to the first pages to read.
+fn startRules() -> Array[S.Statement] {
+  [
+    rule(".content .smf-start", [("margin", "32px 0"), ("padding", "20px 24px 24px"), ("border", "1px solid color-mix(in srgb, var(--brand) 22%, var(--senary-contrast))"), ("border-radius", "10px"), ("background", "linear-gradient(140deg, color-mix(in srgb, var(--brand) 7%, var(--page-background)) 0%, color-mix(in srgb, var(--fur) 8%, var(--page-background)) 100%)")]),
+    rule(".content .smf-start-title", [("margin", "0 0 14px"), ("color", "var(--accent-ink)"), ("font", "500 14px/22.4px var(--font)")]),
+    rule(".content .smf-start-links", [("display", "grid"), ("gap", "12px")]),
+    rule(".content .smf-start-link", [("display", "block"), ("padding", "16px 20px"), ("border", "1px solid var(--senary-contrast)"), ("border-radius", "8px"), ("background", "var(--page-background)"), ("color", "var(--primary-contrast)"), ("font-weight", "400"), ("text-decoration", "none"), ("transition", "background-color .25s var(--ease), border-color .25s var(--ease), transform .25s var(--ease)")]),
+    rule(".content .smf-start-link strong", [("display", "block"), ("margin-bottom", "2px"), ("font", "500 16px/24px var(--font-display)")]),
+    rule(".content .smf-start-link span", [("color", "var(--tertiary-contrast)"), ("font-size", "14px")]),
+    rule(".content .smf-start-link:hover", [("border-color", "color-mix(in srgb, var(--brand) 35%, var(--senary-contrast))"), ("background", "color-mix(in srgb, var(--brand) 5%, var(--page-background))"), ("color", "var(--primary-contrast)"), ("transform", "translateX(4px)")])
+  ]
+}
+
+/// Feature sections: a framed block with a heading and a grid of linked cards.
+fn featureRules() -> Array[S.Statement] {
+  [
+    rule(".content .smf-features", [("margin", "40px 0"), ("border", "1px solid var(--senary-contrast)"), ("border-radius", "10px"), ("overflow", "hidden")]),
+    rule(".content .smf-features-title", [("margin", "0"), ("padding", "28px 28px 24px"), ("border-bottom", "1px solid var(--senary-contrast)"), ("font", "500 26px/1.25 var(--font-display)")]),
+    rule(".content .smf-feature-grid", [("display", "grid"), ("grid-template-columns", "repeat(2, minmax(0, 1fr))"), ("gap", "16px"), ("padding", "24px")]),
+    rule(".content .smf-feature", [("display", "flex"), ("flex-direction", "column"), ("gap", "8px"), ("padding", "22px"), ("border", "1px solid var(--senary-contrast)"), ("border-radius", "6px"), ("background", "var(--page-background)"), ("color", "var(--primary-contrast)"), ("font-weight", "400"), ("text-decoration", "none"), ("transition", "border-color .25s var(--ease), background-color .25s var(--ease)")]),
+    rule(".content .smf-feature strong", [("font", "500 16px/24px var(--font-display)")]),
+    rule(".content .smf-feature span", [("flex", "1"), ("color", "var(--tertiary-contrast)"), ("font-size", "14px"), ("line-height", "22.4px")]),
+    rule(".content .smf-feature em", [("margin-top", "8px"), ("color", "var(--link)"), ("font-size", "14px"), ("font-style", "normal"), ("font-weight", "500")]),
+    rule(".content .smf-feature:hover", [("border-color", "var(--quinary-contrast)"), ("background", "var(--octonary-contrast)"), ("color", "var(--primary-contrast)")]),
+    rule(".content .smf-feature:hover em", [("text-decoration", "underline"), ("text-underline-offset", "3px")])
+  ]
+}
+
+/// The load reveal and the narrow-screen grid.
+fn motionRules() -> Array[S.Statement] {
+  [
+    rule(".smf-reveal > *", [("animation", "smf-rise .5s var(--ease) both")]),
+    S.keyframes("smf-rise", [("from", [S.decl("opacity", "0"), S.decl("transform", "translateY(8px)")])]),
+    S.media("(prefers-reduced-motion: reduce)", [rule(".smf-reveal > *", [("animation", "none")]), rule(".content .smf-start-link:hover", [("transform", "none")])]),
+    S.media("(max-width: 700px)", [rule(".content .smf-feature-grid", [("grid-template-columns", "minmax(0, 1fr)"), ("padding", "16px")])])
+  ]
+}
+
+/// Every card rule, in cascade order.
+export fn sheet() -> Array[S.Statement] { startRules().concat(featureRules()).concat(staggerRules()).concat(motionRules()) }

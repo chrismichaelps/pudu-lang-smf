@@ -1,0 +1,107 @@
+/** @Website.Theme.Tokens — colour, type, and size tokens for the light and dark themes */
+module Theme.Tokens
+
+import Std.Web.Style as S
+import Theme.Rule {rule}
+
+/// Layout and type tokens shared by both themes.
+const SHARED: Array[(Str, Str)] = [
+  ("--font", "\"Inter\", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif"),
+  ("--font-display", "\"Inter Tight\", \"Inter\", ui-sans-serif, system-ui, sans-serif"),
+  ("--font-mono", "\"DM Mono\", ui-monospace, \"SFMono-Regular\", Menlo, Consolas, monospace"),
+  ("--rail-width", "96px"),
+  ("--header-height", "0px"),
+  ("--sidebar-width", "264px"),
+  ("--affix-width", "248px"),
+  ("--content-width", "704px"),
+  ("--radius", "4px"),
+  ("--brand", "#4f6df0"),
+  ("--brand-deep", "#3346b8"),
+  ("--brand-soft", "#c4dffb"),
+  ("--navy", "#141c45"),
+  ("--fur", "#fbb040"),
+  ("--leaf", "#4fae5a"),
+  ("--ember", "#e5533d"),
+  ("--progress-gradient", "linear-gradient(90deg, var(--brand) 0%, #6686fc 60%, var(--fur) 100%)"),
+  ("--hero-gradient", "linear-gradient(135deg, var(--navy) 0%, #24318a 55%, var(--brand) 100%)"),
+  ("--ease", "cubic-bezier(.2, 0, 0, 1)")
+]
+
+/// Light theme contrast scale, mapped onto the generator's names.
+const LIGHT: Array[(Str, Str)] = [
+  ("--primary-contrast", "oklch(19.37% 0.006 300.98deg)"),
+  ("--secondary-contrast", "oklch(25.16% 0.008 308.11deg)"),
+  ("--tertiary-contrast", "oklch(36.98% 0.014 302.71deg)"),
+  ("--quaternary-contrast", "oklch(54.84% 0.023 304.99deg)"),
+  ("--quinary-contrast", "oklch(84.01% 0.009 308.34deg)"),
+  ("--senary-contrast", "oklch(91.75% 0.004 301.42deg)"),
+  ("--septenary-contrast", "oklch(97.12% 0.002 325.59deg)"),
+  ("--octonary-contrast", "oklch(98.81% 0 0deg)"),
+  ("--page-background", "#ffffff"),
+  ("--link", "var(--brand-deep)"),
+  ("--accent-ink", "var(--brand-deep)"),
+  ("--accent-line", "var(--brand)"),
+  ("--code-inline-ink", "#2c3a8f"),
+  ("--code-inline-bg", "#eef1fd"),
+  ("--code-ink", "#24292e"),
+  ("--hl-k", "#d73a49"),
+  ("--hl-s", "#032f62"),
+  ("--hl-c", "#6a737d"),
+  ("--hl-n", "#005cc5"),
+  ("--hl-l", "#6f42c1"),
+  ("--hl-t", "#6f42c1")
+]
+
+/// Dark theme contrast scale; the same names, read from the other end.
+const DARK: Array[(Str, Str)] = [
+  ("--primary-contrast", "oklch(98.81% 0 0deg)"),
+  ("--secondary-contrast", "oklch(84.01% 0.009 308.34deg)"),
+  ("--tertiary-contrast", "oklch(84.01% 0.009 308.34deg)"),
+  ("--quaternary-contrast", "oklch(70.9% 0.015 304.04deg)"),
+  ("--quinary-contrast", "oklch(54.84% 0.023 304.99deg)"),
+  ("--senary-contrast", "oklch(36.98% 0.014 302.71deg)"),
+  ("--septenary-contrast", "oklch(25.16% 0.008 308.11deg)"),
+  ("--octonary-contrast", "oklch(19.37% 0.006 300.98deg)"),
+  ("--page-background", "oklch(16.93% 0.004 285.95deg)"),
+  ("--link", "#9fb2ff"),
+  ("--accent-ink", "#b4c3ff"),
+  ("--accent-line", "#7f97ff"),
+  ("--code-inline-ink", "#c6d1ff"),
+  ("--code-inline-bg", "rgb(127 151 255 / .12)"),
+  ("--code-ink", "#e1e4e8"),
+  ("--hl-k", "#f97583"),
+  ("--hl-s", "#9ecbff"),
+  ("--hl-c", "#959da5"),
+  ("--hl-n", "#79b8ff"),
+  ("--hl-l", "#b392f0"),
+  ("--hl-t", "#b392f0")
+]
+
+/// The generator's own variable names, pointed at the contrast scale.
+const ALIASES: Array[(Str, Str)] = [
+  ("--bg", "var(--page-background)"),
+  ("--bg-subtle", "var(--septenary-contrast)"),
+  ("--bg-muted", "var(--octonary-contrast)"),
+  ("--bg-hover", "var(--septenary-contrast)"),
+  ("--text", "var(--primary-contrast)"),
+  ("--text-muted", "var(--tertiary-contrast)"),
+  ("--text-subtle", "var(--quaternary-contrast)"),
+  ("--border", "var(--senary-contrast)"),
+  ("--border-strong", "var(--quinary-contrast)"),
+  ("--accent", "var(--accent-ink)"),
+  ("--accent-hover", "var(--accent-line)"),
+  ("--accent-soft", "transparent"),
+  ("--focus", "var(--accent-line)"),
+  ("--code-bg", "var(--octonary-contrast)"),
+  ("--header-bg", "transparent"),
+  ("--shadow", "none")
+]
+
+/// Token rules: shared and light on the root, dark when chosen or when the system asks for it.
+export fn sheet() -> Array[S.Statement] {
+  [
+    rule(":root", SHARED.concat(LIGHT).concat(ALIASES)),
+    rule(":root[data-theme=\"dark\"]", DARK.push(("color-scheme", "dark"))),
+    S.media("(prefers-color-scheme: dark)", [rule(":root[data-theme=\"auto\"]", DARK.push(("color-scheme", "dark")))])
+  ]
+}

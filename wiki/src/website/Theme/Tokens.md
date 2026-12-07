@@ -1,0 +1,47 @@
+---
+type: module
+path: "@root/website/Theme/Tokens.pudu"
+fidelity: Active
+grammar: "[[grammar/pudu]]"
+tags: [module]
+aliases: [Theme.Tokens]
+---
+
+# Theme.Tokens
+
+## Purpose
+
+Colour, type, and size tokens for the light and dark themes. The brand palette is navy, brand blue, fur, leaf, and ember, with no pink.
+
+## Interface
+
+### Signatures
+
+```pudu
+const SHARED: Array[(Str, Str)]
+const LIGHT: Array[(Str, Str)]
+const DARK: Array[(Str, Str)]
+const ALIASES: Array[(Str, Str)]
+export fn sheet() -> Array[S.Statement]
+```
+
+## Algorithm
+
+`:root` receives `SHARED` (fonts, rail and column widths, the brand palette, and the gradients), the light contrast scale, and `ALIASES`. The brand palette is `--navy` (#141c45), `--brand` (#4f6df0) with `--brand-deep` and `--brand-soft`, `--fur`, `--leaf`, and `--ember`. The `--hero-gradient` runs from navy to brand, and `--progress-gradient` runs from brand through a light blue to fur. The accent tokens `--accent-ink` and `--accent-line` are set in both scales: in light, ink is `--brand-deep` and line is `--brand`; in dark, ink is `#b4c3ff` and line is `#7f97ff`. `--link` and the code tokens follow the same pattern, and no token in either scale is pink. The dark contrast scale is applied under `:root[data-theme="dark"]` and under `:root[data-theme="auto"]` inside a `prefers-color-scheme: dark` media query. Both themes use the same variable names, so a dark page changes values only.
+
+## Negative Logic (Prohibited Paths)
+
+- Never define a token outside these four tables; the sheet has no other token source.
+- Never point an alias at a literal colour; aliases reference the contrast scale or accent variables, except `transparent` and `none`.
+- Never introduce a pink or magenta token; the brand palette is navy, brand blue, fur, leaf, and ember.
+
+## Grill Log
+
+- **Q:** Why hold the brand palette to five colours and no pink?
+  **A:** The logo uses blue, fur, leaf, and ember with a navy field, and one fixed palette keeps the banners and the chrome the same colours. _Rejected:_ a pink accent for the overview and feature cards.
+- **Q:** Why read one contrast scale from both ends for light and dark?
+  **A:** The shared names keep every component rule theme-agnostic, and dark mode is a value swap. _Rejected:_ separate rule sets for each theme.
+
+## Referenced by
+
+[[src/website/_MOC]]

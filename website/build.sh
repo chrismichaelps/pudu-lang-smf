@@ -7,8 +7,11 @@ root="$(dirname "$here")"
 generator="$(cd "${1:?usage: build.sh <path to pudu-lang-docgen>}" && pwd)"
 
 cd "$root"
+mkdir -p website/template/public/banners
+pudu run website/Banners.pudu
 pudu run website/Styles.pudu
 pudu run website/Scripts.pudu
+rsvg-convert -w 1200 -h 630 website/template/public/social.svg -o website/template/public/social.png
 
 cache="$here/.cache/docgen"
 rm -rf "$cache"

@@ -1,67 +1,215 @@
-/** @Website.Scripts — generates website/template/public/main.js using Std.Web.Script for smooth anchor scrolling and Back-to-top link */
+/** @Website.Scripts — generates website/template/public/main.js: navigation progress, the sliding section navigation, the search dialog, smooth anchors, and the back-to-top link */
 module Scripts
 
 import Std.Io as Io
 import Std.Web.Script as Js
 import Std.Web.Script.Runtime as Rt
 
-/// Builds the client enhancement program for smooth anchor scrolling and right-rail Back-to-top link.
-fn siteProgram() -> Js.Program {
+/// Output path of the generated script.
+const OUT: Str = "website/template/public/main.js"
+
+/// The document.
+fn doc() -> Js.Expr { Js.ident("document") }
+
+/// The window.
+fn win() -> Js.Expr { Js.ident("window") }
+
+/// The root element's class list, where the loading state lives.
+fn rootClasses() -> Js.Expr { Js.prop(Js.prop(doc(), "documentElement"), "classList") }
+
+/// `a || b || c ...` over every expression.
+fn anyOf(items: Array[Js.Expr]) -> Js.Expr {
+  var out = items[0]
+  var at = 1
+
+  while at < items.length() {
+    out = Js.binOp("||", out, items[at])
+    at = at + 1
+  }
+
+  out
+}
+
+/// Scroll behaviour that honours a reduced-motion preference.
+fn behavior() -> Js.Expr {
+  let reduced = Js.prop(Js.call(Js.prop(win(), "matchMedia"), [Js.str("(prefers-reduced-motion: reduce)")]), "matches")
+
+  Js.ternary(reduced, Js.str("auto"), Js.str("smooth"))
+}
+
+/// Smooth scrolling for same-page anchors, and the `#top` link.
+fn anchorClick() -> Js.Stmt {
   let ev = Js.ident("ev")
   let link = Js.ident("link")
   let href = Js.ident("href")
   let target = Js.ident("target")
-  let doc = Js.ident("document")
-  let win = Js.ident("window")
-  let reduced = Js.call(Js.prop(win, "matchMedia"), [Js.str("(prefers-reduced-motion: reduce)")])
-  let isReduced = Js.prop(reduced, "matches")
-  let behavior = Js.ternary(isReduced, Js.str("auto"), Js.str("smooth"))
-  let scrollOpts = Js.objLit([("behavior", behavior), ("block", Js.str("start"))])
-  let topOpts = Js.objLit([("top", Js.num(0)), ("behavior", behavior)])
-  let onClick = Rt.fnDecl("onAnchorClick", ["ev"], [
-      Js.constDecl("link", Js.call(Js.prop(Js.prop(ev, "target"), "closest"), [Js.str("a[href^='#']")])),
-      Js.ifStmt(link, [
-          Js.constDecl("href", Js.call(Js.prop(link, "getAttribute"), [Js.str("href")])),
-          Js.ifStmt(Js.binOp("===", href, Js.str("#top")), [
-              Js.exprStmt(Js.call(Js.prop(ev, "preventDefault"), [])),
-              Js.exprStmt(Js.call(Js.prop(win, "scrollTo"), [topOpts])),
-              Js.returnStmt(None)
-            ]),
-          Js.ifStmt(Js.binOp("&&", href, Js.binOp("!==", href, Js.str("#"))), [
-              Js.constDecl("target", Js.call(Js.prop(doc, "querySelector"), [href])),
-              Js.ifStmt(target, [
-                  Js.exprStmt(Js.call(Js.prop(ev, "preventDefault"), [])),
-                  Js.exprStmt(Js.call(Js.prop(target, "scrollIntoView"), [scrollOpts])),
-                  Js.exprStmt(Js.call(Js.prop(Js.prop(win, "history"), "pushState"), [Js.nullExpr(), Js.str(""), href]))
-                ])
-            ])
-        ])
-    ])
-  let mountTopLink = Rt.fnDecl("mountBackToTop", [], [
-      Js.constDecl("rail", Js.call(Js.prop(doc, "querySelector"), [Js.str(".affix-inner")])),
-      Js.ifStmt(Js.ident("rail"), [
-          Js.constDecl("btn", Js.call(Js.prop(doc, "createElement"), [Js.str("a")])),
-          Js.exprStmt(Js.call(Js.prop(Js.ident("btn"), "setAttribute"), [Js.str("href"), Js.str("#top")])),
-          Js.exprStmt(Js.call(Js.prop(Js.ident("btn"), "setAttribute"), [Js.str("class"), Js.str("smf-back-top")])),
-          Js.setText(Js.ident("btn"), Js.str("↑ Back to the top")),
-          Js.exprStmt(Js.call(Js.prop(Js.ident("rail"), "appendChild"), [Js.ident("btn")]))
-        ])
-    ])
 
+  Rt.fnDecl("onAnchorClick", ["ev"], [
+      Js.constDecl("link", Js.closest(Js.prop(ev, "target"), "a[href^='#']")),
+      Js.ifStmt(Js.notExpr(link), [Js.returnStmt(None)]),
+      Js.constDecl("href", Js.getAttr(link, "href")),
+      Js.ifStmt(Js.binOp("===", href, Js.str("#top")), [
+          Js.exprStmt(Js.method(ev, "preventDefault", [])),
+          Js.exprStmt(Js.method(win(), "scrollTo", [Js.objLit([("top", Js.num(0)), ("behavior", behavior())])])),
+          Js.returnStmt(None)
+        ]),
+      Js.ifStmt(Js.binOp("===", href, Js.str("#")), [Js.returnStmt(None)]),
+      Js.constDecl("target", Js.method(doc(), "getElementById", [Js.call(Js.ident("decodeURIComponent"), [Js.method(href, "slice", [Js.num(1)])])])),
+      Js.ifStmt(target, [
+          Js.exprStmt(Js.method(ev, "preventDefault", [])),
+          Js.exprStmt(Js.method(target, "scrollIntoView", [Js.objLit([("behavior", behavior()), ("block", Js.str("start"))])])),
+          Js.exprStmt(Js.method(Js.prop(win(), "history"), "pushState", [Js.nullExpr(), Js.str(""), href]))
+        ])
+    ])
+}
+
+/// Starts the progress bar when a click leaves for another page of this site.
+fn navigationClick() -> Js.Stmt {
+  let ev = Js.ident("ev")
+  let link = Js.ident("link")
+  let here = Js.prop(win(), "location")
+  let modified = anyOf([Js.prop(ev, "defaultPrevented"), Js.binOp("!==", Js.prop(ev, "button"), Js.num(0)), Js.prop(ev, "metaKey"), Js.prop(ev, "ctrlKey"), Js.prop(ev, "shiftKey"), Js.prop(ev, "altKey")])
+  let elsewhere = anyOf([Js.binOp("===", Js.prop(link, "target"), Js.str("_blank")), Js.hasAttr(link, "download"), Js.binOp("!==", Js.prop(link, "origin"), Js.prop(here, "origin"))])
+  let samePage = Js.binOp("===", Js.prop(link, "pathname"), Js.prop(here, "pathname"))
+
+  Rt.fnDecl("onNavigationClick", ["ev"], [
+      Js.ifStmt(modified, [Js.returnStmt(None)]),
+      Js.constDecl("link", Js.closest(Js.prop(ev, "target"), "a[href]")),
+      Js.ifStmt(Js.binOp("||", Js.notExpr(link), elsewhere), [Js.returnStmt(None)]),
+      Js.ifStmt(samePage, [Js.returnStmt(None)]),
+      Js.exprStmt(Js.method(rootClasses(), "add", [Js.str("smf-loading")]))
+    ])
+}
+
+/// Clears the progress bar when a page is shown, including one restored from history.
+fn pageShown() -> Js.Stmt {
+  Rt.fnDecl("onPageShow", [], [Js.exprStmt(Js.method(rootClasses(), "remove", [Js.str("smf-loading")]))])
+}
+
+/// Opens or closes the search dialog, keeping the rail button's state in step.
+fn searchToggle() -> Js.Stmt {
+  let box = Js.ident("box")
+  let open = Js.ident("open")
+  let opener = Js.ident("opener")
+  let input = Js.ident("input")
+
+  Rt.fnDecl("setSearch", ["open"], [
+      Js.constDecl("box", Js.method(doc(), "getElementById", [Js.str("smf-search")])),
+      Js.ifStmt(Js.notExpr(box), [Js.returnStmt(None)]),
+      Js.assign(Js.prop(box, "hidden"), Js.notExpr(open)),
+      Js.constDecl("opener", Js.query(doc(), ".smf-search-open")),
+      Js.ifStmt(opener, [Js.setAttr(opener, "aria-expanded", Js.ternary(open, Js.str("true"), Js.str("false")))]),
+      Js.constDecl("input", Js.method(doc(), "getElementById", [Js.str("search-input")])),
+      Js.ifStmt(Js.binOp("&&", open, input), [Js.exprStmt(Js.method(input, "focus", []))]),
+      Js.ifStmt(Js.binOp("&&", Js.notExpr(open), opener), [Js.exprStmt(Js.method(opener, "focus", []))])
+    ])
+}
+
+/// Search opens from its rail button and closes from the scrim.
+fn searchClick() -> Js.Stmt {
+  let ev = Js.ident("ev")
+  let target = Js.prop(ev, "target")
+
+  Rt.fnDecl("onSearchClick", ["ev"], [
+      Js.ifStmt(Js.closest(target, ".smf-search-open"), [Js.exprStmt(Js.call(Js.ident("setSearch"), [Js.litBool(true)]))]),
+      Js.ifStmt(Js.closest(target, "[data-close]"), [Js.exprStmt(Js.call(Js.ident("setSearch"), [Js.litBool(false)]))])
+    ])
+}
+
+/// Command or Control with K opens search; Escape closes it.
+fn searchKeys() -> Js.Stmt {
+  let ev = Js.ident("ev")
+  let key = Js.prop(ev, "key")
+  let chord = Js.binOp("&&", Js.binOp("||", Js.prop(ev, "metaKey"), Js.prop(ev, "ctrlKey")), Js.binOp("===", Js.method(key, "toLowerCase", []), Js.str("k")))
+
+  Rt.fnDecl("onSearchKey", ["ev"], [
+      Js.ifStmt(chord, [Js.exprStmt(Js.method(ev, "preventDefault", [])), Js.exprStmt(Js.call(Js.ident("setSearch"), [Js.litBool(true)]))]),
+      Js.ifStmt(Js.binOp("===", key, Js.str("Escape")), [Js.exprStmt(Js.call(Js.ident("setSearch"), [Js.litBool(false)]))])
+    ])
+}
+
+/// Slides the section navigation forward into a group's panel or back out of it; the toggle itself has already run.
+fn navigationSlide() -> Js.Stmt {
+  let group = Js.ident("group")
+  let nav = Js.ident("nav")
+  let classes = Js.prop(nav, "classList")
+  let opened = Js.binOp("===", Js.getAttr(group, "aria-expanded"), Js.str("true"))
+
+  Rt.fnDecl("onGroupClick", ["ev"], [
+      Js.constDecl("group", Js.closest(Js.prop(Js.ident("ev"), "target"), ".toc-group")),
+      Js.ifStmt(Js.notExpr(group), [Js.returnStmt(None)]),
+      Js.constDecl("nav", Js.closest(group, ".toc")),
+      Js.ifStmt(Js.notExpr(nav), [Js.returnStmt(None)]),
+      Js.exprStmt(Js.method(classes, "remove", [Js.str("smf-nav-forward"), Js.str("smf-nav-back")])),
+      Js.exprStmt(Js.prop(nav, "offsetWidth")),
+      Js.exprStmt(Js.method(classes, "add", [Js.ternary(opened, Js.str("smf-nav-forward"), Js.str("smf-nav-back"))]))
+    ])
+}
+
+/// Adds the back-to-top link under the contents rail.
+fn backToTop() -> Js.Stmt {
+  let rail = Js.ident("rail")
+  let link = Js.ident("link")
+
+  Rt.fnDecl("mountBackToTop", [], [
+      Js.constDecl("rail", Js.query(doc(), ".affix-inner")),
+      Js.ifStmt(Js.notExpr(rail), [Js.returnStmt(None)]),
+      Js.constDecl("link", Js.createEl("a")),
+      Js.setAttr(link, "href", Js.str("#top")),
+      Js.setAttr(link, "class", Js.str("smf-back-top")),
+      Js.setText(link, Js.str("↑ Back to the top")),
+      Js.exprStmt(Js.method(rail, "appendChild", [link]))
+    ])
+}
+
+/// Moves the server-rendered copyright year to the visitor's current year; the text keeps the `© YYYY holder` shape.
+fn currentYear() -> Js.Stmt {
+  let note = Js.ident("note")
+  let text = Js.prop(note, "textContent")
+  let year = Js.method(Js.newExpr("Date", []), "getFullYear", [])
+  let head = Js.method(text, "slice", [Js.num(0), Js.num(2)])
+  let tail = Js.method(text, "slice", [Js.num(6)])
+
+  Rt.fnDecl("mountCurrentYear", [], [
+      Js.constDecl("note", Js.query(doc(), ".smf-copy")),
+      Js.ifStmt(Js.notExpr(note), [Js.returnStmt(None)]),
+      Js.setText(note, Js.binOp("+", Js.binOp("+", head, year), tail))
+    ])
+}
+
+/// Registers a named handler for an event on a target.
+fn listen(target: Js.Expr, event: Str, handler: Str) -> Js.Stmt {
+  Js.exprStmt(Js.method(target, "addEventListener", [Js.str(event), Js.ident(handler)]))
+}
+
+/// The whole program: handlers, then their registration.
+fn siteProgram() -> Js.Program {
   Js.program([
-      onClick,
-      mountTopLink,
-      Js.exprStmt(Js.call(Js.prop(doc, "addEventListener"), [Js.str("click"), Js.ident("onAnchorClick")])),
-      Js.exprStmt(Js.call(Js.prop(doc, "addEventListener"), [Js.str("DOMContentLoaded"), Js.ident("mountBackToTop")]))
+      anchorClick(),
+      navigationClick(),
+      pageShown(),
+      searchToggle(),
+      searchClick(),
+      searchKeys(),
+      navigationSlide(),
+      backToTop(),
+      currentYear(),
+      listen(doc(), "click", "onAnchorClick"),
+      listen(doc(), "click", "onNavigationClick"),
+      listen(doc(), "click", "onSearchClick"),
+      listen(doc(), "click", "onGroupClick"),
+      listen(doc(), "keydown", "onSearchKey"),
+      listen(win(), "pageshow", "onPageShow"),
+      listen(doc(), "DOMContentLoaded", "mountBackToTop"),
+      listen(doc(), "DOMContentLoaded", "mountCurrentYear")
     ])
 }
 
 /// Emits website/template/public/main.js.
 fn main() -> Int {
   let header = "/* Generated by website/Scripts.pudu using Std.Web.Script. */\n"
-  let js = header + Js.render(&siteProgram()) + "\n"
 
-  match writeFile("website/template/public/main.js", js) {
+  match writeFile(OUT, header + Js.render(&siteProgram()) + "\n") {
     case Ok(_) => 0
     case Err(msg) => {
       let _ = Io.writeErrorLine("website/Scripts.pudu: " + msg)

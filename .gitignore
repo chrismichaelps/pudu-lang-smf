@@ -17,3 +17,6 @@ website/_site/
 website/.cache/
 website/.docgen/
 website/docs/api/
+
+# Vercel prebuilt output.
+.vercel/

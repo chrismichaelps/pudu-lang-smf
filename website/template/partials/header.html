@@ -1,0 +1,22 @@
+<header class="smf-rail">
+<a class="smf-rail-brand" href="{{logoUrl}}" aria-label="{{siteName}}">{{#logo}}<img class="smf-rail-logo" src="{{logo}}" alt="" width="32" height="32">{{/logo}}</a>
+<span class="smf-rail-version" title="Package version">v0.1</span>
+{{#searchEnabled}}<button type="button" class="smf-rail-tool smf-search-open" aria-controls="smf-search" aria-expanded="false" aria-label="{{text.search}}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 1a5.5 5.5 0 0 1 4.38 8.82l3.65 3.65-1.06 1.06-3.65-3.65A5.5 5.5 0 1 1 6.5 1zm0 1.5a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg></button>
+<span class="smf-rail-keys" aria-hidden="true"><kbd>⌘</kbd><kbd>K</kbd></span>{{/searchEnabled}}
+{{#showNavbar}}<nav id="navbar" class="navbar smf-rail-nav" aria-label="{{text.primary}}"><ul>{{#navbar}}<li><a href="{{href}}"{{#active}} aria-current="true" class="active"{{/active}}><span class="smf-rail-icon" aria-hidden="true"></span><span class="smf-rail-label">{{name}}</span></a></li>{{/navbar}}</ul></nav>{{/showNavbar}}
+<div class="smf-rail-foot">
+{{#showToc}}<button type="button" class="smf-rail-tool menu-toggle" aria-controls="sidebar" aria-expanded="false" aria-label="{{text.menu}}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 3h14v1.5H1zm0 4.25h14v1.5H1zM1 11.5h14V13H1z"/></svg></button>{{/showToc}}
+<button type="button" class="smf-rail-tool theme-toggle" aria-label="{{text.theme}}" title="{{text.theme}}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zm0 1.5v11a5.5 5.5 0 0 1 0-11z"/></svg></button>
+</div>
+</header>
+{{#searchEnabled}}<div id="smf-search" class="smf-search" hidden>
+<div class="smf-search-scrim" data-close></div>
+<div class="smf-search-dialog" role="dialog" aria-modal="true" aria-label="{{text.search}}">
+<div class="search" role="search">
+<svg class="search-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 1a5.5 5.5 0 0 1 4.38 8.82l3.65 3.65-1.06 1.06-3.65-3.65A5.5 5.5 0 1 1 6.5 1zm0 1.5a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg>
+<input id="search-input" type="search" placeholder="{{text.search}}" aria-label="{{text.search}}" autocomplete="off" spellcheck="false" aria-controls="search-results" aria-expanded="false">
+<kbd class="smf-search-esc">Esc</kbd>
+<div id="search-results" class="search-results" role="listbox" hidden></div>
+</div>
+</div>
+</div>{{/searchEnabled}}
