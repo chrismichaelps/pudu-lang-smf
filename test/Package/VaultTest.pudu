@@ -86,6 +86,13 @@ fn exportedFunctions(source: Str) -> Array[Str] {
   names
 }
 
+/// Whether a page under wiki/src mirrors a file outside src, such as the website program or its build scripts.
+fn mirrorsRootFile(page: Str) -> Bool {
+  let stem = Text.stripPrefix(page, "wiki/src/").replace(".md", "")
+
+  read(stem + ".pudu") != "" || read(stem + ".sh") != ""
+}
+
 /// Runs the vault parity test suite.
 fn main() -> Int {
   let sources = files("src", ".pudu")
@@ -93,7 +100,7 @@ fn main() -> Int {
   let mirrored = files("wiki/src", ".md").filter(|page: Str| !page.endsWith("_MOC.md"))
   let names = pages.map(|page: Str| nameOf(page))
   let unmirrored = sources.filter(|source: Str| !List.contains(&mirrored, pageOf(source)))
-  let unbacked = mirrored.filter(|page: Str| !List.contains(&sources, sourceOf(page)))
+  let unbacked = mirrored.filter(|page: Str| !List.contains(&sources, sourceOf(page)) && !mirrorsRootFile(page))
   let ungrilled = mirrored.filter(|page: Str| !read(page).contains("## Grill Log\n\n- **Q:**"))
   var unsigned: Array[Str] = []
 

@@ -22,6 +22,7 @@ tags: [changelog]
 - Deeper guide and reference pages checked against the sources, with a page-to-banner subject for each of the 49 written pages.
 - Horizontal top bar replaces the vertical rail: a sticky translucent `.smf-bar` with the brand and version chip on the left, text section links with a soft brand-tinted active pill, an icon-only source link, and search, theme, and menu at the far end; under 900px the links scroll in a second row.
 - Search styling moved to its own `Theme.Search` module: a borderless top-bar pill with a shortcut hint, a floating dialog with an entry animation, rounded divider-free result rows with matches in accent ink, folding at 1100px and 900px, and no entry animation under reduced motion.
+- Vault parity: a page under `wiki/src/` may mirror a file outside `src/` (the website program and its build scripts), and `grammar/pudu` lists the website pages that cite it.
 
 ## 2026-12-07 — Automatic Effect Scheduling
 
