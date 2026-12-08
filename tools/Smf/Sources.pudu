@@ -1,0 +1,287 @@
+/** @Tools.Smf.Sources — the text of each generated source module and its test suite; every template type-checks against the framework it names
+ *
+ * Literal braces of the generated code are written `\{` and `\}`; a bare `{ ... }` interpolates.
+ */
+
+module Smf.Sources
+
+import Std.List as List
+import Smf.Unit {Unit, file}
+
+/// Import rows in canonical order: standard modules first, then the rest, each group sorted.
+fn ordered(imports: Array[Str]) -> Array[Str] {
+  let standard = imports.filter(|row: Str| row.startsWith("import Std."))
+  let rest = imports.filter(|row: Str| !row.startsWith("import Std."))
+
+  List.sorted(&standard).concat(List.sorted(&rest))
+}
+
+/// A whole test suite: its imports, helper rows, and the checks its `main` runs.
+fn suite(unit: &Unit, imports: Array[Str], helpers: Array[Str], checks: Array[Str]) -> Str {
+  let head = ["/** @Test.{unit.names.pascal}.Suite — {unit.names.kebab} behaves as generated */", "module {unit.testModule}", ""]
+  let opening = ["", "/// Runs the suite.", "fn main() -> Int \{", "  let checks = Test.suite(\"{unit.names.pascal}\", &["]
+  let last = checks.length() - 1
+  let rows = checks.slice(0, last).map(|c: Str| "      {c},").push("      {checks[last]}")
+  let closing = ["    ])", "  let ran = Test.run(&checks)", "", "  for failure in Test.failuresOf(&ran) \{", "    let _reported = Io.writeErrorLine(failure)", "  \}", "", "  Test.report(&ran)", "\}"]
+
+  file(head.concat(ordered(["import Std.Io as Io", "import Std.Test as Test"].concat(imports))).concat(helpers).concat(opening).concat(rows).concat(closing))
+}
+
+/// The import row of the unit's own module, under its Pascal name.
+fn own(unit: &Unit) -> Str { "import {unit.moduleName} as {unit.names.pascal}" }
+
+/// Rows of a helper that mounts `spec` in a fresh environment and returns its markup.
+fn mounting(spec: Str) -> Array[Str] {
+  [
+    "",
+    "/// Markup of the component mounted in a fresh environment.",
+    "fn rendered() -> Str \{",
+    "  let env = Injector.createEnvironment(\"test\", [])",
+    "  let mounted = Component.mount(&env, &{spec}, mapOf([]))",
+    "  let markup = Component.html(&mounted)",
+    "",
+    "  Component.destroy(&mounted)",
+    "  Injector.destroy(&env)",
+    "",
+    "  markup",
+    "\}"
+  ]
+}
+
+/// A component module: its selector, its view, and the spec that mounts it.
+export fn componentSource(unit: &Unit) -> Str {
+  file([
+      "/** @{unit.moduleName} — the {unit.names.kebab} component */",
+      "module {unit.moduleName}",
+      "",
+      "import Std.Html.Build as H",
+      "import PuduLangSmf.Web.Component as Component",
+      "",
+      "/// Element the component mounts as.",
+      "export const SELECTOR: Str = \"{unit.selector}\"",
+      "",
+      "/// Renders the component's body.",
+      "fn view(_ctx: &Component.Context) -> H.Node \{ H.p().says(\"{unit.names.kebab} works\") \}",
+      "",
+      "/// The component's spec, mounted with `Component.mount`.",
+      "export fn spec() -> Component.Spec \{ Component.define(SELECTOR, view) \}"
+    ])
+}
+
+/// A component suite: the mounted component renders its body under its selector.
+export fn componentTest(unit: &Unit) -> Str {
+  suite(unit, ["import PuduLangSmf.Di.Injector as Injector", "import PuduLangSmf.Web.Component as Component", own(unit)], mounting("{unit.names.pascal}.spec()"), [
+      "Test.that(\"renders its body\", rendered().contains(\"{unit.names.kebab} works\"))",
+      "Test.that(\"mounts under its selector\", rendered().contains(\"<{unit.selector}\"))"
+    ])
+}
+
+/// A directive module: the attribute it adds and the directive that adds it.
+export fn directiveSource(unit: &Unit) -> Str {
+  file([
+      "/** @{unit.moduleName} — the {unit.names.kebab} directive */",
+      "module {unit.moduleName}",
+      "",
+      "import Std.Html.Build as H",
+      "import PuduLangSmf.Web.Component as Component",
+      "import PuduLangSmf.Web.Directive as Directive",
+      "",
+      "/// Attribute the directive adds to its host node.",
+      "export const ATTRIBUTE: Str = \"data-{unit.names.kebab}\"",
+      "",
+      "/// Adds the directive's attribute to `node`.",
+      "fn enhance(node: H.Node, _ctx: &Component.Context) -> H.Node \{ node.at(ATTRIBUTE, \"\") \}",
+      "",
+      "/// The directive, applied with `Directive.compose`.",
+      "export fn directive() -> Directive.Directive \{ Directive.define(\"{unit.names.kebab}\", enhance) \}"
+    ])
+}
+
+/// A directive suite: a host component composing the directive renders its attribute.
+export fn directiveTest(unit: &Unit) -> Str {
+  let helpers = [
+    "",
+    "/// A body composed with the directive.",
+    "fn view(ctx: &Component.Context) -> H.Node \{ Directive.compose(H.div(), ctx, &[{unit.names.pascal}.directive()]) \}"
+  ]
+
+  suite(unit, ["import Std.Html.Build as H", "import PuduLangSmf.Di.Injector as Injector", "import PuduLangSmf.Web.Component as Component", "import PuduLangSmf.Web.Directive as Directive", own(unit)], helpers.concat(mounting("Component.define(\"test-host\", view)")), [
+      "Test.that(\"adds its attribute\", rendered().contains({unit.names.pascal}.ATTRIBUTE))"
+    ])
+}
+
+/// A pipe module: a memoized pure transform.
+export fn pipeSource(unit: &Unit) -> Str {
+  file([
+      "/** @{unit.moduleName} — the {unit.names.kebab} pipe */",
+      "module {unit.moduleName}",
+      "",
+      "import PuduLangSmf.Signals.Pipe as Pipe",
+      "",
+      "/// The transform the pipe applies; it must stay pure, because the pipe memoizes its last result.",
+      "fn transform(value: Str) -> Str \{ value.trim() \}",
+      "",
+      "/// The pipe, applied with `Pipe.apply` or bound to a signal with `Pipe.overSignal`.",
+      "export fn pipe() -> Pipe.Pipe[Str, Str] \{ Pipe.pure(\"{unit.names.camel}\", transform) \}"
+    ])
+}
+
+/// A pipe suite: the pipe applies its transform.
+export fn pipeTest(unit: &Unit) -> Str {
+  suite(unit, ["import PuduLangSmf.Signals.Pipe as Pipe", own(unit)], [], [
+      "Test.equals(\"applies its transform\", &Pipe.apply(&{unit.names.pascal}.pipe(), \"  value  \"), &\"value\")"
+    ])
+}
+
+/// A service module: the service record, its token, its factory, and the provider binding them.
+export fn serviceSource(unit: &Unit) -> Str {
+  let service = "{unit.names.pascal}Service"
+
+  file([
+      "/** @{unit.moduleName} — the {unit.names.kebab} service */",
+      "module {unit.moduleName}",
+      "",
+      "import PuduLangSmf.Di.Injector as Injector",
+      "import PuduLangSmf.Di.Token as Token",
+      "",
+      "/** @{unit.moduleName}.{service} — what the service offers to the code that injects it",
+      " *",
+      " * @field name the service's name, for diagnostics",
+      " */",
+      "",
+      "export type {service} = \{ name: Str \}",
+      "",
+      "/// Creates the token the service is provided and injected under; create it once and share it.",
+      "export fn token() -> Token.InjectionToken[{service}] \{ Token.create(\"{unit.moduleName}\", \"{service}\") \}",
+      "",
+      "/// Builds the service from the injector providing it.",
+      "fn make(_inj: &Injector.Injector) -> {service} \{ {service}\{name: \"{unit.names.kebab}\"\} \}",
+      "",
+      "/// The provider that builds the service once per injector layer holding it.",
+      "export fn provider(tok: &Token.InjectionToken[{service}]) -> Injector.Provider \{ Injector.useFactory(tok, make) \}"
+    ])
+}
+
+/// A service suite: an environment providing the service resolves it.
+export fn serviceTest(unit: &Unit) -> Str {
+  suite(unit, ["import PuduLangSmf.Di.Injector as Injector", own(unit)], [
+      "",
+      "/// The service's name as resolved from an environment that provides it.",
+      "fn resolved() -> Str \{",
+      "  let tok = {unit.names.pascal}.token()",
+      "  let env = Injector.createEnvironment(\"test\", [{unit.names.pascal}.provider(&tok)])",
+      "  let name = match Injector.inject(&env, &tok) \{",
+      "    case Ok(service) => service.name",
+      "    case Err(_) => \"\"",
+      "  \}",
+      "",
+      "  Injector.destroy(&env)",
+      "",
+      "  name",
+      "\}"
+    ], ["Test.equals(\"resolves from its provider\", &resolved(), &\"{unit.names.kebab}\")"])
+}
+
+/// A store module: the state record, its initial value, and one action.
+export fn storeSource(unit: &Unit) -> Str {
+  let state = "{unit.names.pascal}State"
+  let store = "SignalStore.SignalStore[{state}]"
+
+  file([
+      "/** @{unit.moduleName} — the {unit.names.kebab} store */",
+      "module {unit.moduleName}",
+      "",
+      "import PuduLangSmf.Core.Epoch as Epoch",
+      "import PuduLangSmf.Store.SignalStore as SignalStore",
+      "",
+      "/** @{unit.moduleName}.{state} — the state the store holds",
+      " *",
+      " * @field count how many changes were recorded",
+      " */",
+      "",
+      "export type {state} = \{ count: Int \}",
+      "",
+      "/// State the store starts from.",
+      "export const INITIAL: {state} = {state}\{count: 0\}",
+      "",
+      "/// Creates the store in `rt`.",
+      "export fn create(rt: &Epoch.Runtime) -> {store} \{ SignalStore.create(rt, \"{unit.names.kebab}\", INITIAL) \}",
+      "",
+      "/// Records one change.",
+      "export fn increment(store: &{store}) -> () \{ SignalStore.patchState(store, \"increment\", |s: {state}| {state}\{..s, count: s.count + 1\}) \}"
+    ])
+}
+
+/// A store suite: actions change the state and undo reverts them.
+export fn storeTest(unit: &Unit) -> Str {
+  suite(unit, ["import PuduLangSmf.Core.Epoch as Epoch", "import PuduLangSmf.Store.SignalStore as SignalStore", own(unit)], [
+      "",
+      "/// The count after two increments, then after one undo.",
+      "fn counts() -> (Int, Int) \{",
+      "  let store = {unit.names.pascal}.create(&Epoch.create())",
+      "",
+      "  {unit.names.pascal}.increment(&store)",
+      "  {unit.names.pascal}.increment(&store)",
+      "",
+      "  let twice = SignalStore.state(&store).count",
+      "  let _ = SignalStore.undo(&store)",
+      "",
+      "  (twice, SignalStore.state(&store).count)",
+      "\}"
+    ], ["Test.equals(\"increments and undoes\", &counts(), &(2, 1))"])
+}
+
+/// A resource module: the loaded data record, the resource, and a refresh from a loader.
+export fn resourceSource(unit: &Unit) -> Str {
+  let data = "{unit.names.pascal}Data"
+
+  file([
+      "/** @{unit.moduleName} — the {unit.names.kebab} resource */",
+      "module {unit.moduleName}",
+      "",
+      "import PuduLangSmf.Core.Callback \{Thunk\}",
+      "import PuduLangSmf.Core.Epoch as Epoch",
+      "import PuduLangSmf.Resource.Resource as Resource",
+      "",
+      "/** @{unit.moduleName}.{data} — what the resource loads",
+      " *",
+      " * @field label the loaded value's label",
+      " */",
+      "",
+      "export type {data} = \{ label: Str \}",
+      "",
+      "/// Creates the resource in `rt`, idle until its first load.",
+      "export fn create(rt: &Epoch.Runtime) -> Resource.ResourceRef[{data}] \{ Resource.create(rt, \"{unit.names.kebab}\") \}",
+      "",
+      "/// Loads the resource from `loader`; a failure becomes the resource's error.",
+      "export fn refresh(res: &Resource.ResourceRef[{data}], loader: Thunk[Result[{data}, Str]]) -> () \{ Resource.load(res, loader) \}"
+    ])
+}
+
+/// A resource suite: a successful load holds the value and a failed load holds the error.
+export fn resourceTest(unit: &Unit) -> Str {
+  let p = unit.names.pascal
+
+  suite(unit, ["import PuduLangSmf.Core.Epoch as Epoch", "import PuduLangSmf.Resource.Resource as Resource", own(unit)], [
+      "",
+      "/// The label after a successful load.",
+      "fn loaded() -> Option[Str] \{",
+      "  let res = {p}.create(&Epoch.create())",
+      "",
+      "  {p}.refresh(&res, || Ok({p}.{p}Data\{label: \"ready\"\}))",
+      "",
+      "  let data = Resource.value(&res) ?",
+      "",
+      "  Some(data.label)",
+      "\}",
+      "",
+      "/// The error after a failed load.",
+      "fn failed() -> Option[Str] \{",
+      "  let res = {p}.create(&Epoch.create())",
+      "",
+      "  {p}.refresh(&res, || Err(\"offline\"))",
+      "",
+      "  Resource.error(&res)",
+      "\}"
+    ], ["Test.equals(\"holds a loaded value\", &loaded(), &Some(\"ready\"))", "Test.equals(\"holds a load failure\", &failed(), &Some(\"offline\"))"])
+}

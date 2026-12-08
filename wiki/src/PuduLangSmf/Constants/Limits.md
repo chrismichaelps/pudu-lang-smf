@@ -48,6 +48,7 @@ export const RANK_END: Int
 export const RANK_REST: Int
 export const MAX_ROUTE_DEPTH: Int
 export const MAX_EFFECT_PASSES: Int
+export const MAX_ERROR_REPORTS: Int
 ```
 
 ## Algorithm
@@ -55,6 +56,8 @@ export const MAX_EFFECT_PASSES: Int
 Implements `PuduLangSmf.Constants.Limits` within its assigned pure dependency layer, preserving typed contracts, lifecycle attributes, and zero upward dependencies. The three cancel reasons are the strings a stop token carries: `CANCEL_SUPERSEDED` when a newer load or navigation replaces the work, `CANCEL_ABORTED` when an explicit abort or cancel stops it, and `CANCEL_DEACTIVATED` when a route is left or disposed. `MAX_QUERY_PAIRS` bounds query parsing in `Web.RoutePath`, and `MAX_REDIRECTS` bounds redirect chains in `Web.Router`.
 
 Route pattern constants sit here so the parser, the ranking, and the validator agree. `REST_SEGMENT` (`"**"`) is both the trailing pattern segment and the parameter key that holds the remaining URL segments. The ranks order segments from most to least specific: `RANK_STATIC` (4) for static text, which sits above every typed parameter kind; `RANK_END` (-1) where a pattern has no more segments, so an exact end outranks a trailing `**`; and `RANK_REST` (-2) for the trailing `**` itself. `MAX_ROUTE_DEPTH` (16) bounds nesting: matching returns no match below it, and `Web.RouteCheck` rejects an eager tree that exceeds it.
+
+`MAX_ERROR_REPORTS` (256) bounds the reports an `ErrorHandler` keeps; the oldest are dropped first.
 
 `MAX_EFFECT_PASSES` (100) bounds how many passes `Core.Schedule` runs for one settle. A pass runs every watched effect; the bound stops an effect that writes a signal it reads from looping forever, and the drain resumes on the next write.
 
@@ -90,6 +93,7 @@ Route pattern constants sit here so the parser, the ranking, and the validator a
 - [[src/PuduLangSmf/Di/Injector]] — uses `MAX_ALIAS_DEPTH`.
 - [[src/PuduLangSmf/Core/Schedule]] — uses `MAX_EFFECT_PASSES`.
 - [[src/PuduLangSmf/Web/Flow]] — uses `ATTR_KEY` to tag each repeat item.
+- [[src/PuduLangSmf/App/ErrorHandler]] — bounds the retained reports with `MAX_ERROR_REPORTS`.
 
 ## Referenced by
 
@@ -101,3 +105,4 @@ Route pattern constants sit here so the parser, the ranking, and the validator a
 [[src/PuduLangSmf/Web/RoutePath]]
 [[src/PuduLangSmf/Web/Router]]
 [[src/PuduLangSmf/Web/RouteCheck]]
+[[src/PuduLangSmf/App/ErrorHandler]]

@@ -1,0 +1,445 @@
+/** @Test.App.Suite — render hooks run phase by phase, pending tasks gate stability, errors are retained and bounded, and applications boot, tick, and tear down as one */
+module PuduLangSmf.AppTest
+
+import Std.Io as Io
+import Std.Result as Result
+import Std.Sync as Sync
+import Std.Test as Test
+import PuduLangSmf.App.Application as Application
+import PuduLangSmf.App.Application {Configuring}
+import PuduLangSmf.App.ErrorHandler as ErrorHandler
+import PuduLangSmf.App.PendingTasks as PendingTasks
+import PuduLangSmf.App.RenderHooks {Phasing}
+import PuduLangSmf.App.RenderHooks as RenderHooks
+import PuduLangSmf.Constants.Limits as Limits
+import PuduLangSmf.Core.Callback {Callback}
+import PuduLangSmf.Core.DestroyRef as DestroyRef
+import PuduLangSmf.Core.Epoch as Epoch
+import PuduLangSmf.Core.Security as Security
+import PuduLangSmf.Core.Version as Version
+import PuduLangSmf.Di.Injector as Injector
+import PuduLangSmf.Di.Token as Token
+import PuduLangSmf.Signals.Signal as Signal
+import PuduLangSmf.Testing.Fixtures as Fixtures
+import PuduLangValidator.Validator as Validator
+
+/// An ordered trace of labels written by callbacks.
+type Trace = Sync.Cell[Array[Str]]
+
+/// An empty trace.
+fn trace() -> Trace { Sync.cell([]) }
+
+/// A callback appending `label` to `log`.
+fn note(log: Trace, label: Str) -> Callback {
+    || {
+    let _ = Sync.set(&log, Result.unwrapOr(Sync.get(&log), []).push(label))
+  }
+}
+
+/// Labels written so far.
+fn read(log: &Trace) -> Array[Str] { Result.unwrapOr(Sync.get(log), []) }
+
+/** @Test.App.PhaseFacts — labels written by one flush of two hooks, and the labels of an out-of-order spec */
+type PhaseFacts = { order: Array[Str], labels: Array[Str] }
+
+/** @Test.App.LifetimeFacts — flush counts for one-shot, repeating, removed, and owner-bound hooks */
+type LifetimeFacts = { runs: Array[Int], remaining: Int, beforeDestroy: Int, afterDestroy: Int }
+
+/** @Test.App.ReentryFacts — runs of an outer flush, of a flush nested inside it, and of the next flush */
+type ReentryFacts = { outer: Int, nested: Int, next: Int }
+
+/** @Test.App.TaskFacts — open counts across adds and closes, inside `run`, and through the count signal */
+type TaskFacts = { counts: Array[Int], seen: Int, value: Int, stable: Bool, open: Int, closed: Int }
+
+/** @Test.App.ErrorFacts — retained reports past the cap, and guarded outcomes with what reached the sink */
+type ErrorFacts = { kept: Int, oldest: Str, fine: Option[Int], broken: Option[Int], forwarded: Array[Str] }
+
+/** @Test.App.BootFacts — a booted application's resolved provider, initializer order, stability, and ticks */
+type BootFacts = { value: Str, order: Array[Str], stable: Bool, flushed: Int, ticks: Int }
+
+/** @Test.App.FailureFacts — reports of a refused boot and the initializers that ran after the failure */
+type FailureFacts = { reports: Array[Str], late: Array[Str] }
+
+/** @Test.App.TeardownFacts — destroyed state, a tick after destroy, and teardown hooks that ran */
+type TeardownFacts = { destroyed: Bool, tick: Int, torn: Array[Str] }
+
+/** @Test.App.MergeFacts — the initializer count and sink presence of a merged config */
+type MergeFacts = { initializers: Int, sink: Bool }
+
+/** @Test.App.VersionFacts — parsed parts of sample versions and range membership of sample compilers */
+type VersionFacts = { plain: (Int, Int, Int), suffixed: (Int, Int, Int), short: (Int, Int, Int), own: (Int, Int, Int), inRange: Array[Bool] }
+
+/// Labels written by two hooks registered with phases out of order, flushed once.
+fn phaseOrder() -> Array[Str] {
+  let log = trace()
+  let hooks = RenderHooks.create()
+  let _ = RenderHooks.afterEveryRender(&hooks, RenderHooks.phases().read(note(log, "a.read")).write(note(log, "a.write")))
+  let _ = RenderHooks.afterEveryRender(&hooks, RenderHooks.phases().earlyRead(note(log, "b.early")).mixedReadWrite(note(log, "b.mixed")).write(note(log, "b.write")))
+  let _ = RenderHooks.flush(&hooks)
+
+  read(&log)
+}
+
+/// Phase facts for the flush above and a spec written read-first.
+fn phaseFacts() -> PhaseFacts {
+  PhaseFacts{order: phaseOrder(), labels: RenderHooks.phaseLabels(&RenderHooks.phases().read(|| ()).earlyRead(|| ()))}
+}
+
+/// Hook lifetimes: a one-shot and a repeating hook over three flushes, then a removed hook and an owner-bound hook.
+fn lifetimeFacts() -> LifetimeFacts {
+  let hooks = RenderHooks.create()
+  let _ = RenderHooks.afterNextRender(&hooks, RenderHooks.single(|| ()))
+  let _ = RenderHooks.afterEveryRender(&hooks, RenderHooks.single(|| ()))
+  let runs = [RenderHooks.flush(&hooks), RenderHooks.flush(&hooks), RenderHooks.flush(&hooks)]
+  let remaining = RenderHooks.count(&hooks)
+  let scoped = RenderHooks.create()
+  let owner = DestroyRef.create()
+  let direct = RenderHooks.afterEveryRender(&scoped, RenderHooks.single(|| ()))
+  let owned = RenderHooks.afterEveryRender(&scoped, RenderHooks.single(|| ()))
+
+  RenderHooks.bindTo(&owned, &owner)
+  RenderHooks.remove(&direct)
+  RenderHooks.remove(&direct)
+
+  let beforeDestroy = RenderHooks.flush(&scoped)
+
+  DestroyRef.destroy(&owner)
+
+  LifetimeFacts{runs, remaining, beforeDestroy, afterDestroy: RenderHooks.flush(&scoped)}
+}
+
+/// A callback that starts a nested flush and registers a new hook: the nested flush runs nothing, the new hook waits.
+fn reentryFacts() -> ReentryFacts {
+  let hooks = RenderHooks.create()
+  let nested = Sync.cell(-1)
+  let _ = RenderHooks.afterNextRender(&hooks, RenderHooks.single(|| {
+        let _ = Sync.set(&nested, RenderHooks.flush(&hooks))
+        let _ = RenderHooks.afterNextRender(&hooks, RenderHooks.single(|| ()))
+      }))
+  let outer = RenderHooks.flush(&hooks)
+
+  ReentryFacts{outer, nested: Result.unwrapOr(Sync.get(&nested), -1), next: RenderHooks.flush(&hooks)}
+}
+
+/// Open counts while two tasks open and close with a repeated close.
+fn taskCounts() -> Array[Int] {
+  let tasks = PendingTasks.create(&Epoch.create())
+  let first = PendingTasks.add(&tasks)
+  let second = PendingTasks.add(&tasks)
+  let both = PendingTasks.pending(&tasks)
+
+  first()
+  first()
+
+  let one = PendingTasks.pending(&tasks)
+
+  second()
+
+  [both, one, PendingTasks.pending(&tasks)]
+}
+
+/// Task facts: manual adds, a `run` that observes its own task, and the read-only count signal.
+fn taskFacts() -> TaskFacts {
+  let tasks = PendingTasks.create(&Epoch.create())
+  let seen = Sync.cell(-1)
+  let value = PendingTasks.run(&tasks, || {
+      let _ = Sync.set(&seen, PendingTasks.pending(&tasks))
+
+      42
+    })
+  let stable = PendingTasks.isStable(&tasks)
+  let view = PendingTasks.count(&tasks)
+  let done = PendingTasks.add(&tasks)
+  let open = Signal.read(&view)
+
+  done()
+
+  TaskFacts{counts: taskCounts(), seen: Result.unwrapOr(Sync.get(&seen), -1), value, stable, open, closed: Signal.read(&view)}
+}
+
+/// Error facts: reports beyond the cap drop the oldest first; guarded work returns values and forwards failures.
+fn errorFacts() -> ErrorFacts {
+  let capped = ErrorHandler.collecting()
+  var n = 0
+
+  while n < Limits.MAX_ERROR_REPORTS + 3 {
+    ErrorHandler.handle(&capped, "loop", show(n))
+    n = n + 1
+  }
+
+  let log = trace()
+  let handler = ErrorHandler.create(|r: ErrorHandler.ErrorReport| {
+      let _ = Sync.set(&log, read(&log).push(r.source + ": " + r.message))
+    })
+  let fine = ErrorHandler.guard(&handler, "ok", || Ok(7))
+  let broken: Option[Int] = ErrorHandler.guard(&handler, "load", || Err("offline"))
+
+  ErrorFacts{kept: ErrorHandler.count(&capped), oldest: ErrorHandler.reports(&capped)[0].message, fine, broken, forwarded: read(&log)}
+}
+
+/// A token resolved from a booted application.
+fn greeting() -> Token.InjectionToken[Str] { Token.create("app.greeting", "Greeting") }
+
+/// A booted application's injector, initializer order, stability, and ticks.
+fn bootFacts() -> BootFacts {
+  let log = trace()
+  let tok = greeting()
+  let setup = Application.config("shop").provide(Injector.useValue(&tok, "hi")).initializer(|| {
+      let _ = Sync.set(&log, read(&log).push("one"))
+
+      Ok(())
+    }).initializer(|| {
+      let _ = Sync.set(&log, read(&log).push("two"))
+
+      Ok(())
+    })
+
+  match Application.bootstrap(&setup) {
+    case Ok(app) => {
+      let _ = RenderHooks.afterNextRender(&app.hooks, RenderHooks.single(|| ()))
+      let value = Result.unwrapOr(Injector.inject(&app.injector, &tok), "")
+      let firstTick = Application.tick(&app)
+      let secondTick = Application.tick(&app)
+
+      BootFacts{value, order: read(&log), stable: Application.isStable(&app), flushed: firstTick + secondTick, ticks: Application.ticks(&app)}
+    }
+    case Err(_) => BootFacts{value: "", order: [], stable: false, flushed: -1, ticks: -1}
+  }
+}
+
+/// A failing initializer stops the boot, skips later initializers, and reports where it failed.
+fn failureFacts() -> FailureFacts {
+  let log = trace()
+  let setup = Application.config("broken").initializer(|| Ok(())).initializer(|| Err("no config")).initializer(|| {
+      let _ = Sync.set(&log, read(&log).push("late"))
+
+      Ok(())
+    })
+
+  match Application.bootstrap(&setup) {
+    case Ok(_) => FailureFacts{reports: [], late: read(&log)}
+    case Err(reports) => FailureFacts{reports: reports.map(|r: ErrorHandler.ErrorReport| r.source + ": " + r.message), late: read(&log)}
+  }
+}
+
+/// Destroying an application runs injector teardown, stops ticks, and is idempotent.
+fn teardownFacts() -> TeardownFacts {
+  let log = trace()
+
+  match Application.bootstrap(&Application.config("gone")) {
+    case Ok(app) => {
+      DestroyRef.onDestroy(&Injector.destroyRef(&app.injector), note(log, "torn"))
+      Application.destroy(&app)
+      Application.destroy(&app)
+
+      TeardownFacts{destroyed: Application.isDestroyed(&app), tick: Application.tick(&app), torn: read(&log)}
+    }
+    case Err(_) => TeardownFacts{destroyed: false, tick: -1, torn: []}
+  }
+}
+
+/// A merged config keeps both sets of initializers in order and takes the other's sink.
+fn mergeFacts() -> MergeFacts {
+  let base = Application.config("a").initializer(|| Ok(()))
+  let extra = Application.config("b").initializer(|| Ok(())).onError(|_r: ErrorHandler.ErrorReport| ())
+  let both = base.merge(&extra)
+
+  MergeFacts{initializers: both.initializers.length(), sink: both.sink != None}
+}
+
+/// Parsed parts of a version, or a marker when it does not parse.
+fn parts(text: Str) -> (Int, Int, Int) {
+  match Version.parse(text) {
+    case Some(v) => (v.major, v.minor, v.patch)
+    case None => (-1, -1, -1)
+  }
+}
+
+/// Whether `text` lies in the package's supported compiler range.
+fn supported(text: Str) -> Bool {
+  match (Version.parse(text), Version.parse("0.1.4"), Version.parse("0.2.0")) {
+    case (Some(v), Some(low), Some(high)) => Version.within(&v, &low, &high)
+    case _ => false
+  }
+}
+
+/// Version facts over sample texts, the package's own version, and sample compilers.
+fn versionFacts() -> VersionFacts {
+  VersionFacts {
+    plain: parts("0.1.4"),
+    suffixed: parts("1.2.3-rc.1"),
+    short: parts("1.2"),
+    own: parts(Version.VERSION.full),
+    inRange: ["0.1.4", "0.1.9", "0.2.0", "0.1.3"].map(supported)
+  }
+}
+
+/// Phase order across hooks and labels in step order.
+fn phaseSchema() -> Validator.Validator[PhaseFacts] {
+  Security.schema([
+      Security.check("order", |f: PhaseFacts| f.order, |o: Array[Str]| o == ["b.early", "a.write", "b.write", "b.mixed", "a.read"], "PhaseOrder", "Every hook's earlyRead must run before any write, then mixedReadWrite, then read."),
+      Security.check("labels", |f: PhaseFacts| f.labels, |l: Array[Str]| l == ["read", "earlyRead"], "StepLabels", "Labels must follow the order steps were written.")
+    ])
+}
+
+/// One-shot, repeating, removed, and owner-bound lifetimes.
+fn lifetimeSchema() -> Validator.Validator[LifetimeFacts] {
+  Security.schema([
+      Security.check("runs", |f: LifetimeFacts| f.runs, |r: Array[Int]| r == [2, 1, 1], "OnceThenEvery", "A one-shot hook must run once and a repeating hook every flush."),
+      Security.check("remaining", |f: LifetimeFacts| f.remaining, |n: Int| n == 1, "OneShotDropped", "A one-shot hook must unregister after it runs."),
+      Security.check("beforeDestroy", |f: LifetimeFacts| f.beforeDestroy, |n: Int| n == 1, "RemovedSkipped", "A removed hook must not run, and removing twice must be harmless."),
+      Security.check("afterDestroy", |f: LifetimeFacts| f.afterDestroy, |n: Int| n == 0, "OwnerBound", "A hook bound to a destroyed owner must not run.")
+    ])
+}
+
+/// Flushes started from a hook.
+fn reentrySchema() -> Validator.Validator[ReentryFacts] {
+  Security.schema([
+      Security.check("outer", |f: ReentryFacts| f.outer, |n: Int| n == 1, "OuterRuns", "The outer flush must run its hook."),
+      Security.check("nested", |f: ReentryFacts| f.nested, |n: Int| n == 0, "NestedIdle", "A flush started inside a flush must run nothing."),
+      Security.check("next", |f: ReentryFacts| f.next, |n: Int| n == 1, "RegisteredWaits", "A hook registered during a flush must wait for the next one.")
+    ])
+}
+
+/// Pending-task bookkeeping.
+fn taskSchema() -> Validator.Validator[TaskFacts] {
+  Security.schema([
+      Security.check("counts", |f: TaskFacts| f.counts, |c: Array[Int]| c == [2, 1, 0], "IdempotentClose", "Closing a task twice must count once."),
+      Security.check("seen", |f: TaskFacts| f.seen, |n: Int| n == 1, "RunHolds", "run must hold a task open while its work runs."),
+      Security.check("value", |f: TaskFacts| f.value, |n: Int| n == 42, "RunReturns", "run must return the work's value."),
+      Security.check("stable", |f: TaskFacts| f.stable, Fixtures.holds, "StableAfterRun", "The registry must be stable once run returns."),
+      Security.check("open", |f: TaskFacts| f.open, |n: Int| n == 1, "SignalOpen", "The count signal must see an open task."),
+      Security.check("closed", |f: TaskFacts| f.closed, |n: Int| n == 0, "SignalClosed", "The count signal must follow the close.")
+    ])
+}
+
+/// Bounded retention and guarded work.
+fn errorSchema() -> Validator.Validator[ErrorFacts] {
+  Security.schema([
+      Security.check("kept", |f: ErrorFacts| f.kept, |n: Int| n == Limits.MAX_ERROR_REPORTS, "Bounded", "Retained reports must stop at the cap."),
+      Security.check("oldest", |f: ErrorFacts| f.oldest, |m: Str| m == "3", "OldestDropped", "The oldest reports must be dropped first."),
+      Security.check("fine", |f: ErrorFacts| f.fine, |o: Option[Int]| o == Some(7), "GuardValue", "Guarded success must return its value."),
+      Security.check("broken", |f: ErrorFacts| f.broken, |o: Option[Int]| o == None, "GuardFailure", "Guarded failure must return nothing."),
+      Security.check("forwarded", |f: ErrorFacts| f.forwarded, |l: Array[Str]| l == ["load: offline"], "SinkForwarded", "Only the failure must reach the sink, with its source.")
+    ])
+}
+
+/// A booted application.
+fn bootSchema() -> Validator.Validator[BootFacts] {
+  Security.schema([
+      Security.check("value", |f: BootFacts| f.value, |v: Str| v == "hi", "ProviderResolved", "Root providers must resolve from the application injector."),
+      Security.check("order", |f: BootFacts| f.order, |o: Array[Str]| o == ["one", "two"], "InitializerOrder", "Initializers must run in registration order."),
+      Security.check("stable", |f: BootFacts| f.stable, Fixtures.holds, "BootStable", "A booted application must be stable."),
+      Security.check("flushed", |f: BootFacts| f.flushed, |n: Int| n == 1, "TickFlushes", "Ticks must flush render hooks once."),
+      Security.check("ticks", |f: BootFacts| f.ticks, |n: Int| n == 2, "TicksCounted", "Every tick must be counted.")
+    ])
+}
+
+/// A refused boot.
+fn failureSchema() -> Validator.Validator[FailureFacts] {
+  Security.schema([
+      Security.check("reports", |f: FailureFacts| f.reports, |r: Array[Str]| r == ["initializer 1: no config"], "FailureLocated", "The boot must be refused with the failing initializer's position."),
+      Security.check("late", |f: FailureFacts| f.late, |l: Array[Str]| l == [], "LaterSkipped", "Initializers after a failure must not run.")
+    ])
+}
+
+/// Application teardown.
+fn teardownSchema() -> Validator.Validator[TeardownFacts] {
+  Security.schema([
+      Security.check("destroyed", |f: TeardownFacts| f.destroyed, Fixtures.holds, "Destroyed", "destroy must mark the application destroyed."),
+      Security.check("tick", |f: TeardownFacts| f.tick, |n: Int| n == 0, "NoTickAfter", "A destroyed application must not flush."),
+      Security.check("torn", |f: TeardownFacts| f.torn, |l: Array[Str]| l == ["torn"], "TornOnce", "Injector teardown must run exactly once.")
+    ])
+}
+
+/// Config merging.
+fn mergeSchema() -> Validator.Validator[MergeFacts] {
+  Security.schema([
+      Security.check("initializers", |f: MergeFacts| f.initializers, |n: Int| n == 2, "InitializersAppended", "merge must keep both sets of initializers."),
+      Security.check("sink", |f: MergeFacts| f.sink, Fixtures.holds, "SinkTaken", "merge must take the other config's sink.")
+    ])
+}
+
+/// Version parsing and the supported range.
+fn versionSchema() -> Validator.Validator[VersionFacts] {
+  Security.schema([
+      Security.check("plain", |f: VersionFacts| f.plain, |p: (Int, Int, Int)| p == (0, 1, 4), "PlainParses", "A plain version must parse."),
+      Security.check("suffixed", |f: VersionFacts| f.suffixed, |p: (Int, Int, Int)| p == (1, 2, 3), "SuffixIgnored", "A pre-release suffix must be ignored."),
+      Security.check("short", |f: VersionFacts| f.short, |p: (Int, Int, Int)| p == (-1, -1, -1), "ShortRefused", "A version without a patch part must not parse."),
+      Security.check("own", |f: VersionFacts| f.own, |p: (Int, Int, Int)| p == (Version.VERSION.major, Version.VERSION.minor, Version.VERSION.patch), "OwnVersion", "The package version must parse to its own parts."),
+      Security.check("inRange", |f: VersionFacts| f.inRange, |r: Array[Bool]| r == [true, true, false, false], "HalfOpenRange", "The supported range must include its lowest bound and exclude its upper bound.")
+    ])
+}
+
+/// Runs the application suite.
+fn main() -> Int {
+  let checks = Test.suite("App", &[
+      Test.that("phases run across hooks in phase order", {
+          let schema = phaseSchema()
+          let facts = phaseFacts()
+
+          Validator.validate(&schema, facts).isValid
+        }),
+      Test.that("hook lifetimes follow once, every, removal, and owner destruction", {
+          let schema = lifetimeSchema()
+          let facts = lifetimeFacts()
+
+          Validator.validate(&schema, facts).isValid
+        }),
+      Test.that("a nested flush runs nothing and new hooks wait", {
+          let schema = reentrySchema()
+          let facts = reentryFacts()
+
+          Validator.validate(&schema, facts).isValid
+        }),
+      Test.that("pending tasks gate stability and drive the count signal", {
+          let schema = taskSchema()
+          let facts = taskFacts()
+
+          Validator.validate(&schema, facts).isValid
+        }),
+      Test.that("error reports are bounded and guarded failures reach the sink", {
+          let schema = errorSchema()
+          let facts = errorFacts()
+
+          Validator.validate(&schema, facts).isValid
+        }),
+      Test.that("a booted application resolves providers, runs initializers in order, and ticks", {
+          let schema = bootSchema()
+          let facts = bootFacts()
+
+          Validator.validate(&schema, facts).isValid
+        }),
+      Test.that("a failing initializer refuses the boot", {
+          let schema = failureSchema()
+          let facts = failureFacts()
+
+          Validator.validate(&schema, facts).isValid
+        }),
+      Test.that("destroy tears down once and stops ticks", {
+          let schema = teardownSchema()
+          let facts = teardownFacts()
+
+          Validator.validate(&schema, facts).isValid
+        }),
+      Test.that("merge appends initializers and takes the other sink", {
+          let schema = mergeSchema()
+          let facts = mergeFacts()
+
+          Validator.validate(&schema, facts).isValid
+        }),
+      Test.that("versions parse and the supported range is half-open", {
+          let schema = versionSchema()
+          let facts = versionFacts()
+
+          Validator.validate(&schema, facts).isValid
+        })
+    ])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}

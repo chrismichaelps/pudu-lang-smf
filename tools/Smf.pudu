@@ -1,0 +1,283 @@
+/** @Tools.Smf — the smf command: scaffolds projects, generates framework pieces, and runs the package's checks */
+module Smf
+
+import Std.Args as Args
+import Std.Env as Env
+import Std.Io as Io
+import PuduLangSmf.Core.Callback {Projection}
+import PuduLangSmf.Core.Version as Version
+import Smf.Blueprint as Blueprint
+import Smf.Command as Command
+import Smf.Constants as Constants
+import Smf.Doctor as Doctor
+import Smf.Names as Names
+import Smf.Plan as Plan
+import Smf.Project as Project
+import Smf.Toolchain as Toolchain
+import Smf.Workspace as Workspace
+
+/** @Tools.Smf.Handler — runs one command from the arguments after its name and returns the exit status */
+type Handler = Projection[Array[Str], Int]
+
+/// Writes a line to standard output.
+fn say(message: Str) -> () {
+  let _ = Io.writeLine(message)
+}
+
+/// Writes a message to standard error and returns `status`.
+fn refuse(message: Str, status: Int) -> Int {
+  let _ = Io.writeErrorLine("{Constants.PROGRAM}: {message}")
+
+  status
+}
+
+/// Refuses a command line, showing the command's usage.
+fn misuse(command: Command.Command, message: Str) -> Int { refuse("{message}\nusage: {Command.usage(command)}", Constants.EXIT_USAGE) }
+
+/// The options every writing command shares.
+fn writingSpec(command: Command.Command) -> Args.Spec {
+  let base = Args.spec(Constants.PROGRAM + " " + Command.commandSpec(command).label, Command.commandSpec(command).summary)
+  let dry = Args.flag(&base, "dry-run", "d", "report what would be written without writing")
+
+  Args.flag(&dry, "force", "f", "overwrite files that already exist")
+}
+
+/// Reports a plan and applies it under `root` unless it is a dry run.
+fn carryOut(root: Str, changes: &Array[Plan.FileChange], dryRun: Bool) -> Int {
+  for change in changes { say(Plan.line(&change)) }
+
+  if Plan.keepsAny(changes) { say("existing files were kept; pass --force to overwrite them") }
+  if dryRun {
+    say("dry run: nothing was written")
+
+    return Constants.EXIT_OK
+  }
+
+  match Workspace.apply(root, changes) {
+    case Ok(_) => Constants.EXIT_OK
+    case Err(reason) => refuse(reason, Constants.EXIT_FAILURE)
+  }
+}
+
+/// `smf new <name>`: writes a new project into a folder named after it.
+fn newProject(given: &Array[Str]) -> Int {
+  match Args.parse(&writingSpec(Command.New), given) {
+    case Err(reason) => misuse(Command.New, Args.explain(&reason))
+    case Ok(found) => {
+      let rest = Args.rest(&found)
+
+      if rest.length() != 1 { return misuse(Command.New, "expected one project name") }
+
+      match Names.parse(rest[0]) {
+        case Err(reason) => misuse(Command.New, reason)
+        case Ok(names) => {
+          let changes = Plan.plan(&Project.drafts(&names), Workspace.existsIn(names.kebab), Args.isSet(&found, "force"))
+          let status = carryOut(names.kebab, &changes, Args.isSet(&found, "dry-run"))
+
+          if status == Constants.EXIT_OK && !Args.isSet(&found, "dry-run") { say("next: cd {names.kebab} && pudu install && pudu run src/Main.pudu") }
+
+          status
+        }
+      }
+    }
+  }
+}
+
+/// `smf generate <schematic> <name>`: adds a piece and its suite to the current package.
+fn generate(given: &Array[Str]) -> Int {
+  let writing = writingSpec(Command.Generate)
+  let skip = Args.flag(&writing, "skip-tests", "", "write the piece without its test suite")
+  let spec = Args.value(&skip, "prefix", "p", "selector prefix of a generated component")
+
+  match Args.parse(&spec, given) {
+    case Err(reason) => misuse(Command.Generate, Args.explain(&reason))
+    case Ok(found) => {
+      let rest = Args.rest(&found)
+
+      if rest.length() != 2 { return misuse(Command.Generate, "expected a schematic and a name") }
+
+      match (Blueprint.resolve(rest[0]), Names.parse(rest[1]), Workspace.locate()) {
+        case (None, _, _) => misuse(Command.Generate, "unknown schematic '{rest[0]}'; run smf help to list them")
+        case (_, Err(reason), _) => misuse(Command.Generate, reason)
+        case (_, _, Err(reason)) => refuse(reason, Constants.EXIT_FAILURE)
+        case (Some(schematic), Ok(names), Ok(ws)) => {
+          if !Workspace.usesFramework(&ws) { say("warning: the manifest does not declare {Constants.PACKAGE}; generated code imports it") }
+
+          let target = Workspace.target(&ws, Args.valueOr(&found, "prefix", Constants.DEFAULT_PREFIX))
+          let drafts = Blueprint.drafts(schematic, &target, &names, !Args.isSet(&found, "skip-tests"))
+
+          carryOut(ws.root, &Plan.plan(&drafts, Workspace.existsIn(ws.root), Args.isSet(&found, "force")), Args.isSet(&found, "dry-run"))
+        }
+      }
+    }
+  }
+}
+
+/// The type-check step over every source file of the package.
+fn checkStep(ws: &Workspace.Workspace) -> Result[Toolchain.Step, Str] {
+  let files = Workspace.sourceFiles(ws) ?
+
+  if files.length() == 0 { return Err("no {Constants.SOURCE_EXTENSION} files in {Constants.CODE_FOLDERS.join(", ")}") }
+
+  Ok(Toolchain.Step{label: "check", arguments: ["check"].concat(files)})
+}
+
+/// The format step, rewriting or only checking.
+fn formatStep(ws: &Workspace.Workspace, checking: Bool) -> Toolchain.Step {
+  let mode = if checking { ["fmt", "--check"] } else { ["fmt"] }
+
+  Toolchain.Step{label: if checking { "fmt --check" } else { "fmt" }, arguments: mode.concat(Workspace.folders(ws))}
+}
+
+/// The lint step over the package's code folders.
+fn lintStep(ws: &Workspace.Workspace) -> Toolchain.Step { Toolchain.Step{label: "lint", arguments: ["lint"].concat(Workspace.folders(ws))} }
+
+/// The test step over `paths`, or the package's test folder.
+fn testStep(ws: &Workspace.Workspace, paths: Array[Str]) -> Toolchain.Step {
+  let targets = if paths.length() == 0 { [Io.join(ws.root, Constants.TEST_FOLDER)] } else { paths }
+
+  Toolchain.Step{label: "test", arguments: ["test"].concat(targets)}
+}
+
+/// Runs one step built from the current package.
+fn inPackage(build: Projection[Workspace.Workspace, Result[Toolchain.Step, Str]]) -> Int {
+  match Workspace.locate() {
+    case Err(reason) => refuse(reason, Constants.EXIT_FAILURE)
+    case Ok(ws) => match build(&ws) {
+      case Err(reason) => refuse(reason, Constants.EXIT_FAILURE)
+      case Ok(step) => if Toolchain.run(&step) { Constants.EXIT_OK } else { Constants.EXIT_FAILURE }
+    }
+  }
+}
+
+/// `smf check`.
+fn check(given: &Array[Str]) -> Int {
+  if given.length() > 0 { return misuse(Command.Check, "check takes no arguments") }
+
+  inPackage(|ws: &Workspace.Workspace| checkStep(ws))
+}
+
+/// `smf fmt [--check]`.
+fn format(given: &Array[Str]) -> Int {
+  let base = Args.spec("{Constants.PROGRAM} fmt", Command.commandSpec(Command.Format).summary)
+  let spec = Args.flag(&base, "check", "c", "report files that differ without rewriting them")
+
+  match Args.parse(&spec, given) {
+    case Err(reason) => misuse(Command.Format, Args.explain(&reason))
+    case Ok(found) => inPackage(|ws: &Workspace.Workspace| Ok(formatStep(ws, Args.isSet(&found, "check"))))
+  }
+}
+
+/// `smf lint`.
+fn lint(given: &Array[Str]) -> Int {
+  if given.length() > 0 { return misuse(Command.Lint, "lint takes no arguments") }
+
+  inPackage(|ws: &Workspace.Workspace| Ok(lintStep(ws)))
+}
+
+/// `smf test [<path>...]`.
+fn test(given: &Array[Str]) -> Int {
+  let paths = *given
+
+  inPackage(|ws: &Workspace.Workspace| Ok(testStep(ws, paths)))
+}
+
+/// `smf verify`: every check in order, stopping at the first failure.
+fn verify(given: &Array[Str]) -> Int {
+  if given.length() > 0 { return misuse(Command.Verify, "verify takes no arguments") }
+
+  match Workspace.locate() {
+    case Err(reason) => refuse(reason, Constants.EXIT_FAILURE)
+    case Ok(ws) => match checkStep(&ws) {
+      case Err(reason) => refuse(reason, Constants.EXIT_FAILURE)
+      case Ok(first) => {
+        let steps = [first, formatStep(&ws, true), lintStep(&ws), testStep(&ws, [])]
+
+        match Toolchain.runAll(&steps) {
+          case Some(label) => refuse("verify stopped at {label}", Constants.EXIT_FAILURE)
+          case None => {
+            say("{Constants.PROGRAM}: verify passed {steps.length()} steps")
+
+            Constants.EXIT_OK
+          }
+        }
+      }
+    }
+  }
+}
+
+/// `smf version`.
+fn version(given: &Array[Str]) -> Int {
+  if given.length() > 0 { return misuse(Command.Version, "version takes no arguments") }
+
+  say("{Constants.PROGRAM} {Version.VERSION.full}")
+
+  match Toolchain.compilerVersion() {
+    case Some(found) => say("pudu {found.full}")
+    case None => say("pudu not found on the path")
+  }
+
+  Constants.EXIT_OK
+}
+
+/// `smf doctor`: observes the toolchain and the package, then judges what it saw.
+fn doctor(given: &Array[Str]) -> Int {
+  if given.length() > 0 { return misuse(Command.Doctor, "doctor takes no arguments") }
+
+  let facts = match Workspace.locate() {
+    case Ok(ws) => Doctor.Facts{compiler: Toolchain.compilerVersion(), manifest: true, framework: Workspace.usesFramework(&ws), sourceFolder: Io.exists(Io.join(ws.root, ws.source))}
+    case Err(_) => Doctor.Facts{compiler: Toolchain.compilerVersion(), manifest: false, framework: false, sourceFolder: false}
+  }
+  let findings = Doctor.diagnose(&facts)
+
+  for finding in findings { say(Doctor.line(&finding)) }
+
+  if Doctor.failed(&findings) { Constants.EXIT_FAILURE } else { Constants.EXIT_OK }
+}
+
+/// `smf help [<command>]`.
+fn help(given: &Array[Str]) -> Int {
+  if given.length() == 0 {
+    say(Command.overview())
+
+    return Constants.EXIT_OK
+  }
+
+  match Command.resolve(given[0]) {
+    case Some(command) => {
+      say("{Command.usage(command)}\n\n{Command.commandSpec(command).summary}")
+
+      Constants.EXIT_OK
+    }
+    case None => refuse("unknown command '{given[0]}'", Constants.EXIT_USAGE)
+  }
+}
+
+/// The handler of each command.
+const HANDLERS: Map[Command.Command, Handler] = mapOf([
+    (Command.New, newProject),
+    (Command.Generate, generate),
+    (Command.Check, check),
+    (Command.Format, format),
+    (Command.Lint, lint),
+    (Command.Test, test),
+    (Command.Verify, verify),
+    (Command.Version, version),
+    (Command.Doctor, doctor),
+    (Command.Help, help)
+  ])
+
+/// Dispatches the first argument to its command's handler.
+fn main() -> Int {
+  let given = Env.all()
+
+  if given.length() == 0 { return help(&[]) }
+
+  match Command.resolve(given[0]) {
+    case None => refuse("unknown command '{given[0]}'; run {Constants.PROGRAM} help", Constants.EXIT_USAGE)
+    case Some(command) => match HANDLERS.get(command) {
+      case Some(handler) => handler(&given.slice(1, given.length()))
+      case None => refuse("no handler for '{given[0]}'", Constants.EXIT_FAILURE)
+    }
+  }
+}

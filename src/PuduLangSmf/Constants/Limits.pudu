@@ -121,3 +121,7 @@ export const MAX_ROUTE_DEPTH: Int = 16
 /// Most effect passes one settle runs; effects that keep writing what they read stop here until the next write.
 @since("0.1.0")
 export const MAX_EFFECT_PASSES: Int = 100
+
+/// Most error reports an `ErrorHandler` retains; older reports are dropped first.
+@since("0.1.1")
+export const MAX_ERROR_REPORTS: Int = 256

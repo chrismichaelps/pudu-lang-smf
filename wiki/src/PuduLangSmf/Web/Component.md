@@ -60,3 +60,4 @@ Implements `PuduLangSmf.Web.Component` within its assigned pure dependency layer
 [[src/PuduLangSmf/Web/Directive]]
 [[src/PuduLangSmf/Web/_MOC]]
 [[src/PuduLangSmf]]
+[[src/tools/Smf/Sources]]

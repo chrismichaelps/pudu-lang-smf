@@ -1,0 +1,83 @@
+/** @Tools.Smf.Plan — what generating files would do to a workspace, decided before anything is written */
+module Smf.Plan
+
+import Std.Option as Option
+import PuduLangSmf.Core.Callback {Predicate}
+
+/** @Tools.Smf.Plan.Draft — one file a generator wants to exist, with its full text
+ *
+ * @field path    path relative to the workspace root
+ * @field content file text
+ */
+
+export type Draft = { path: Str, content: Str }
+
+/** @Tools.Smf.Plan.Change — what applying a draft does to its path */
+export type Change = Create | Overwrite | Keep
+
+/** @Tools.Smf.Plan.ChangeSpec — factory descriptor for a Change
+ *
+ * @field label  word printed at the start of the change's report line
+ * @field writes whether applying the change writes the file
+ */
+
+export type ChangeSpec = { label: Str, writes: Bool }
+
+/** @Tools.Smf.Plan.FileChange — one draft with the change applying it makes
+ *
+ * @field path    path relative to the workspace root
+ * @field content file text written when the change writes
+ * @field change  what applying the draft does
+ */
+
+export type FileChange = { path: Str, content: Str, change: Change }
+
+/// Factory table describing every `Change`.
+export const CHANGES: Map[Change, ChangeSpec] = mapOf([
+    (Create, ChangeSpec{label: "CREATE", writes: true}),
+    (Overwrite, ChangeSpec{label: "UPDATE", writes: true}),
+    (Keep, ChangeSpec{label: "SKIP", writes: false})
+  ])
+
+/// Returns the factory descriptor for a `Change`.
+///
+/// @param change change to describe
+/// @returns the change's report label and whether it writes
+export fn changeSpec(change: Change) -> ChangeSpec { Option.unwrapOr(CHANGES.get(change), ChangeSpec{label: "SKIP", writes: false}) }
+
+/// Decides each draft's change: new paths are created, existing paths are kept unless `force` overwrites them.
+///
+/// @param drafts files a generator wants
+/// @param exists whether a path already exists in the workspace
+/// @param force  overwrite existing files instead of keeping them
+/// @returns one change per draft, in draft order
+export fn plan(drafts: &Array[Draft], exists: Predicate[Str], force: Bool) -> Array[FileChange] {
+  drafts.map(|d: Draft| {
+      let change = if !exists(&d.path) { Create } else if force { Overwrite } else { Keep }
+
+      FileChange{path: d.path, content: d.content, change: change}
+    })
+}
+
+/// The changes that write a file.
+///
+/// @param changes planned changes
+/// @returns the creates and overwrites, in plan order
+export fn writing(changes: &Array[FileChange]) -> Array[FileChange] { changes.filter(|c: FileChange| changeSpec(c.change).writes) }
+
+/// Whether any planned change keeps an existing file.
+///
+/// @param changes planned changes
+/// @returns `true` when some draft was skipped because its path exists
+export fn keepsAny(changes: &Array[FileChange]) -> Bool { changes.filter(|c: FileChange| c.change == Keep).length() > 0 }
+
+/// The report line for one change: `CREATE src/App/Card.pudu (412 bytes)`, or `SKIP src/App/Card.pudu (exists)`.
+///
+/// @param change planned change
+/// @returns the change's label, path, and size or reason
+export fn line(change: &FileChange) -> Str {
+  let spec = changeSpec(change.change)
+  let detail = if spec.writes { show(change.content.length()) + " bytes" } else { "exists" }
+
+  spec.label + " " + change.path + " (" + detail + ")"
+}

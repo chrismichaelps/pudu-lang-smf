@@ -1,0 +1,201 @@
+/** @Smf.App.Application — an application's root: its environment injector, startup initializers, pending tasks, render hooks, and error handler, booted and torn down together */
+@since("0.1.1")
+module PuduLangSmf.App.Application
+
+import Std.Result as Result
+import Std.Sync as Sync
+import PuduLangSmf.App.ErrorHandler as ErrorHandler
+import PuduLangSmf.App.PendingTasks as PendingTasks
+import PuduLangSmf.App.RenderHooks as RenderHooks
+import PuduLangSmf.Core.Callback {Thunk}
+import PuduLangSmf.Core.DestroyRef as DestroyRef
+import PuduLangSmf.Di.Injector as Injector
+
+/** @Smf.App.Application.Initializer — startup work that must succeed before the application is usable */
+@since("0.1.1")
+export type Initializer = Thunk[Result[(), Str]]
+
+/** @Smf.App.Application.AppConfig — everything `bootstrap` needs, assembled with the `Configuring` methods
+ *
+ * @field name         environment name, used for diagnostics and as the injector's layer label
+ * @field providers    root provider bindings
+ * @field initializers startup work, run in the order added
+ * @field sink         where reported errors are forwarded; `None` only retains them
+ */
+
+@since("0.1.1")
+export type AppConfig = {
+  name: Str,
+  providers: Array[Injector.Provider],
+  initializers: Array[Initializer],
+  sink: Option[ErrorHandler.ErrorSink]
+}
+
+/** @Smf.App.Application.AppState — how many ticks ran and whether the application is torn down */
+type AppState = { ticks: Int, destroyed: Bool }
+
+/** @Smf.App.Application.ApplicationRef — a booted application
+ *
+ * @field name     environment name the application was booted with
+ * @field injector root environment injector; destroying the application destroys it
+ * @field tasks    work the application waits on before it counts as stable
+ * @field hooks    after-render hooks drained by each tick
+ * @field errors   central handler every failure is reported to
+ * @field state    tick count and the torn-down flag
+ * @field lock     serializes every read-modify-write of `state`
+ */
+
+@since("0.1.1")
+export type ApplicationRef = {
+  name: Str,
+  injector: Injector.Injector,
+  tasks: PendingTasks.PendingTasks,
+  hooks: RenderHooks.RenderHooks,
+  errors: ErrorHandler.ErrorHandler,
+  state: Sync.Cell[AppState],
+  lock: Sync.Mutex
+}
+
+/** @Smf.App.Application.Configuring — adds to an application config */
+@since("0.1.1")
+export trait Configuring {
+  /// Adds a root provider binding.
+  fn provide(self: &Self, provider: Injector.Provider) -> Self
+
+  /// Adds startup work, run after every earlier initializer.
+  fn initializer(self: &Self, init: Initializer) -> Self
+
+  /// Forwards every reported error to `sink`, replacing any earlier sink.
+  fn onError(self: &Self, sink: ErrorHandler.ErrorSink) -> Self
+
+  /// Adds another config's providers and initializers after this one's; its sink wins when it has one.
+  fn merge(self: &Self, other: &AppConfig) -> Self
+}
+
+/// State read when the cell is unavailable: treated as torn down.
+const GONE: AppState = AppState{ticks: 0, destroyed: true}
+
+/// Source name of the initializer at `index`, as reported to the error handler.
+fn initializerSource(index: Int) -> Str { "initializer " + show(index) }
+
+/// Starts a config with no providers, initializers, or sink.
+///
+/// @param name environment name of the application
+/// @returns an empty config, filled with the `Configuring` methods
+@since("0.1.1")
+export fn config(name: Str) -> AppConfig { AppConfig{name: name, providers: [], initializers: [], sink: None} }
+
+@since("0.1.1")
+impl Configuring for AppConfig {
+  /// Adds a root provider binding.
+  fn provide(self: &Self, provider: Injector.Provider) -> Self { AppConfig{..*self, providers: self.providers.push(provider)} }
+
+  /// Adds startup work, run after every earlier initializer.
+  fn initializer(self: &Self, init: Initializer) -> Self { AppConfig{..*self, initializers: self.initializers.push(init)} }
+
+  /// Forwards every reported error to `sink`, replacing any earlier sink.
+  fn onError(self: &Self, sink: ErrorHandler.ErrorSink) -> Self { AppConfig{..*self, sink: Some(sink)} }
+
+  /// Adds another config's providers and initializers after this one's; its sink wins when it has one.
+  fn merge(self: &Self, other: &AppConfig) -> Self {
+    let sink = match other.sink {
+      case Some(found) => Some(found)
+      case None => self.sink
+    }
+
+    AppConfig{..*self, providers: self.providers.concat(other.providers), initializers: self.initializers.concat(other.initializers), sink: sink}
+  }
+}
+
+/// The error handler a config asks for.
+fn handlerFor(setup: &AppConfig) -> ErrorHandler.ErrorHandler {
+  match setup.sink {
+    case Some(sink) => ErrorHandler.create(sink)
+    case None => ErrorHandler.collecting()
+  }
+}
+
+/// Boots an application: builds its environment injector, then runs each initializer in order as a pending task.
+///
+/// The first failing initializer stops the boot: it is reported, the injector is destroyed, and every
+/// report gathered so far is returned. Later initializers never run, because they may depend on the
+/// work of the one that failed.
+///
+/// @param setup providers, initializers, and error sink of the application
+/// @returns the booted application, or the error reports of a failed boot
+@since("0.1.1")
+export fn bootstrap(setup: &AppConfig) -> Result[ApplicationRef, Array[ErrorHandler.ErrorReport]] {
+  let injector = Injector.createEnvironment(setup.name, setup.providers)
+  let tasks = PendingTasks.create(&Injector.runtime(&injector))
+  let errors = handlerFor(setup)
+  let state = Sync.cell(AppState{ticks: 0, destroyed: false})
+  let lock = Sync.mutex()
+  var index = 0
+
+  for init in setup.initializers {
+    match PendingTasks.run(&tasks, init) {
+      case Ok(_) => index = index + 1
+      case Err(message) => {
+        ErrorHandler.handle(&errors, initializerSource(index), message)
+        Injector.destroy(&injector)
+
+        return Err(ErrorHandler.reports(&errors))
+      }
+    }
+  }
+
+  DestroyRef.onDestroy(&Injector.destroyRef(&injector), || {
+      let _ = Sync.withLock(&lock, || {
+          let cur = Result.unwrapOr(Sync.get(&state), GONE)
+          let _ = Sync.set(&state, AppState{..cur, destroyed: true})
+        })
+    })
+
+  Ok(ApplicationRef{name: setup.name, injector: injector, tasks: tasks, hooks: RenderHooks.create(), errors: errors, state: state, lock: lock})
+}
+
+/// Runs one render pass: drains the after-render hooks and counts the tick.
+///
+/// @param app application to tick; a torn-down application does nothing
+/// @returns the number of hook callbacks that ran
+@since("0.1.1")
+export fn tick(app: &ApplicationRef) -> Int {
+  let live = Result.unwrapOr(Sync.withLock(&app.lock, || {
+        let cur = Result.unwrapOr(Sync.get(&app.state), GONE)
+
+        if cur.destroyed { return false }
+
+        let _ = Sync.set(&app.state, AppState{..cur, ticks: cur.ticks + 1})
+
+        true
+      }), false)
+
+  if live { RenderHooks.flush(&app.hooks) } else { 0 }
+}
+
+/// Number of ticks the application has run.
+///
+/// @param app application to read
+/// @returns the tick count
+@since("0.1.1")
+export fn ticks(app: &ApplicationRef) -> Int { Result.unwrapOr(Sync.get(&app.state), GONE).ticks }
+
+/// Whether no pending task is open.
+///
+/// @param app application to read
+/// @returns `true` when the application is not waiting on any task
+@since("0.1.1")
+export fn isStable(app: &ApplicationRef) -> Bool { PendingTasks.isStable(&app.tasks) }
+
+/// Tears the application down: destroys its injector, which runs every registered teardown hook.
+///
+/// @param app application to destroy; destroying twice is a no-op
+@since("0.1.1")
+export fn destroy(app: &ApplicationRef) -> () { Injector.destroy(&app.injector) }
+
+/// Whether the application has been torn down.
+///
+/// @param app application to read
+/// @returns `true` once `destroy` ran
+@since("0.1.1")
+export fn isDestroyed(app: &ApplicationRef) -> Bool { Result.unwrapOr(Sync.get(&app.state), GONE).destroyed }

@@ -62,3 +62,4 @@ Implements `PuduLangSmf.Core.Epoch` within its assigned pure dependency layer, p
 ## Referenced by
 
 [[src/PuduLangSmf/Core/_MOC]] · [[src/PuduLangSmf/Core/Schedule]] · [[src/PuduLangSmf/Signals/Computed]]
+[[src/PuduLangSmf/App/PendingTasks]]

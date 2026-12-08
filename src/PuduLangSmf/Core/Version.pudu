@@ -1,0 +1,60 @@
+/** @Smf.Core.Version — the package's release version and semantic version parsing and ordering */
+@since("0.1.1")
+module PuduLangSmf.Core.Version
+
+/** @Smf.Core.Version.Version — a semantic version split into its numeric parts
+ *
+ * @field full  version text as written, such as `0.1.1`
+ * @field major breaking-change counter
+ * @field minor feature counter
+ * @field patch fix counter
+ */
+
+@since("0.1.1")
+export type Version = { full: Str, major: Int, minor: Int, patch: Int }
+
+/// The release this package build carries.
+@since("0.1.1")
+export const VERSION: Version = Version{full: "0.1.1", major: 0, minor: 1, patch: 1}
+
+/// Parses `major.minor.patch`; a pre-release or build suffix after `-` or `+` is kept in `full` and ignored for ordering.
+///
+/// @param text version text such as `0.1.4` or `0.2.0-rc.1`
+/// @returns the parsed version, or `None` when the core is not three non-negative integers
+@since("0.1.1")
+export fn parse(text: Str) -> Option[Version] {
+  let trimmed = text.trim()
+  let core = trimmed.split("-")[0].split("+")[0]
+  let parts = core.split(".")
+
+  if parts.length() != 3 { return None }
+
+  match (parts[0].toInt(), parts[1].toInt(), parts[2].toInt()) {
+    case (Some(major), Some(minor), Some(patch)) => if major < 0 || minor < 0 || patch < 0 { None } else { Some(Version{full: trimmed, major: major, minor: minor, patch: patch}) }
+    case _ => None
+  }
+}
+
+/// Orders two versions by major, then minor, then patch.
+///
+/// @param left  first version
+/// @param right second version
+/// @returns a negative number when `left` is older, `0` when equal, a positive number when newer
+@since("0.1.1")
+export fn compare(left: &Version, right: &Version) -> Int {
+  if left.major != right.major { return left.major - right.major }
+  if left.minor != right.minor { return left.minor - right.minor }
+
+  left.patch - right.patch
+}
+
+/// Whether `version` lies in the half-open range from `lowest` up to, but excluding, `below`.
+///
+/// @param version version to test
+/// @param lowest  oldest accepted version
+/// @param below   first version no longer accepted
+/// @returns `true` when `lowest <= version < below`
+@since("0.1.1")
+export fn within(version: &Version, lowest: &Version, below: &Version) -> Bool {
+  compare(version, lowest) >= 0 && compare(version, below) < 0
+}

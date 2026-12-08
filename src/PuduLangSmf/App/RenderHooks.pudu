@@ -1,0 +1,254 @@
+/** @Smf.App.RenderHooks — callbacks that run after a render, phase by phase: every hook's early reads, then every write, the combined phase, and the late reads
+ *
+ * Running phases across all hooks, rather than hook by hook, keeps every read of a phase ahead of the
+ * next phase's writes, so no hook reads a layout another hook has half-written. Steps are filed into
+ * their phase's bucket when a hook registers, so a flush walks each bucket once in phase order and
+ * never sorts or scans hooks by phase.
+ */
+
+@since("0.1.1")
+module PuduLangSmf.App.RenderHooks
+
+import Std.Map as Map
+import Std.Result as Result
+import Std.Set as Set
+import Std.Sync as Sync
+import PuduLangSmf.Core.Callback {Callback}
+import PuduLangSmf.Core.DestroyRef as DestroyRef
+import PuduLangSmf.Core.Kind as Kind
+
+/** @Smf.App.RenderHooks.RenderSpec — the callbacks one hook runs, each tagged with its phase, in the order they were added */
+@since("0.1.1")
+export type RenderSpec = { steps: Array[(Kind.RenderPhase, Callback)] }
+
+/** @Smf.App.RenderHooks.Entry — one filed step: the hook it belongs to, whether that hook runs once, and the callback */
+type Entry = { id: Int, once: Bool, run: Callback }
+
+/** @Smf.App.RenderHooks.HookState — filed steps by phase, the IDs of hooks still registered, the ID allocator, and whether a flush is running */
+type HookState = { nextId: Int, buckets: Map[Kind.RenderPhase, Array[Entry]], live: Set[Int], flushing: Bool }
+
+/** @Smf.App.RenderHooks.RenderHooks — the registry a render flush drains
+ *
+ * @field state filed steps, registered hook IDs, ID allocator, and the running-flush flag
+ * @field lock  serializes every read-modify-write of `state`
+ */
+
+@since("0.1.1")
+export type RenderHooks = { state: Sync.Cell[HookState], lock: Sync.Mutex }
+
+/** @Smf.App.RenderHooks.AfterRenderRef — handle to one registered hook, used to remove it
+ *
+ * @field id    the hook's ID inside its registry
+ * @field hooks the registry holding the hook
+ */
+
+@since("0.1.1")
+export type AfterRenderRef = { id: Int, hooks: RenderHooks }
+
+/** @Smf.App.RenderHooks.Phasing — adds a callback to a render spec under one phase */
+@since("0.1.1")
+export trait Phasing {
+  /// Adds a callback that reads layout before any write of the flush.
+  fn earlyRead(self: &Self, run: Callback) -> Self
+
+  /// Adds a callback that writes and must not read layout.
+  fn write(self: &Self, run: Callback) -> Self
+
+  /// Adds a callback that both reads and writes; prefer the split phases where possible.
+  fn mixedReadWrite(self: &Self, run: Callback) -> Self
+
+  /// Adds a callback that reads layout after every write of the flush.
+  fn read(self: &Self, run: Callback) -> Self
+}
+
+/// State read when the cell is unavailable: no hooks, no flush.
+const EMPTY: HookState = HookState{nextId: 0, buckets: mapOf([]), live: #{}, flushing: false}
+
+/// Starts a render spec with no callbacks.
+///
+/// @returns an empty spec, filled with the `Phasing` methods
+@since("0.1.1")
+export fn phases() -> RenderSpec { RenderSpec{steps: []} }
+
+/// A spec running one callback in the combined phase.
+///
+/// @param run callback run after each render it is registered for
+/// @returns a single-step spec
+@since("0.1.1")
+export fn single(run: Callback) -> RenderSpec { phases().mixedReadWrite(run) }
+
+/// The spec with one more step.
+fn adding(spec: &RenderSpec, phase: Kind.RenderPhase, run: Callback) -> RenderSpec { RenderSpec{steps: spec.steps.push((phase, run))} }
+
+@since("0.1.1")
+impl Phasing for RenderSpec {
+  /// Adds a callback that reads layout before any write of the flush.
+  fn earlyRead(self: &Self, run: Callback) -> Self { adding(self, Kind.EarlyRead, run) }
+
+  /// Adds a callback that writes and must not read layout.
+  fn write(self: &Self, run: Callback) -> Self { adding(self, Kind.Write, run) }
+
+  /// Adds a callback that both reads and writes; prefer the split phases where possible.
+  fn mixedReadWrite(self: &Self, run: Callback) -> Self { adding(self, Kind.MixedReadWrite, run) }
+
+  /// Adds a callback that reads layout after every write of the flush.
+  fn read(self: &Self, run: Callback) -> Self { adding(self, Kind.Read, run) }
+}
+
+/// The phase names a spec runs in, in step order.
+///
+/// @param spec spec to describe
+/// @returns one phase name per step
+@since("0.1.1")
+export fn phaseLabels(spec: &RenderSpec) -> Array[Str] { spec.steps.map(|step: (Kind.RenderPhase, Callback)| Kind.phaseLabel(step[0])) }
+
+/// Creates an empty registry.
+///
+/// @returns a registry with no hooks
+@since("0.1.1")
+export fn create() -> RenderHooks { RenderHooks{state: Sync.cell(EMPTY), lock: Sync.mutex()} }
+
+/// The buckets with each step of `spec` filed under its phase for hook `id`.
+fn filed(buckets: Map[Kind.RenderPhase, Array[Entry]], spec: &RenderSpec, id: Int, once: Bool) -> Map[Kind.RenderPhase, Array[Entry]] {
+  var out = buckets
+
+  for step in spec.steps { out = out.insert(step[0], Map.getOr(&out, step[0], []).push(Entry{id: id, once: once, run: step[1]})) }
+
+  out
+}
+
+/// Registers `spec`, running once or after every flush.
+fn register(hooks: &RenderHooks, spec: RenderSpec, once: Bool) -> AfterRenderRef {
+  let id = Result.unwrapOr(Sync.withLock(&hooks.lock, || {
+        let cur = Result.unwrapOr(Sync.get(&hooks.state), EMPTY)
+        let _ = Sync.set(&hooks.state, HookState{..cur, nextId: cur.nextId + 1, buckets: filed(cur.buckets, &spec, cur.nextId, once), live: cur.live.insert(cur.nextId)})
+
+        cur.nextId
+      }), 0)
+
+  AfterRenderRef{id: id, hooks: *hooks}
+}
+
+/// Registers `spec` to run after every flush until removed.
+///
+/// @param hooks registry receiving the hook
+/// @param spec  callbacks to run, by phase
+/// @returns the handle that removes the hook
+@since("0.1.1")
+export fn afterEveryRender(hooks: &RenderHooks, spec: RenderSpec) -> AfterRenderRef { register(hooks, spec, false) }
+
+/// Registers `spec` to run after the next flush only.
+///
+/// @param hooks registry receiving the hook
+/// @param spec  callbacks to run, by phase
+/// @returns the handle that removes the hook before it runs
+@since("0.1.1")
+export fn afterNextRender(hooks: &RenderHooks, spec: RenderSpec) -> AfterRenderRef { register(hooks, spec, true) }
+
+/// Removes the hook; its filed steps stop running at once and are dropped by the next flush. Removing it twice, or after a one-shot hook ran, is a no-op.
+///
+/// @param ref handle of the hook to remove
+@since("0.1.1")
+export fn remove(ref: &AfterRenderRef) -> () {
+  let id = ref.id
+  let _ = Sync.withLock(&ref.hooks.lock, || {
+      let cur = Result.unwrapOr(Sync.get(&ref.hooks.state), EMPTY)
+      let _ = Sync.set(&ref.hooks.state, HookState{..cur, live: cur.live.remove(id)})
+    })
+}
+
+/// Removes the hook when `owner` is destroyed, so a hook never outlives the component or injector that registered it.
+///
+/// @param ref   handle of the hook to tie
+/// @param owner lifecycle registry whose destruction removes the hook
+@since("0.1.1")
+export fn bindTo(ref: &AfterRenderRef, owner: &DestroyRef.DestroyRef) -> () {
+  let held = *ref
+
+  DestroyRef.onDestroy(owner, || remove(&held))
+}
+
+/// Number of registered hooks, one-shot hooks included until their flush.
+///
+/// @param hooks registry to read
+/// @returns the registered hook count
+@since("0.1.1")
+export fn count(hooks: &RenderHooks) -> Int { Result.unwrapOr(Sync.get(&hooks.state), EMPTY).live.size() }
+
+/// Steps of hooks still registered; with `keepOnce` false, one-shot steps are dropped too.
+fn pruned(buckets: &Map[Kind.RenderPhase, Array[Entry]], live: &Set[Int], keepOnce: Bool) -> Map[Kind.RenderPhase, Array[Entry]] {
+  var out: Map[Kind.RenderPhase, Array[Entry]] = mapOf([])
+
+  for phase in Kind.RENDER_PHASES {
+    out = out.insert(phase, Map.getOr(buckets, phase, []).filter(|e: Entry| live.contains(e.id) && (keepOnce || !e.once)))
+  }
+
+  out
+}
+
+/// Claims the flush: marks it running, unregisters the one-shot hooks, and returns the steps to run.
+fn claim(hooks: &RenderHooks) -> Option[Map[Kind.RenderPhase, Array[Entry]]] {
+  Result.unwrapOr(Sync.withLock(&hooks.lock, || {
+        let cur = Result.unwrapOr(Sync.get(&hooks.state), EMPTY)
+
+        if cur.flushing { return None }
+
+        let taken = pruned(&cur.buckets, &cur.live, true)
+        var live = cur.live
+
+        for phase in Kind.RENDER_PHASES {
+          for entry in Map.getOr(&taken, phase, []) {
+            if entry.once { live = live.remove(entry.id) }
+          }
+        }
+
+        let _ = Sync.set(&hooks.state, HookState{..cur, buckets: pruned(&taken, &live, false), live: live, flushing: true})
+
+        Some(taken)
+      }), None)
+}
+
+/// Releases the flush claim.
+fn release(hooks: &RenderHooks) -> () {
+  let _ = Sync.withLock(&hooks.lock, || {
+      let cur = Result.unwrapOr(Sync.get(&hooks.state), EMPTY)
+      let _ = Sync.set(&hooks.state, HookState{..cur, flushing: false})
+    })
+}
+
+/// Whether a filed step still runs: one-shot steps were claimed for this flush, and a repeating hook removed by an earlier callback stops.
+fn runs(hooks: &RenderHooks, entry: &Entry) -> Bool {
+  entry.once || Result.unwrapOr(Sync.get(&hooks.state), EMPTY).live.contains(entry.id)
+}
+
+/// Runs every registered hook phase by phase, then drops the one-shot hooks.
+///
+/// Hooks registered by a callback during the flush wait for the next flush, and a flush started from
+/// inside a callback returns `0` without running anything.
+///
+/// @param hooks registry to drain
+/// @returns the number of callbacks that ran
+@since("0.1.1")
+export fn flush(hooks: &RenderHooks) -> Int {
+  match claim(hooks) {
+    case None => 0
+    case Some(taken) => {
+      var ran = 0
+
+      for phase in Kind.RENDER_PHASES {
+        for entry in Map.getOr(&taken, phase, []) {
+          if runs(hooks, &entry) {
+            let run = entry.run
+
+            run()
+            ran = ran + 1
+          }
+        }
+      }
+
+      release(hooks)
+
+      ran
+    }
+  }
+}

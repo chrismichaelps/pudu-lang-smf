@@ -62,3 +62,4 @@ Dispatches every validation call through a `const POLICIES: Map[SecurityContext,
 [[src/PuduLangSmf/Web/RouteCheck]]
 [[src/PuduLangSmf/Web/Router]]
 [[src/PuduLangSmf]]
+[[src/tools/SmfTest]]

@@ -1,0 +1,82 @@
+/** @Examples.AppLifecycle — an application booted from its config: initializers, pending work, phased render hooks, guarded failures, ticks, and teardown */
+module AppLifecycle
+
+import Std.Io as Io
+import Std.Result as Result
+import Std.Sync as Sync
+import PuduLangSmf.App.Application as Application
+import PuduLangSmf.App.Application {Configuring}
+import PuduLangSmf.App.ErrorHandler as ErrorHandler
+import PuduLangSmf.App.PendingTasks as PendingTasks
+import PuduLangSmf.App.RenderHooks {Phasing}
+import PuduLangSmf.App.RenderHooks as RenderHooks
+import PuduLangSmf.Core.Callback {Callback}
+import PuduLangSmf.Core.DestroyRef as DestroyRef
+import PuduLangSmf.Di.Injector as Injector
+import PuduLangSmf.Di.Token as Token
+import PuduLangSmf.Signals.Signal as Signal
+
+/// An ordered log of lifecycle events.
+type Log = Sync.Cell[Array[Str]]
+
+/// A callback appending `event` to `log`.
+fn record(log: Log, event: Str) -> Callback {
+    || {
+    let _ = Sync.set(&log, Result.unwrapOr(Sync.get(&log), []).push(event))
+  }
+}
+
+/// The events recorded so far.
+fn events(log: &Log) -> Array[Str] { Result.unwrapOr(Sync.get(log), []) }
+
+/// Boots a storefront, loads its catalogue as pending work, renders twice, and tears it down.
+fn main() -> Int {
+  let log: Log = Sync.cell([])
+  let endpoint = Token.create[Str]("shop.endpoint", "Catalogue endpoint")
+  let setup = Application.config("storefront").provide(Injector.useValue(&endpoint, "https://shop.pudu.local")).initializer(|| {
+      record(log, "config ready")()
+
+      Ok(())
+    }).onError(|r: ErrorHandler.ErrorReport| record(log, "reported {r.source}: {r.message}")())
+
+  match Application.bootstrap(&setup) {
+    case Err(reports) => {
+      for report in reports {
+        let _ = Io.writeErrorLine("{report.source}: {report.message}")
+      }
+
+      1
+    }
+    case Ok(app) => {
+      let items = Signal.create(&app.injector.rt, 0)
+      let busy = PendingTasks.count(&app.tasks)
+      let loaded = PendingTasks.run(&app.tasks, || {
+          let url = Result.unwrapOr(Injector.inject(&app.injector, &endpoint), "")
+
+          record(log, "loading {url} with {Signal.read(&busy)} task open")()
+          Signal.set(&items, 24)
+          Signal.get(&items)
+        })
+      let missing: Option[Int] = ErrorHandler.guard(&app.errors, "reviews", || Err("service offline"))
+      let first = RenderHooks.afterNextRender(&app.hooks, RenderHooks.phases().earlyRead(record(log, "measure layout")).write(record(log, "place {loaded} cards")))
+      let every = RenderHooks.afterEveryRender(&app.hooks, RenderHooks.single(record(log, "render pass")))
+      let page = DestroyRef.create()
+
+      RenderHooks.bindTo(&every, &page)
+      RenderHooks.bindTo(&first, &page)
+
+      let flushed = Application.tick(&app) + Application.tick(&app)
+
+      DestroyRef.destroy(&page)
+      Application.destroy(&app)
+
+      for event in events(&log) {
+        let _ = Io.writeLine(event)
+      }
+
+      let _ = Io.writeLine("{Application.ticks(&app)} ticks, {flushed} hooks run, {ErrorHandler.count(&app.errors)} error, reviews {if missing == None { "skipped" } else { "shown" }}, stable {Application.isStable(&app)}, destroyed {Application.isDestroyed(&app)}")
+
+      0
+    }
+  }
+}

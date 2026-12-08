@@ -5,6 +5,20 @@ tags: [changelog]
 
 # Changelog
 
+## 2026-12-07 — Application Lifecycle and the smf Command Line
+
+- App layer (rank 5, pure): `PuduLangSmf.App.Application` with a config trait chain (`provide`, `initializer`, `onError`, `merge`), a bootstrap that runs initializers as pending work, `tick`, and `destroy`.
+- `PuduLangSmf.App.PendingTasks`: idempotent closers, `run`, and a read-only count signal.
+- `PuduLangSmf.App.RenderHooks`: `afterNextRender` and `afterEveryRender` with `earlyRead`, `write`, `mixedReadWrite`, and `read` phases, filed by phase at registration, owner-bound removal through a `DestroyRef`, and a re-entrant flush guard.
+- `PuduLangSmf.App.ErrorHandler`: bounded reports, a sink that runs outside the lock, and a guard that returns an `Option`.
+- `PuduLangSmf.Core.Version` and `PuduLangSmf.Core.Kind.RenderPhase`.
+- `PuduLangSmf.Constants.Limits.MAX_ERROR_REPORTS`.
+- The smf command line at `tools/Smf.pudu` with `tools/SmfTest.pudu`: new, generate with six schematics, check, fmt, lint, test, verify, version, doctor, and help.
+- `AppTest` converted to fluent validation, where each check ends with `Validator.validate(&schema, facts).isValid`.
+- `examples/AppLifecycle`, a runnable caller of the App layer.
+- The CLI & Tooling reference rewritten around smf.
+- CI runs the command line suite and a smoke run.
+
 ## 2026-12-07 — Control Flow Blocks and Reference Lifecycle
 
 - Flow blocks added in `PuduLangSmf.Web.Flow`: guarded branches (`guard`, `guardSome`, `orGuard`, `otherwise`), keyed repeats with slot context (`repeat`, `slotAt`, `orEmpty`), keyed choices (`choose`, `on`, `onAny`, `fallback`), and track-key diagnostics (`keyReport`, `validateKeys`) with codes `SMF_FLOW_DUPLICATE_KEY` and `SMF_FLOW_EMPTY_KEY` in `PuduLangSmf.Constants.Codes`.

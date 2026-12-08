@@ -1,0 +1,105 @@
+/** @Smf.App.PendingTasks — outstanding work an application waits on before it counts as stable, exposed as a reactive count */
+@since("0.1.1")
+module PuduLangSmf.App.PendingTasks
+
+import Std.Result as Result
+import Std.Sync as Sync
+import PuduLangSmf.Core.Callback {Callback, Thunk}
+import PuduLangSmf.Core.Epoch as Epoch
+import PuduLangSmf.Signals.Signal as Signal
+
+/** @Smf.App.PendingTasks.TaskState — the IDs of tasks still open and the next ID to hand out */
+type TaskState = { nextId: Int, open: Array[Int] }
+
+/** @Smf.App.PendingTasks.PendingTasks — registry of open tasks and the reactive count readers track
+ *
+ * @field count number of open tasks; reading it inside a computed or effect tracks it
+ * @field state open task IDs and the ID allocator
+ * @field lock  serializes every read-modify-write of `state` together with its `count` write
+ */
+
+@since("0.1.1")
+export type PendingTasks = { count: Signal.WritableSignal[Int], state: Sync.Cell[TaskState], lock: Sync.Mutex }
+
+/// State read when the cell is unavailable: nothing open.
+const EMPTY: TaskState = TaskState{nextId: 0, open: []}
+
+/// Creates a registry with no open tasks.
+///
+/// @param rt reactive runtime owning the count signal
+/// @returns a stable registry
+@since("0.1.1")
+export fn create(rt: &Epoch.Runtime) -> PendingTasks {
+  PendingTasks{count: Signal.create(rt, 0), state: Sync.cell(EMPTY), lock: Sync.mutex()}
+}
+
+/// Replaces the state and publishes its open count; runs under the lock.
+fn publish(tasks: &PendingTasks, next: TaskState) -> () {
+  let _ = Sync.set(&tasks.state, next)
+
+  Signal.set(&tasks.count, next.open.length())
+}
+
+/// Closes task `id`; a task already closed is left alone.
+fn close(tasks: PendingTasks, id: Int) -> () {
+  let _ = Sync.withLock(&tasks.lock, || {
+      let cur = Result.unwrapOr(Sync.get(&tasks.state), EMPTY)
+
+      if cur.open.contains(id) { publish(&tasks, TaskState{..cur, open: cur.open.filter(|open: Int| open != id)}) }
+    })
+}
+
+/// Opens a task and returns the callback that closes it; closing twice is a no-op.
+///
+/// @param tasks registry receiving the task
+/// @returns the callback that closes this task
+@since("0.1.1")
+export fn add(tasks: &PendingTasks) -> Callback {
+  let id = Result.unwrapOr(Sync.withLock(&tasks.lock, || {
+        let cur = Result.unwrapOr(Sync.get(&tasks.state), EMPTY)
+
+        publish(tasks, TaskState{nextId: cur.nextId + 1, open: cur.open.push(cur.nextId)})
+
+        cur.nextId
+      }), 0)
+  let owner = *tasks
+  let closer: Callback = || close(owner, id)
+
+  closer
+}
+
+/// Runs `work` as one open task, closing it when `work` returns.
+///
+/// @param tasks registry tracking the task
+/// @param work  computation the application waits on
+/// @returns the value `work` produced
+@since("0.1.1")
+export fn run[T](tasks: &PendingTasks, work: Thunk[T]) -> T {
+  let done = add(tasks)
+  let value = work()
+
+  done()
+
+  value
+}
+
+/// Number of open tasks, read without tracking.
+///
+/// @param tasks registry to read
+/// @returns the open task count
+@since("0.1.1")
+export fn pending(tasks: &PendingTasks) -> Int { Signal.peek(&tasks.count) }
+
+/// Whether no task is open, read without tracking.
+///
+/// @param tasks registry to read
+/// @returns `true` when the open task count is zero
+@since("0.1.1")
+export fn isStable(tasks: &PendingTasks) -> Bool { pending(tasks) == 0 }
+
+/// The open task count as a read-only signal; reading it inside a computed or effect tracks it.
+///
+/// @param tasks registry to expose
+/// @returns a read-only view of the count
+@since("0.1.1")
+export fn count(tasks: &PendingTasks) -> Signal.Signal[Int] { Signal.asReadonly(&tasks.count) }
