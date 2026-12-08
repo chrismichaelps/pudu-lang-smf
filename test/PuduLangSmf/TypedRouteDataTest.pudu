@@ -1,0 +1,110 @@
+/** @Test.TypedRouteData.Suite — verifies typed route data: values bound to tokens reach the page and child routes, failures report their reason, and leaving releases the data */
+module PuduLangSmf.TypedRouteDataTest
+
+import Std.Html.Build as H
+import Std.Html as Html
+import Std.Io as Io
+import Std.Result as Result
+import Std.Sync as Sync
+import Std.Test as Test
+import PuduLangSmf.Core.Security as Security
+import PuduLangSmf.Di.Diagnostics as Diagnostics
+import PuduLangSmf.Di.Injector as Injector
+import PuduLangSmf.Di.Token as Token
+import PuduLangSmf.Testing.Fixtures as Fixtures
+import PuduLangSmf.Web.Route as Route
+import PuduLangSmf.Web.Router as Router
+import PuduLangValidator.Validator as Validator
+
+/** @Test.TypedRouteData.User — record loaded by a route and read back with its own type */
+type User = { id: Int, name: Str }
+
+/** @Test.TypedRouteData.DataFacts — what typed data delivers, what a failing loader reports, and what leaving releases */
+type DataFacts = { childHtml: Str, missing: Router.NavOutcome, released: Str, plain: Str }
+
+/// Typed values reach child routes, failures carry their reason, leaving releases the data, and untyped levels add no injector.
+fn dataSchema() -> Validator.Validator[DataFacts] {
+  Security.schema([
+      Security.check("childHtml", |f: DataFacts| f.childHtml.contains("ada#7"), Fixtures.holds, "ChildReads", "A child route must read its parent's typed data."),
+      Security.check("missing", |f: DataFacts| f.missing, |o: Router.NavOutcome| o == Router.ResolveFailed("/users/:id<int>", "no such user"), "LoaderFails", "A failing typed loader must report its route and reason."),
+      Security.check("released", |f: DataFacts| f.released, |v: Str| v == "SMF_DI_DESTROYED: route-data:/users/:id<int>", "DataReleased", "Leaving a level must release its data injector."),
+      Security.check("plain", |f: DataFacts| f.plain, |v: Str| v == "route:/plain", "NoExtraInjector", "A level without typed data must use its route injector.")
+    ])
+}
+
+/// Renders a router's outlet to markup.
+fn markup(router: &Router.Router) -> Str {
+  let node: H.Node = Router.outlet(router)
+
+  Html.render(&node.html())
+}
+
+/// Loads the user named by the `id` parameter; only user 7 exists.
+fn loadUser(ctx: &Route.RouteContext) -> Result[User, Str] {
+  match Route.intParam(ctx, "id") {
+    case Some(7) => Ok(User{id: 7, name: "ada"})
+    case _ => Err("no such user")
+  }
+}
+
+/// Verifies typed data end to end through a parent and child route.
+fn checkTypedData() -> Bool {
+  let userTok = Token.create[User]("route.user", "User")
+  let seen: Sync.Cell[Option[Injector.Injector]] = Sync.cell(None)
+  let plainName: Sync.Cell[Str] = Sync.cell("")
+  let profile = fn(ctx: &Route.RouteContext) -> H.Node {
+    match Injector.inject(&ctx.injector, &userTok) {
+      case Ok(user) => H.p().says(user.name + "#" + show(user.id))
+      case Err(err) => H.p().says(Diagnostics.describe(&err))
+    }
+  }
+  let shell = fn(ctx: &Route.RouteContext) -> H.Node {
+    let _ = Sync.set(&seen, Some(ctx.injector))
+
+    H.section().holding([ctx.outlet])
+  }
+  let plain = fn(ctx: &Route.RouteContext) -> H.Node {
+    let _ = Sync.set(&plainName, ctx.injector.name)
+
+    H.p().says("plain")
+  }
+  let env = Injector.createEnvironment("typed-data", [])
+  let router = Router.create(&env, [
+      Route.route("/", "Home", Fixtures.page("home")),
+      Route.route("/plain", "Plain", plain),
+      Route.Route {
+        ..Route.route("/users/:id<int>", "User", shell),
+        provides: [Route.resolveTo(&userTok, loadUser)],
+        children: [Route.route("/profile", "Profile", profile)]
+      }
+    ], "/")
+  let _ = Router.navigate(&router, "/users/7/profile")
+  let childHtml = markup(&router)
+  let missing = Router.navigate(&router, "/users/8/profile")
+  let _ = Router.navigate(&router, "/plain")
+  let _ = markup(&router)
+  let released = match Result.unwrapOr(Sync.get(&seen), None) {
+    case Some(held) => match Injector.inject(&held, &userTok) {
+      case Ok(_) => "still live"
+      case Err(err) => Diagnostics.describe(&err)
+    }
+    case None => "never rendered"
+  }
+
+  let facts = DataFacts{childHtml: childHtml, missing: missing, released: released, plain: Result.unwrapOr(Sync.get(&plainName), "")}
+  let schema = dataSchema()
+
+  Validator.validate(&schema, facts).isValid
+}
+
+/// Runs the typed route data suite.
+fn main() -> Int {
+  let checks = Test.suite("TypedRouteData", &[Test.that("typed route data reaches children, reports failures, and is released on leave", checkTypedData())])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}

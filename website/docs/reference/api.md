@@ -85,6 +85,7 @@ The facade module `PuduLangSmf` re-exports the common entry points. It provides 
 | [PuduLangSmf.Web.InspectorStyles](xref:PuduLangSmf.Web.InspectorStyles) | Inspector stylesheet built with `Std.Web.Style`. |
 | [PuduLangSmf.Web.Route](xref:PuduLangSmf.Web.Route) | Declarative route definitions and nested navigation context. |
 | [PuduLangSmf.Web.RouteCheck](xref:PuduLangSmf.Web.RouteCheck) | Declarative validation of a route tree before a router mounts it. |
+| [PuduLangSmf.Web.RouteData](xref:PuduLangSmf.Web.RouteData) | Runs a route's text resolvers and typed loaders and reports the first failure. |
 | [PuduLangSmf.Web.RoutePath](xref:PuduLangSmf.Web.RoutePath) | URL splitting, route pattern segments, and route tree matching. |
 | [PuduLangSmf.Web.Router](xref:PuduLangSmf.Web.Router) | Signal-driven router with cancellable navigation and per-level DI. |
 | [PuduLangSmf.Web.Template](xref:PuduLangSmf.Web.Template) | Declarative HTML control flow and attribute helpers. |

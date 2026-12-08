@@ -20,7 +20,9 @@ declarative route definitions, nested and lazily built children, and the navigat
 ```pudu
 export type Params = Map[Str, Str]
 export type RouteContext
-export type Resolver = fn(&RouteContext) -> Result[Str, Str]
+export type Loader[T] = fn(&RouteContext) -> Result[T, Str]
+export type Resolver = Loader[Str]
+export type DataBinding = fn(&RouteContext) -> Result[Injector.Provider, Str]
 export type Renderer = fn(&RouteContext) -> H.Node
 export type Verdict = Allow | Deny | RedirectTo(Str)
 export type Guard = fn(&RouteContext) -> Verdict
@@ -34,9 +36,10 @@ export fn isParent(r: &Route) -> Bool
 export fn intParam(ctx: &RouteContext, name: Str) -> Option[Int]
 export fn allowIf(check: Predicate[RouteContext]) -> Guard
 export fn redirectUnless(check: Predicate[RouteContext], target: Str) -> Guard
+export fn resolveTo[T](tok: &Token.InjectionToken[T], load: Loader[T]) -> DataBinding
 ```
 
-`Route.canActivate` and `Route.canDeactivate` are `Array[Guard]`.
+`Route.canActivate` and `Route.canDeactivate` are `Array[Guard]`. `Route.provides` is `Array[DataBinding]`, and `route` sets it to `[]`.
 
 ## Algorithm
 
@@ -50,7 +53,9 @@ A route pattern is a path of segments. A segment is static text, `:name` (text p
 
 A guard answers with a `Verdict`. `Allow` lets the navigation through, `Deny` refuses it, and `RedirectTo(target)` sends it to another URL. The router reads the verdicts in order and the first non-`Allow` verdict decides. Two adapters cover the common shapes. `allowIf(check)` returns `Allow` when the predicate holds and `Deny` otherwise. `redirectUnless(check, target)` returns `Allow` when the predicate holds and `RedirectTo(target)` otherwise. Both return a plain `fn` value, so they are stored in `canActivate` or `canDeactivate` like any other guard. The router, not this module, applies the verdict.
 
-A resolver answers with a `Result[Str, Str]`. `Ok(value)` stores the value in `RouteContext.data` under the resolver's name, where the route's renderer, its child routes, and later resolvers can read it. `Err(reason)` stops the navigation; the router reports the reason with the route's path. The router, not this module, runs resolvers and decides what a failure means.
+A `Loader[T]` answers with a `Result[T, Str]`. A resolver is a `Loader[Str]`. `Ok(value)` stores the value in `RouteContext.data` under the resolver's name, where the route's renderer, its child routes, and later resolvers can read it. `Err(reason)` stops the navigation; the router reports the reason with the route's path. The router, not this module, runs resolvers and decides what a failure means.
+
+Typed route data is bound through the injector. A `DataBinding` runs one `Loader[T]` and returns the `Injector.Provider` that binds its value to a token. `resolveTo(tok, load)` builds that binding with `Injector.useValue`, so the loaded value is stored under `tok`. A route's `provides` list holds these bindings. The router runs them after the route's guards and collects the providers into a data injector under the level's injector, so the page, its leave guards, and child routes read the value with `Injector.inject`. `Web.RouteData` runs the bindings and reports the first failure in declaration order.
 
 `RouteContext` carries the matched path, parameters, query, resolved data, the route-scoped injector, `stop`, and `outlet`. `stop` is a `Cancel.Token` that fires when the navigation is superseded or cancelled, or when the route is left. `outlet` is the rendered content of the active child route; it is empty for leaf routes, guards, and resolvers.
 
@@ -76,6 +81,8 @@ Route table validation is not part of this module. It lives in [[src/PuduLangSmf
   **A:** One field type keeps guards uniform for the router and for readers; `allowIf` wraps an existing check in one call. _Rejected:_ two guard lists per direction.
 - **Q:** Why does `RouteContext` carry `stop`?
   **A:** Work started for a route, such as a long fetch in a renderer, should end when that navigation is replaced or the route is left. Passing the token through the context lets route code observe the cancel without a separate registry. The token fires with `Limits.CANCEL_SUPERSEDED`, `CANCEL_ABORTED`, or `CANCEL_DEACTIVATED` depending on the cause.
+- **Q:** Why is typed route data bound through the injector instead of a typed map?
+  **A:** Injection tokens already carry a value type end to end, inherit from parent to child, and are released with their injector. Binding loaded values there gives route data the same lookup, scoping, and teardown as services. _Rejected:_ a second typed store keyed by route, which would need its own inheritance and cleanup.
 - **Q:** Why do resolvers return `Str` rather than a richer value?
   **A:** Resolved route data is stored in the same `Params` map as path and query values, so one shape serves every reader. _Rejected:_ a typed resolver result, which would need a separate map per route.
 - **Q:** Why does a resolver now return `Result[Str, Str]`?
@@ -94,6 +101,7 @@ Route table validation is not part of this module. It lives in [[src/PuduLangSmf
 - [[src/PuduLangSmf/Web/Router]] — mounts the route table and consumes `RouteContext`.
 - [[src/PuduLangSmf/Web/RoutePath]] — parses, ranks, and matches the patterns of this table.
 - [[src/PuduLangSmf/Web/RouteCheck]] — validates the eager route tree before mounting.
+- [[src/PuduLangSmf/Web/RouteData]] — runs the text resolvers and typed loaders a route declares.
 - [[src/PuduLangSmf/Core/Callback]] — supplies `Predicate[RouteContext]` for guards and `Thunk` for lazy loaders.
 - [[src/PuduLangSmf/Di/Injector]] — types the route-scoped injector in `RouteContext`.
 - [[src/PuduLangSmf/Testing/Fixtures]] — provides named renderers and guards for route specs.
@@ -105,6 +113,7 @@ Route table validation is not part of this module. It lives in [[src/PuduLangSmf
 [[src/PuduLangSmf/Di/Injector]]
 [[src/PuduLangSmf/Testing/Fixtures]]
 [[src/PuduLangSmf/Web/RouteCheck]]
+[[src/PuduLangSmf/Web/RouteData]]
 [[src/PuduLangSmf/Web/RoutePath]]
 [[src/PuduLangSmf/Web/Router]]
 [[src/PuduLangSmf/Web/_MOC]]

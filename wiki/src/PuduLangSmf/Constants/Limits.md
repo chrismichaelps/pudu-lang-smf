@@ -114,5 +114,6 @@ Route pattern constants sit here so the parser, the ranking, and the validator a
 [[src/PuduLangSmf/Web/RoutePath]]
 [[src/PuduLangSmf/Web/Router]]
 [[src/PuduLangSmf/Web/RouteCheck]]
+[[src/PuduLangSmf/Web/RouteData]]
 [[src/PuduLangSmf/App/ErrorHandler]]
 [[src/PuduLangSmf/Web/View]]

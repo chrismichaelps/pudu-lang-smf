@@ -10,6 +10,7 @@ import Std.Result as Result
 import Std.Sync as Sync
 import PuduLangSmf.Core.Callback {Predicate, Thunk}
 import PuduLangSmf.Di.Injector as Injector
+import PuduLangSmf.Di.Token as Token
 
 /** @Smf.Web.Route.Params — string map of path parameters, query parameters, or resolved route data */
 @since("0.1.0")
@@ -45,9 +46,17 @@ export type Verdict = Allow | Deny | RedirectTo(Str)
 @since("0.1.2")
 export type Guard = fn(&RouteContext) -> Verdict
 
-/** @Smf.Web.Route.Resolver — loads one named value for `RouteContext.data` before the route activates; `Err` stops the navigation with its reason */
+/** @Smf.Web.Route.Loader — loads one value for a route before it activates; `Err` stops the navigation with its reason */
+@since("0.1.2")
+export type Loader[T] = fn(&RouteContext) -> Result[T, Str]
+
+/** @Smf.Web.Route.Resolver — loads one named text value for `RouteContext.data` before the route activates */
 @since("0.1.0")
-export type Resolver = fn(&RouteContext) -> Result[Str, Str]
+export type Resolver = Loader[Str]
+
+/** @Smf.Web.Route.DataBinding — loads one typed value and returns the provider binding it in the level's data injector */
+@since("0.1.2")
+export type DataBinding = fn(&RouteContext) -> Result[Injector.Provider, Str]
 
 /** @Smf.Web.Route.Renderer — renders a route body from its `RouteContext` */
 @since("0.1.0")
@@ -72,6 +81,7 @@ export type LazyChildren = { load: Thunk[Array[Route]], cache: Sync.Cell[Option[
  * @field canActivate   guards run in order before entering the route; the first verdict other than `Allow` decides
  * @field canDeactivate guards run in order before leaving the route; the first verdict other than `Allow` decides
  * @field resolvers     `(name, loader)` pairs populating `RouteContext.data`, run concurrently
+ * @field provides      typed loaders whose values are bound to their tokens in the level's data injector
  * @field render        renders the route body from its `RouteContext`; `outlet` holds the active child's content
  * @field children      nested routes matched against the URL segments after this route's own
  * @field loadChildren  nested routes built on first match instead of up front
@@ -86,6 +96,7 @@ export type Route = {
   canActivate: Array[Guard],
   canDeactivate: Array[Guard],
   resolvers: Array[(Str, Resolver)],
+  provides: Array[DataBinding],
   render: Renderer,
   children: Array[Route],
   loadChildren: Option[LazyChildren]
@@ -107,6 +118,7 @@ export fn route(path: Str, title: Str, render: Renderer) -> Route {
     canActivate: [],
     canDeactivate: [],
     resolvers: [],
+    provides: [],
     render: render,
     children: [],
     loadChildren: None
@@ -199,4 +211,16 @@ export fn allowIf(check: Predicate[RouteContext]) -> Guard {
 @since("0.1.2")
 export fn redirectUnless(check: Predicate[RouteContext], target: Str) -> Guard {
   fn(ctx: &RouteContext) -> Verdict { if check(ctx) { Allow } else { RedirectTo(target) } }
+}
+
+/// Binds the value `load` produces to `tok` in the level's data injector, read with `Injector.inject(&ctx.injector, tok)`.
+///
+/// @param tok  token the loaded value is bound to
+/// @param load loader producing the value, or the reason it could not
+/// @returns a typed data binding for a route's `provides` list
+@since("0.1.2")
+export fn resolveTo[T](tok: &Token.InjectionToken[T], load: Loader[T]) -> DataBinding {
+  let target = *tok
+
+  fn(ctx: &RouteContext) -> Result[Injector.Provider, Str] { Result.map(load(ctx), |value: T| Injector.useValue(&target, value)) }
 }
