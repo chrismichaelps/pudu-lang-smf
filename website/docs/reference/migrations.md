@@ -75,6 +75,8 @@ let plugins = Injector.injectMulti(&env, &pluginsTok)
 
 **0.1.2:** Guards return `Route.Verdict`; wrap an existing `fn(&RouteContext) -> Bool` guard in `Route.allowIf`.
 
+**0.1.2:** Resolvers return `Result[Str, Str]`; wrap an existing value in `Ok(...)`. Match `ResolveFailed(path, reason)` where you matched `GuardRejected("resolver:...")`.
+
 ## Manual hydration entries to state attributes
 
 Building hydration entries by hand risks serializing a private field or forgetting to rename one.

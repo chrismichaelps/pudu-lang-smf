@@ -226,10 +226,10 @@ fn checkCancelledNavigation() -> Bool {
 fn checkConcurrentResolvers() -> Bool {
   let env = Smf.createEnvironment("nav-resolvers", [])
   let meeting = Coordinate.latch(2)
-  let meet = fn(_ctx: &Route.RouteContext) -> Str {
+  let meet = fn(_ctx: &Route.RouteContext) -> Result[Str, Str] {
     Coordinate.countDown(&meeting)
 
-    if Result.unwrapOr(Coordinate.waitLatchWithin(&meeting, PATIENCE), false) { "met" } else { "alone" }
+    Ok(if Result.unwrapOr(Coordinate.waitLatchWithin(&meeting, PATIENCE), false) { "met" } else { "alone" })
   }
   let routes = [page("/", "Home"), Route.Route{..page("/pair", "Pair"), resolvers: [("left", meet), ("right", meet)]}]
   let router = Smf.createRouter(&env, routes, "/")

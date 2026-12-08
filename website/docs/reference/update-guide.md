@@ -49,7 +49,7 @@ Search your code for the old names listed below. Each replacement is the one rec
 | `Router.matchPattern` and `Router.findRoute` | `RoutePath.segmentsOf`, `RoutePath.parseSegment`, `RoutePath.ordered`, and `RoutePath.matchTree` | Route definitions moved to `Web.Route`. |
 | Route validation inside `Web.Route` | `Smf.validateRoutes` | `Web.Route` no longer validates. |
 | Inline function types in signatures | Named aliases such as `Thunk[T]`, `Mapper[I, O]`, `Projection[S, R]`, and `Linked.Compute[S, T]` | Callback aliases replace inline function types. |
-| Router guards as plain function lists | `Array[Predicate[RouteContext]]` for guards and `Array[(Str, Resolver)]` for resolvers | Guard and resolver types are named. |
+| Router guards as plain function lists | `Array[Route.Guard]` for guards (0.1.2) and `Array[(Str, Resolver)]` for resolvers, where a resolver returns `Result[Str, Str]` (0.1.2) | Guard and resolver types are named. |
 | `linkedSignal` with a bare function | `Linked.Compute[S, T]` | The facade takes the named alias. |
 
 > [!NOTE]

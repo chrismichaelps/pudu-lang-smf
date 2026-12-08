@@ -91,6 +91,10 @@ export const CANCEL_ABORTED: Str = "aborted"
 @since("0.1.0")
 export const CANCEL_DEACTIVATED: Str = "deactivated"
 
+/// Reason a navigation reports when a resolver's thread fails before returning.
+@since("0.1.2")
+export const RESOLVER_FAILED: Str = "resolver-failed"
+
 /// Most `key=value` query pairs read from one URL; later pairs are ignored.
 @since("0.1.0")
 export const MAX_QUERY_PAIRS: Int = 64

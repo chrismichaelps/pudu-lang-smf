@@ -18,7 +18,7 @@ signal-driven router over a nested route tree with cancellable, supersedable nav
 ### Signatures
 
 ```pudu
-export type NavOutcome = Navigated(Str) | Redirected(Str) | GuardRejected(Str) | NotFound(Str) | Cancelled(Str)
+export type NavOutcome = Navigated(Str) | Redirected(Str) | GuardRejected(Str) | NotFound(Str) | Cancelled(Str) | ResolveFailed(Str, Str)
 export type Navigation = { stop: Cancel.Token, outcome: Future.Future[NavOutcome] }
 export type Router
 export fn create(env: &Injector.Injector, routes: Array[Route.Route], initialPath: Str) -> Router
@@ -43,7 +43,7 @@ Every navigation takes a ticket from an atomic counter and installs itself as `i
 
 `follow` handles a matched branch. When the leaf is a redirect, it recurses with depth plus one and maps a final `Navigated` to `Redirected`. Otherwise it computes the shared depth: the number of leading active levels whose route pattern and parameters equal the new branch's. Only the levels being left are checked. Unless this is the initial entry, their `canDeactivate` guards run from the deepest level up. Each guard returns a `Route.Verdict`, and the first non-`Allow` verdict decides. `Deny` yields `GuardRejected("canDeactivate:<path>")`. `RedirectTo(target)` is handled by `leaveBlocked`, which returns `Option[NavOutcome]`: `None` lets the navigation proceed, and a value ends it. A redirect from a leave guard runs `divert` to `target` through the same safe-path check and redirect bound. Shared levels are not checked and keep their injectors and stop tokens.
 
-`enterLevels` creates each new level's child injector under the level above it, or under the router's environment for the top level. Each level then runs `canActivate` guards in order, checking the token between guards, and reads each verdict the same way. `Deny` yields `GuardRejected("canActivate:<path>")`. `RedirectTo(target)` stops the entry, destroys the levels already entered, and diverts to `target` through `divert`, so the target counts against `Limits.MAX_REDIRECTS` and passes the safe-path check. Its resolvers run next: inline for one resolver, through `Concurrent.mapBounded` for two or more. A resolver failure yields `GuardRejected("resolver:<path>")`. Each level's resolved values merge into the data it passes to the level below, so a child reads the data its parents resolved. A failure at any level destroys the levels already entered.
+`enterLevels` creates each new level's child injector under the level above it, or under the router's environment for the top level. Each level then runs `canActivate` guards in order, checking the token between guards, and reads each verdict the same way. `Deny` yields `GuardRejected("canActivate:<path>")`. `RedirectTo(target)` stops the entry, destroys the levels already entered, and diverts to `target` through `divert`, so the target counts against `Limits.MAX_REDIRECTS` and passes the safe-path check. Its resolvers run next: inline for one resolver, through `Concurrent.mapBounded` for two or more. Once all of them finish, the private `collectData` keeps every `Ok` value and returns the first `Err` in declaration order as `ResolveFailed(path, reason)`. A resolver thread that fails before returning reports `ResolveFailed(path, Limits.RESOLVER_FAILED)`. Each level's resolved values merge into the data it passes to the level below, so a child reads the data its parents resolved. A failure at any level destroys the levels already entered, and the active route stays as it was.
 
 `divert` is the one redirect step. It is shared by route-level `redirectTo` and guard `RedirectTo` verdicts. The target is checked, the depth is counted, and a navigation that lands reports `Redirected(finalUrl)`. The original navigation's cancellation token and redirect count carry over, so a superseded navigation stops the diverted one too. Levels entered before a redirecting guard are left, and their injectors destroyed, before the divert runs. A leave guard that redirects runs again on the diverted navigation. A leave guard that always redirects therefore ends in `GuardRejected("redirect-loop:...")`. A leave guard should redirect only to a route that does not leave it, or use `Deny`.
 
@@ -93,6 +93,10 @@ Every navigation takes a ticket from an atomic counter and installs itself as `i
   **A:** No guard refused a superseded or aborted navigation. Callers need to tell caller-initiated cancellation apart from policy rejection.
 - **Q:** Why does leaving a route fire its stop token?
   **A:** Work tied to a route's `RouteContext.stop` should end once that route is no longer shown. `CANCEL_DEACTIVATED` records that cause.
+- **Q:** Why is a resolver failure its own outcome instead of a guard rejection?
+  **A:** A guard refusal is policy; a resolver failure is a broken dependency the caller may retry or report. Folding both into `GuardRejected` hid the reason and made the two impossible to tell apart. _Rejected:_ encoding the reason inside the `GuardRejected` text.
+- **Q:** Why does the first failure in declaration order win when resolvers run concurrently?
+  **A:** Completion order changes between runs; declaration order makes the reported reason stable for the same inputs. _Rejected:_ the first failure to finish.
 
 ## Related
 

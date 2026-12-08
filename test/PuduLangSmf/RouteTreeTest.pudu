@@ -152,7 +152,7 @@ fn checkSharedParent() -> Bool {
   let routes = [
     Route.Route {
       ..Route.route("/orgs/:org", "Org", orgShell),
-      resolvers: [("orgLoads", fn(_ctx: &Route.RouteContext) -> Str { show(Result.unwrapOr(Sync.increment(&loads, 1), 0)) })],
+      resolvers: [("orgLoads", fn(_ctx: &Route.RouteContext) -> Result[Str, Str] { Ok(show(Result.unwrapOr(Sync.increment(&loads, 1), 0))) })],
       children: [Route.route("/repos/:repo", "Repo", repoPage)]
     }
   ]

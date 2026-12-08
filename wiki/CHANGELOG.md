@@ -5,6 +5,12 @@ tags: [changelog]
 
 # Changelog
 
+## 2026-12-08 — Resolver Failures
+
+- `Web.Route.Resolver` returns `Result[Str, Str]`; `Ok` values fill `RouteContext.data` and an `Err` stops the navigation.
+- `Web.Router.NavOutcome.ResolveFailed(path, reason)` reports the first failing resolver in declaration order; entered levels are left and the active route stays.
+- A failed resolver thread reports `ResolveFailed` with `Limits.RESOLVER_FAILED` instead of `GuardRejected("resolver:<path>")`.
+
 ## 2026-12-08 — Guard Verdicts
 
 - `Web.Route.Verdict` (`Allow`, `Deny`, `RedirectTo`) and `Web.Route.Guard`; `canActivate` and `canDeactivate` hold guards.
