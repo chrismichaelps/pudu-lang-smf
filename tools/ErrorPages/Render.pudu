@@ -1,0 +1,113 @@
+/** @Tools.ErrorPages.Render — the error reference pages, rendered from the catalog so the site cannot drift from the code */
+module ErrorPages.Render
+
+import PuduLangSmf.Constants.ErrorCatalog as Catalog
+import PuduLangSmf.Core.Fault as Fault
+
+/** @Tools.ErrorPages.Render.Page — one generated file of the error reference
+ *
+ * @field path location under `OUTPUT`
+ * @field body full file contents
+ */
+
+export type Page = { path: Str, body: Str }
+
+/// Folder of the site's content that holds the error reference.
+export const OUTPUT: Str = "website/docs/errors"
+
+/// Text a reader would see in place of the occurrence detail.
+const DETAIL_PLACEHOLDER: Str = "<detail>"
+
+/// Escapes text for a double-quoted front matter value.
+fn quoted(text: Str) -> Str { "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\"" }
+
+/// Markdown link to the page of `code`, labelled with its printed code and title.
+fn linkTo(code: Catalog.ErrorCode) -> Str { "[" + Fault.id(code) + ": " + Fault.spec(code).title + "](" + Fault.id(code) + ".md)" }
+
+/// How a reader recognizes the error: the runtime message, or the legacy codes a validator reports.
+fn recognizing(code: Catalog.ErrorCode) -> Str {
+  let spec = Fault.spec(code)
+
+  if spec.phase == Catalog.AtRuntime {
+    "## Message\n\nThe error is reported with this text, where the detail names the value involved:\n\n```text\n" + Fault.message(code, DETAIL_PLACEHOLDER) + "\n```\n"
+  } else {
+    let codes = spec.legacy.map(|name: Str| "`" + name + "`").join(", ")
+    let noun = if spec.legacy.length() == 1 { " the code " } else { " one of the codes " }
+    let carried = if codes.isEmpty() { "" } else { " Each failure carries" + noun + codes + "." }
+
+    "## Reported by\n\nA validator reports this error in its `ValidationResult`." + carried + " `Fault.ofFailure(&failure)` returns `" + Fault.id(code) + "` for any of them.\n"
+  }
+}
+
+/// The other errors of the same area, as a list of links.
+fn related(code: Catalog.ErrorCode) -> Str {
+  var lines: Array[Str] = []
+
+  for other in Fault.inArea(Fault.spec(code).area) {
+    if other != code { lines = lines.push("- " + linkTo(other)) }
+  }
+
+  if lines.isEmpty() { "" } else { "\n## Related errors\n\n" + lines.join("\n") + "\n" }
+}
+
+/// The reference page of one error.
+fn errorPage(code: Catalog.ErrorCode) -> Page {
+  let spec = Fault.spec(code)
+  let name = Fault.id(code)
+  let area = Fault.areaSpec(spec.area).label
+  let front = "---\ntitle: " + quoted(name + ": " + spec.title) + "\ndescription: " + quoted(spec.cause) + "\n---\n"
+  let facts = "\n| Code | Area | Reported |\n| --- | --- | --- |\n| `" + name + "` | " + area + " | " + Fault.phaseLabel(code) + " |\n"
+  let body = "\n## What happened\n\n" + spec.cause + "\n\n## How to fix it\n\n" + spec.fix + "\n\n" + recognizing(code) + related(code)
+  let footer = "\nRun `smf explain " + name + "` to print this page in a terminal. See the [error reference](index.md) for every code.\n"
+
+  Page{path: name + ".md", body: front + facts + body + footer}
+}
+
+/// The table of one area on the index page.
+fn areaSection(area: Catalog.ErrorArea) -> Str {
+  let spec = Fault.areaSpec(area)
+  var rows: Array[Str] = []
+
+  for code in Fault.inArea(area) {
+    rows = rows.push("| [`" + Fault.id(code) + "`](" + Fault.id(code) + ".md) | " + Fault.spec(code).title + " | " + Fault.phaseLabel(code) + " |")
+  }
+
+  "\n## " + spec.label + "\n\n" + spec.summary + "\n\n| Code | Error | Reported |\n| --- | --- | --- |\n" + rows.join("\n") + "\n"
+}
+
+/// The index page: how codes are built, how to look one up, and every code by area.
+fn indexPage() -> Page {
+  let front = "---\ntitle: Error Reference\ndescription: \"Every numbered error SMF reports, what causes it, and how to fix it.\"\n---\n"
+  let intro = "\nEvery error SMF reports has a code: `SMF` followed by four digits. The first two digits name the area, so `SMF02xx` codes come from dependency injection and `SMF05xx` codes from security checks. A runtime error prints its code, title, detail, and the address of its page here:\n\n```text\n" + Fault.message(Catalog.ProviderNotFound, "svc.cart") + "\n```\n\nValidators keep reporting their mnemonic codes, such as `SMF_URL_DENIED`, in each failure. `Fault.ofFailure(&failure)` and `Fault.lookup(text)` map both forms to the numbered error, and `smf explain <code>` prints a code's page in a terminal.\n"
+  var sections: Array[Str] = []
+
+  for area in Catalog.AREA_ORDER { sections = sections.push(areaSection(area)) }
+
+  Page{path: "index.md", body: front + intro + sections.join("")}
+}
+
+/// The navigation for the error reference, grouped by area.
+fn tocPage() -> Page {
+  var lines = ["- name: Overview", "  href: index.md"]
+
+  for area in Catalog.AREA_ORDER {
+    lines = lines.push("- name: " + Fault.areaSpec(area).label).push("  items:")
+
+    for code in Fault.inArea(area) {
+      lines = lines.push("    - name: " + quoted(Fault.id(code) + " " + Fault.spec(code).title)).push("      href: " + Fault.id(code) + ".md")
+    }
+  }
+
+  Page{path: "toc.yml", body: lines.join("\n") + "\n"}
+}
+
+/// Every page of the error reference: the index, the navigation, and one page per code.
+///
+/// @returns the pages, index first
+export fn pages() -> Array[Page] {
+  var out = [indexPage(), tocPage()]
+
+  for code in Catalog.ERROR_ORDER { out = out.push(errorPage(code)) }
+
+  out
+}

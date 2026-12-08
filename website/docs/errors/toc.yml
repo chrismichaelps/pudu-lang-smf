@@ -1,0 +1,100 @@
+- name: Overview
+  href: index.md
+- name: Signals
+  items:
+    - name: "SMF0100 Cyclic computed signal"
+      href: SMF0100.md
+    - name: "SMF0101 Signal read after disposal"
+      href: SMF0101.md
+    - name: "SMF0102 Computed signal read after disposal"
+      href: SMF0102.md
+    - name: "SMF0103 Linked signal read after disposal"
+      href: SMF0103.md
+    - name: "SMF0104 Required input read before binding"
+      href: SMF0104.md
+- name: Dependency injection
+  items:
+    - name: "SMF0200 Circular dependency in injection"
+      href: SMF0200.md
+    - name: "SMF0201 No provider found"
+      href: SMF0201.md
+    - name: "SMF0202 Injector already destroyed"
+      href: SMF0202.md
+    - name: "SMF0210 Layer requirement not provided"
+      href: SMF0210.md
+    - name: "SMF0211 Circular layer graph"
+      href: SMF0211.md
+    - name: "SMF0212 Layer with an empty token"
+      href: SMF0212.md
+- name: Routing
+  items:
+    - name: "SMF0300 Invalid route path"
+      href: SMF0300.md
+    - name: "SMF0301 Invalid route parameter"
+      href: SMF0301.md
+    - name: "SMF0302 Invalid redirect target"
+      href: SMF0302.md
+    - name: "SMF0303 Duplicate route pattern"
+      href: SMF0303.md
+    - name: "SMF0304 Route tree too deep"
+      href: SMF0304.md
+    - name: "SMF0305 Route parameter bound twice"
+      href: SMF0305.md
+    - name: "SMF0310 Navigation refused by a guard"
+      href: SMF0310.md
+    - name: "SMF0311 Redirect loop"
+      href: SMF0311.md
+    - name: "SMF0312 Unsafe navigation target"
+      href: SMF0312.md
+    - name: "SMF0313 No route matches"
+      href: SMF0313.md
+    - name: "SMF0314 Route data failed to resolve"
+      href: SMF0314.md
+    - name: "SMF0315 Navigation failed"
+      href: SMF0315.md
+- name: Templates
+  items:
+    - name: "SMF0400 Duplicate track key"
+      href: SMF0400.md
+    - name: "SMF0401 Empty track key"
+      href: SMF0401.md
+- name: Security
+  items:
+    - name: "SMF0500 Unsafe URL"
+      href: SMF0500.md
+    - name: "SMF0501 Unsafe route path"
+      href: SMF0501.md
+    - name: "SMF0502 Unsafe HTTP target"
+      href: SMF0502.md
+    - name: "SMF0503 Unsafe element selector"
+      href: SMF0503.md
+    - name: "SMF0504 Unsafe inline style"
+      href: SMF0504.md
+    - name: "SMF0505 Unsafe attribute name"
+      href: SMF0505.md
+    - name: "SMF0506 Unsafe DOM identifier"
+      href: SMF0506.md
+    - name: "SMF0510 HTTP request URL rejected"
+      href: SMF0510.md
+    - name: "SMF0511 Default headers would leave the origin"
+      href: SMF0511.md
+- name: Views
+  items:
+    - name: "SMF0600 View did not settle in time"
+      href: SMF0600.md
+    - name: "SMF0601 View kept changing"
+      href: SMF0601.md
+- name: Components
+  items:
+    - name: "SMF0700 Invalid component selector"
+      href: SMF0700.md
+    - name: "SMF0701 Unsafe component host attribute"
+      href: SMF0701.md
+    - name: "SMF0702 Empty application name"
+      href: SMF0702.md
+    - name: "SMF0703 Unsafe brand link"
+      href: SMF0703.md
+    - name: "SMF0704 Invalid navigation item"
+      href: SMF0704.md
+    - name: "SMF0705 Invalid deferred block identifier"
+      href: SMF0705.md

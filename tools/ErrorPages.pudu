@@ -1,0 +1,30 @@
+/** @Tools.ErrorPages.Writer — writes the error reference pages rendered from the catalog, and removes pages for codes that no longer exist */
+module ErrorPages
+
+import Std.Io as Io
+import Std.Result as Result
+import ErrorPages.Render as Render
+
+/// Writes every page under `Render.OUTPUT` and deletes stale code pages; answers 1 when a file cannot be written.
+fn main() -> Int {
+  let pages = Render.pages()
+  let names = pages.map(|page: Render.Page| page.path)
+  let _ = Io.makeDirectory(Render.OUTPUT)
+
+  for existing in Result.unwrapOr(Io.list(Render.OUTPUT), []) {
+    if existing.endsWith(".md") && !names.contains(existing) {
+      let _ = Io.remove(Io.join(Render.OUTPUT, existing))
+    }
+  }
+
+  for page in pages {
+    if let Err(reason) = Io.write(Io.join(Render.OUTPUT, page.path), page.body) {
+      let _ = Io.writeErrorLine("cannot write " + page.path + ": " + reason)
+
+      return 1
+    }
+  }
+
+  let _ = Io.writeLine("wrote " + show(pages.length()) + " pages to " + Render.OUTPUT)
+  0
+}

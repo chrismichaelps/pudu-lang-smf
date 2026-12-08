@@ -18,6 +18,10 @@ tags: [moc]
 - [[src/tools/Smf/Unit]] — where one generated piece lives
 - [[src/tools/Smf/Workspace]] — the package the command runs in
 - [[src/tools/SmfTest]] — the smf command line suite
+- [[src/tools/ErrorPages]] — writes the error reference pages rendered from the catalog
+- [[src/tools/ErrorPages/Render]] — renders the error reference pages and their index and navigation
+- [[src/tools/ErrorPagesTest]] — checks the committed error reference against the catalog and explain text
+- [[src/tools/Smf/Explain]] — the text `smf explain` prints for one numbered error
 
 ## Referenced by
 
@@ -35,3 +39,7 @@ tags: [moc]
 [[src/tools/Smf/Plan]]
 [[src/tools/Smf/Blueprint]]
 [[src/tools/Smf/Constants]]
+[[src/tools/ErrorPages]]
+[[src/tools/ErrorPagesTest]]
+[[src/tools/ErrorPages/Render]]
+[[src/tools/Smf/Explain]]

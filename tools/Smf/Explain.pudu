@@ -1,0 +1,21 @@
+/** @Tools.Smf.Explain — the text `smf explain` prints for one numbered error */
+module Smf.Explain
+
+import PuduLangSmf.Constants.ErrorCatalog as Catalog
+import PuduLangSmf.Core.Fault as Fault
+
+/// The legacy line, or empty text for a code reported under no legacy name.
+fn legacyLine(spec: &Catalog.ErrorSpec) -> Str {
+  if spec.legacy.isEmpty() { "" } else { "Validation failures carry: " + spec.legacy.join(", ") + "\n\n" }
+}
+
+/// Describes `code`: its title, area, when it is reported, cause, fix, legacy codes, and reference page.
+///
+/// @param code catalogued error
+/// @returns the text to print
+export fn text(code: Catalog.ErrorCode) -> Str {
+  let spec = Fault.spec(code)
+  let area = Fault.areaSpec(spec.area).label
+
+  "{Fault.id(code)}: {spec.title}\n\n{area}, reported {Fault.phaseLabel(code)}.\n\nWhat happened\n  {spec.cause}\n\nHow to fix it\n  {spec.fix}\n\n{legacyLine(&spec)}Reference: {Fault.reference(code)}"
+}
