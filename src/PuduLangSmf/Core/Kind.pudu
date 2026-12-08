@@ -66,10 +66,21 @@ export type ParamSpec = { label: Str, rank: Int, accepts: Predicate[Str] }
 /// Accepts any non-empty segment.
 fn anyText(value: &Str) -> Bool { !value.isEmpty() }
 
-/// Accepts a decimal integer segment.
+/// Reads an integer written in its one canonical decimal form: an optional `-`, no `+`, no leading zeros, no `-0`, and within 64 bits.
+///
+/// @param value text to read
+/// @returns the integer, or `None` when the text is not exactly how that integer prints
+@since("0.1.2")
+export fn canonicalInt(value: &Str) -> Option[Int] {
+  let n = value.toInt() ?
+
+  if show(n) == *value { Some(n) } else { None }
+}
+
+/// Accepts a canonical decimal integer segment; self-contained because a predicate held in `PARAM_SPECS` runs without its module's other functions in scope.
 fn integral(value: &Str) -> Bool {
   match value.toInt() {
-    case Some(_) => true
+    case Some(n) => show(n) == *value
     case None => false
   }
 }

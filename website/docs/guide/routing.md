@@ -52,10 +52,10 @@ A pattern is split on `/`. Each segment is one of the following.
 | Static text | `users` | Exactly that text. |
 | Text parameter | `:name` or `:name<text>` | Any non-empty segment. |
 | Slug parameter | `:repo<slug>` | Lowercase letters, digits, and inner hyphens. |
-| Integer parameter | `:id<int>` | A decimal integer. |
+| Integer parameter | `:id<int>` | A canonical decimal integer, as described under [Parameter and query edge cases](#parameter-and-query-edge-cases). |
 | Rest | `**` as the last segment | Every remaining URL segment, joined with `/`. |
 
-Parameters are stored by name in `ctx.params`, read with `Map.getOr(&ctx.params, "id", "")`. The rest segment is stored under the key `"**"`. `Route.intParam(ctx, "id")` parses an integer parameter and returns `Option[Int]`.
+Parameters are stored by name in `ctx.params`, read with `Map.getOr(&ctx.params, "id", "")`. Parameter values are percent-decoded. The rest segment is stored under the key `"**"`, still percent-encoded. `Route.intParam(ctx, "id")` parses an integer parameter and returns `Option[Int]`, and it accepts only the canonical integer form.
 
 ```pudu
 let docs = Route.route("/files/**", "Files", fn(ctx: &Route.RouteContext) -> H.Node {
@@ -249,10 +249,34 @@ A redirect target is checked by `Security.isSafeRoutePath`, and a route that red
 
 ## Query strings
 
-The query string is split off before matching. `RoutePath.splitQuery` reads at most `Limits.MAX_QUERY_PAIRS` (64) `key=value` pairs. Pairs without exactly one `=`, or with an empty key, are ignored. The query map is available as `ctx.query`.
+The query string is split off before matching. `RoutePath.splitQuery` reads at most `Limits.MAX_QUERY_PAIRS` (64) pairs. The query map is available as `ctx.query`, with percent-decoded values and the first value of each repeated key.
 
 ```pudu
 let tab = Map.getOr(&ctx.query, "tab", "overview")
+```
+
+## Parameter and query edge cases
+
+Matching compares the decoded text of each segment, so `/users/%37` reaches `/users/:id<int>` with `id` set to `7`. The rules below decide which spellings a route accepts.
+
+- **Integers have one spelling.** `:id<int>` and `Route.intParam` accept only the canonical decimal form: an optional `-`, no leading zeros, no `+`, no `-0`, and a value within the 64-bit range. `/users/+7`, `/users/007`, `/users/-0`, and an out-of-range number do not match `:id<int>`. They fall through to a looser sibling such as `/users/:name`, or to no route. Each record then has one URL under the typed route, so caches and per-URL checks see one key for it.
+- **Decoding works one segment at a time.** An encoded `%2F` decodes inside one segment and never splits it. In a path, `+` stays a literal plus sign. In a query value, `+` is read as a space.
+- **The rest segment stays encoded.** A trailing `**` binds the remaining segments as written, joined with `/`, so a decoded slash in the tail never reads as a separator. Where you need the decoded text, pass the part to `Std.Url.decodeSegment`.
+- **Fragments never reach matching.** Everything after `#` is dropped before the query is read.
+- **The query starts at the first `?`.** A later `?` belongs to the value. Each pair splits at its first `=`, so `token=abc==` keeps `abc==`. A key with no `=` holds empty text, and an empty key is skipped.
+- **The first value wins.** For `?tab=a&tab=b`, `ctx.query` holds `a`. A later duplicate cannot replace a value that a guard already checked. Repeats and empty keys count toward the 64-pair limit.
+- **Parameter names are identifiers.** A name starts with a letter or `_` and continues with letters, digits, or `_`. `:**`, `::id`, `:2id`, and `:a-b` are malformed. A typed segment must have the exact shape `:name<kind>`, so `:id<int>>`, `:id<int>x`, and `:<int>` are malformed too.
+- **A name cannot be bound twice on one path.** A pattern such as `/a/:id/:id`, or a child that reuses a name its parent binds, is rejected with `SMF_ROUTE_SHADOWED_PARAM`. Sibling routes may reuse a name, because only one of them can match a URL.
+
+`Route.queryInt(ctx, name)` reads a query value under the same integer rule as `intParam`. It returns `None` when the key is absent or the value is not canonical.
+
+```pudu
+let search = Route.route("/search", "Search", fn(ctx: &Route.RouteContext) -> H.Node {
+  match Route.queryInt(ctx, "page") {
+    case Some(_) => H.p().says("Showing the requested page")
+    case None => H.p().says("Showing the first page")
+  }
+})
 ```
 
 ## Navigation outcomes
@@ -316,14 +340,15 @@ The router keeps `currentPath`, `activeParams`, and `activeData` as writable sig
 
 ## Validating a route table
 
-`Smf.validateRoutes` checks the eager route tree before it is mounted. It reports five groups of failures, each with a stable code.
+`Smf.validateRoutes` checks the eager route tree before it is mounted. It reports six groups of failures, each with a stable code.
 
 | Check | Code | Failure |
 | --- | --- | --- |
 | Paths | `SMF_ROUTE_PATH` | A path is unsafe or is not a safe in-app route path. |
-| Patterns | `SMF_ROUTE_PARAM` | A parameter kind is unknown, or `**` appears before the last segment. |
+| Patterns | `SMF_ROUTE_PARAM` | A parameter kind is unknown, a parameter name is not an identifier, or `**` appears before the last segment. |
 | Redirects | `SMF_ROUTE_REDIRECT` | A redirect target is unsafe or points at its own route. |
 | Duplicates | `SMF_ROUTE_DUPLICATE` | Two siblings share the same pattern. |
+| Shadowing | `SMF_ROUTE_SHADOWED_PARAM` | A parameter name is bound twice along one route path. |
 | Depth | `SMF_ROUTE_DEPTH` | The tree nests deeper than `Limits.MAX_ROUTE_DEPTH` (16). |
 
 ```pudu
@@ -396,6 +421,8 @@ After the initial navigation, `legacy` is `Redirected("/orgs/acme/overview")`, a
 | `Route.childrenOf` | `Web.Route` | Returns the eager or lazily built children. |
 | `Route.isParent` | `Web.Route` | Reports whether a route has children. |
 | `Route.intParam` | `Web.Route` | Reads an integer parameter as `Option[Int]`. |
+| `Route.queryInt` | `Web.Route` | Reads a query value as `Option[Int]` under the same canonical rule. |
+| `Kind.canonicalInt` | `Core.Kind` | Reads one canonical integer; the rule behind `:id<int>`, `intParam`, and `queryInt`. |
 | `RoutePath.splitQuery` | `Web.RoutePath` | Separates the path from the query map. |
 | `RoutePath.segmentsOf` | `Web.RoutePath` | Splits a path or pattern into its segments. |
 | `RoutePath.parseSegment` | `Web.RoutePath` | Parses one pattern segment into static, parameter, rest, or malformed. |
