@@ -75,6 +75,7 @@ Pure type aliases with no runtime behaviour. `Callback` is a zero-argument side-
 
 [[src/PuduLangSmf/Core/Background]]
 [[src/PuduLangSmf/Core/Security]]
+[[src/PuduLangSmf/Forms/FormFlow]]
 [[src/PuduLangSmf/Core/_MOC]]
 [[src/PuduLangSmf/App/PendingTasks]]
 [[src/PuduLangSmf/Di/Injector]]

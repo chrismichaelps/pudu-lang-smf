@@ -1,0 +1,253 @@
+/** @Test.FormFlow.Suite — verifies cross-field rules, disabled-field validity, async checks with stale results discarded, server failures, and submission */
+module PuduLangSmf.FormFlowTest
+
+import Std.Io as Io
+import Std.Result as Result
+import Std.Sync as Sync
+import Std.Test as Test
+import PuduLangSmf.Core.Security as Security
+import PuduLangSmf.Forms.FormFlow as FormFlow
+import PuduLangSmf.Forms.SignalForm as SignalForm
+import PuduLangSmf as Smf
+import PuduLangSmf.Testing.Fixtures as Fixtures
+import PuduLangValidator.Async as Async
+import PuduLangValidator.Result as Validation
+import PuduLangValidator.Rule as Rule
+import PuduLangValidator.Rules.Text as TextRules
+import PuduLangValidator.Validator as Validator
+
+/// Name the async check reports as already taken.
+const TAKEN: Str = "pudu"
+
+/** @Test.FormFlow.Signup — model of the form under test */
+type Signup = { name: Str, password: Str, confirm: Str }
+
+/** @Test.FormFlow.RuleFacts — cross-field and disabled-field validity */
+type RuleFacts = { mismatch: Array[Str], matched: Bool, disabledValid: Bool, disabledErrors: Array[Str], reenabled: Bool }
+
+/** @Test.FormFlow.CheckFacts — async check application, pending state, and stale results */
+type CheckFacts = {
+  applied: Bool,
+  takenErrors: Array[Str],
+  pendingDuring: Bool,
+  pendingAfter: Bool,
+  clearedByEdit: Array[Str],
+  staleApplied: Bool,
+  staleErrors: Array[Str],
+  supersededFirst: Bool,
+  supersededSecond: Bool
+}
+
+/** @Test.FormFlow.SubmitFacts — submission outcomes and their side effects */
+type SubmitFacts = {
+  invalid: FormFlow.SubmitOutcome,
+  invalidCalls: Int,
+  submitted: Bool,
+  rejected: FormFlow.SubmitOutcome,
+  serverErrors: Array[Str],
+  serverClearedByEdit: Array[Str],
+  accepted: FormFlow.SubmitOutcome,
+  acceptedCalls: Int,
+  submittingAfter: Bool,
+  reentrant: FormFlow.SubmitOutcome,
+  resetSubmitted: Bool,
+  resetValid: Bool
+}
+
+/// The synchronous rules: a name is required and the confirmation must match the password.
+fn rules() -> Validator.Validator[Signup] {
+  let named = Rule.build(Rule.withMessage(TextRules.notEmpty(Rule.ruleFor("name", |s: Signup| s.name)), "Name is required."))
+  let confirmed = Rule.build(Rule.withMessage(Rule.mustWith(Rule.ruleFor("confirm", |s: Signup| s.confirm), |s: Signup, c: Str| c == s.password), "Passwords must match."))
+
+  Security.schema([named, confirmed])
+}
+
+/// Answers whether `name` is still free.
+async fn nameFree(_root: Signup, name: Str) -> Bool { name != TAKEN }
+
+/// The async rules: the name must not be taken.
+fn remote() -> Async.AsyncValidator[Signup] {
+  Async.add(Async.create(), Async.mustAsync("name", |s: Signup| s.name, nameFree, "Name is taken.", "Taken"))
+}
+
+/// A fresh form holding `model`.
+fn formOf(label: Str, model: Signup) -> SignalForm.SignalForm[Signup] {
+  let env = Smf.createEnvironment(label, [])
+
+  Smf.form(Smf.signal(&env, model), rules())
+}
+
+/// Replaces the name.
+fn rename(form: &SignalForm.SignalForm[Signup], name: Str) -> () {
+  SignalForm.updateField(form, "name", |s: Signup| Signup{..s, name: name})
+}
+
+/// Cross-field rules attach to their property, and a disabled field never counts.
+fn ruleSchema() -> Validator.Validator[RuleFacts] {
+  Security.schema([
+      Security.check("mismatch", |f: RuleFacts| f.mismatch, |e: Array[Str]| e == ["Passwords must match."], "CrossField", "A cross-field rule must report on its own property."),
+      Security.check("matched", |f: RuleFacts| f.matched, Fixtures.holds, "CrossFieldFixed", "Fixing the other field must clear the failure."),
+      Security.check("disabledValid", |f: RuleFacts| f.disabledValid, Fixtures.holds, "DisabledValid", "A disabled field must not block validity."),
+      Security.check("disabledErrors", |f: RuleFacts| f.disabledErrors, |e: Array[Str]| e.isEmpty(), "DisabledErrors", "A disabled field must report no errors."),
+      Security.check("reenabled", |f: RuleFacts| f.reenabled, Fixtures.fails, "Reenabled", "Enabling the field again must restore its failure.")
+    ])
+}
+
+/// Async checks apply their failures, report pending, and discard stale results.
+fn checkSchema() -> Validator.Validator[CheckFacts] {
+  Security.schema([
+      Security.check("applied", |f: CheckFacts| f.applied, Fixtures.holds, "Applied", "The latest check must apply its failures."),
+      Security.check("takenErrors", |f: CheckFacts| f.takenErrors, |e: Array[Str]| e == ["Name is taken."], "TakenErrors", "An async failure must surface on its field."),
+      Security.check("pendingDuring", |f: CheckFacts| f.pendingDuring, Fixtures.holds, "PendingDuring", "The form must report pending while a check runs."),
+      Security.check("pendingAfter", |f: CheckFacts| f.pendingAfter, Fixtures.fails, "PendingAfter", "The form must stop reporting pending once checks land."),
+      Security.check("clearedByEdit", |f: CheckFacts| f.clearedByEdit, |e: Array[Str]| e.isEmpty(), "ClearedByEdit", "Editing a field must drop its async failure."),
+      Security.check("staleApplied", |f: CheckFacts| f.staleApplied, Fixtures.fails, "StaleDiscarded", "A check overtaken by an edit must be discarded."),
+      Security.check("staleErrors", |f: CheckFacts| f.staleErrors, |e: Array[Str]| e.isEmpty(), "StaleErrors", "A discarded check must leave no failure."),
+      Security.check("supersededFirst", |f: CheckFacts| f.supersededFirst, Fixtures.fails, "SupersededFirst", "A check overtaken by a newer check must be discarded."),
+      Security.check("supersededSecond", |f: CheckFacts| f.supersededSecond, Fixtures.holds, "SupersededSecond", "The newer check must apply.")
+    ])
+}
+
+/// Submission refuses, rejects, accepts, and resets as specified.
+fn submitSchema() -> Validator.Validator[SubmitFacts] {
+  Security.schema([
+      Security.check("invalid", |f: SubmitFacts| f.invalid, |o: FormFlow.SubmitOutcome| o == FormFlow.Invalid(["name: Name is required."]), "Invalid", "An invalid form must be refused with its failures."),
+      Security.check("invalidCalls", |f: SubmitFacts| f.invalidCalls, |n: Int| n == 0, "NoCallWhenInvalid", "An invalid form must not run the action."),
+      Security.check("submitted", |f: SubmitFacts| f.submitted, Fixtures.holds, "Submitted", "A refused attempt must still mark the form submitted."),
+      Security.check("rejected", |f: SubmitFacts| f.rejected, |o: FormFlow.SubmitOutcome| o == FormFlow.Rejected(["name: Already registered."]), "Rejected", "Server failures must come back as a rejection."),
+      Security.check("serverErrors", |f: SubmitFacts| f.serverErrors, |e: Array[Str]| e == ["Already registered."], "ServerErrors", "Server failures must surface on their field."),
+      Security.check("serverClearedByEdit", |f: SubmitFacts| f.serverClearedByEdit, |e: Array[Str]| e.isEmpty(), "ServerCleared", "Editing a field must drop its server failure."),
+      Security.check("accepted", |f: SubmitFacts| f.accepted, |o: FormFlow.SubmitOutcome| o == FormFlow.Accepted, "Accepted", "A valid form whose action succeeds must be accepted."),
+      Security.check("acceptedCalls", |f: SubmitFacts| f.acceptedCalls, |n: Int| n == 2, "ActionRuns", "The action must run once per admitted attempt."),
+      Security.check("submittingAfter", |f: SubmitFacts| f.submittingAfter, Fixtures.fails, "NotSubmitting", "The form must stop submitting once the action answers."),
+      Security.check("reentrant", |f: SubmitFacts| f.reentrant, |o: FormFlow.SubmitOutcome| o == FormFlow.Busy, "Reentrant", "A submit during a submit must be refused as busy."),
+      Security.check("resetSubmitted", |f: SubmitFacts| f.resetSubmitted, Fixtures.fails, "ResetSubmitted", "Reset must clear the submitted flag."),
+      Security.check("resetValid", |f: SubmitFacts| f.resetValid, Fixtures.fails, "ResetValid", "Reset must restore the initial, invalid model.")
+    ])
+}
+
+/// Verifies cross-field rules and disabled-field validity.
+fn checkRules() -> Bool {
+  let form = formOf("form-rules", Signup{name: "ada", password: "a", confirm: "b"})
+  let mismatch = SignalForm.field(&form, "confirm").errors
+  SignalForm.updateField(&form, "password", |s: Signup| Signup{..s, password: "b"})
+  let matched = SignalForm.isValid(&form)
+  SignalForm.updateField(&form, "password", |s: Signup| Signup{..s, password: "c"})
+  SignalForm.setDisabled(&form, "confirm", true)
+  let disabledValid = SignalForm.isValid(&form)
+  let disabledErrors = SignalForm.field(&form, "confirm").errors
+  SignalForm.setDisabled(&form, "confirm", false)
+  let facts = RuleFacts{mismatch, matched, disabledValid, disabledErrors, reenabled: SignalForm.isValid(&form)}
+
+  Validator.validate(&ruleSchema(), facts).isValid
+}
+
+/// Verifies async checks: applied failures, pending state, edits clearing failures, and stale results.
+async fn checkAsyncChecks() -> Bool {
+  let form = formOf("form-async", Signup{name: TAKEN, password: "a", confirm: "a"})
+  let seenPending = Sync.cell(false)
+  let observed = form
+  let probing = Async.add(Async.create(), Async.mustAsync("name", |s: Signup| s.name, async fn(_root: Signup, _name: Str) -> Bool {
+        let _ = Sync.set(&seenPending, SignalForm.pending(&observed))
+
+        true
+      }, "unused", "Probe"))
+  let _ = FormFlow.checkAsync(&form, &probing).await
+  let applied = FormFlow.checkAsync(&form, &remote()).await
+  let takenErrors = SignalForm.field(&form, "name").errors
+  let pendingAfter = SignalForm.pending(&form)
+  rename(&form, "ada")
+  let clearedByEdit = SignalForm.field(&form, "name").errors
+  let editing = form
+  let interrupted = Async.add(Async.create(), Async.mustAsync("name", |s: Signup| s.name, async fn(_root: Signup, _name: Str) -> Bool {
+        rename(&editing, "grace")
+
+        false
+      }, "Stale failure.", "Stale"))
+  let staleApplied = FormFlow.checkAsync(&form, &interrupted).await
+  let staleErrors = SignalForm.field(&form, "name").errors
+  let racing = form
+  let overtaken = Async.add(Async.create(), Async.mustAsync("name", |s: Signup| s.name, async fn(_root: Signup, _name: Str) -> Bool {
+        let _ = FormFlow.checkAsync(&racing, &remote()).await
+
+        false
+      }, "Overtaken failure.", "Overtaken"))
+  let supersededFirst = FormFlow.checkAsync(&form, &overtaken).await
+  let facts = CheckFacts {
+    applied,
+    takenErrors,
+    pendingDuring: Result.unwrapOr(Sync.get(&seenPending), false),
+    pendingAfter,
+    clearedByEdit,
+    staleApplied,
+    staleErrors,
+    supersededFirst,
+    supersededSecond: SignalForm.field(&form, "name").errors.isEmpty()
+  }
+
+  Validator.validate(&checkSchema(), facts).isValid
+}
+
+/// Verifies submission outcomes, server failures, re-entrancy, and reset.
+fn checkSubmit() -> Bool {
+  let form = formOf("form-submit", Signup{name: "", password: "a", confirm: "a"})
+  let calls = Sync.counter(0)
+  let refuse = fn(_s: Signup) -> Result[(), Array[Validation.Failure]] {
+    let _ = Sync.increment(&calls, 1)
+
+    Err([FormFlow.serverFailure("name", "Already registered.")])
+  }
+  let invalid = FormFlow.submit(&form, refuse)
+  let invalidCalls = Result.unwrapOr(Sync.count(&calls), 0)
+  let submitted = SignalForm.wasSubmitted(&form)
+  rename(&form, "ada")
+  let rejected = FormFlow.submit(&form, refuse)
+  let serverErrors = SignalForm.field(&form, "name").errors
+  rename(&form, "grace")
+  let serverClearedByEdit = SignalForm.field(&form, "name").errors
+  let inner = Sync.cell(FormFlow.Accepted)
+  let nested = form
+  let accept = fn(_s: Signup) -> Result[(), Array[Validation.Failure]] {
+    let _ = Sync.increment(&calls, 1)
+    let _ = Sync.set(&inner, FormFlow.submit(&nested, refuse))
+
+    Ok(())
+  }
+  let accepted = FormFlow.submit(&form, accept)
+  let acceptedCalls = Result.unwrapOr(Sync.count(&calls), 0)
+  let submittingAfter = SignalForm.isSubmitting(&form)
+  SignalForm.reset(&form)
+  let facts = SubmitFacts {
+    invalid,
+    invalidCalls,
+    submitted,
+    rejected,
+    serverErrors,
+    serverClearedByEdit,
+    accepted,
+    acceptedCalls,
+    submittingAfter,
+    reentrant: Result.unwrapOr(Sync.get(&inner), FormFlow.Accepted),
+    resetSubmitted: SignalForm.wasSubmitted(&form),
+    resetValid: SignalForm.isValid(&form)
+  }
+
+  Validator.validate(&submitSchema(), facts).isValid
+}
+
+/// Runs the form flow suite.
+async fn main() -> Int {
+  let asyncChecks = checkAsyncChecks().await
+  let checks = Test.suite("FormFlow", &[
+      Test.that("Cross-field rules report on their property and disabled fields never count", checkRules()),
+      Test.that("Async checks apply the latest result, report pending, and discard stale results", asyncChecks),
+      Test.that("Submission refuses busy or invalid forms, applies server failures, and resets", checkSubmit())
+    ])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}

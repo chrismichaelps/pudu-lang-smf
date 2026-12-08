@@ -1,0 +1,105 @@
+/** @Smf.Forms.FormFlow — async checks, server failures, and submission for a SignalForm */
+@since("0.1.2")
+@unstable("signal-forms")
+module PuduLangSmf.Forms.FormFlow
+
+import PuduLangSmf.Core.Callback {Mapper}
+import PuduLangSmf.Forms.SignalForm as SignalForm
+import PuduLangSmf.Signals.Signal as Signal
+import PuduLangValidator.Async as Async
+import PuduLangValidator.Result as Validation
+
+/** @Smf.Forms.FormFlow.SubmitOutcome — what one submit attempt did
+ *
+ * `Accepted` ran the action and it succeeded. `Invalid` refused before the action because the form has
+ * failures. `Rejected` ran the action and it reported failures, now applied to the form. `Busy` refused
+ * because an async check or another submit was still running. The arrays hold `"property: message"` text.
+ */
+
+@since("0.1.2")
+@unstable("signal-forms")
+export type SubmitOutcome = Accepted | Invalid(Array[Str]) | Rejected(Array[Str]) | Busy
+
+/// Runs `validator` against the current model and applies its failures, unless a newer edit or check started meanwhile.
+///
+/// The form reports `pending` until the check lands. Only the latest check's failures are applied: an edit or
+/// a newer check started while this one ran discards its result, so a slow answer about an old value never
+/// overwrites a newer one.
+///
+/// @param form      form whose model is checked
+/// @param validator async rules run against a snapshot of the model
+/// @returns `true` when this check's failures were applied, `false` when they were discarded
+@since("0.1.2")
+@unstable("signal-forms")
+export async fn checkAsync[T](form: &SignalForm.SignalForm[T], validator: &Async.AsyncValidator[T]) -> Bool {
+  let stamp = SignalForm.advance(form)
+  let snapshot = Signal.peek(&form.model)
+
+  Signal.update(&form.checking, |n: Int| n + 1)
+
+  let result = Async.validateAsync(validator, snapshot).await
+
+  Signal.update(&form.checking, |n: Int| n - 1)
+
+  if !SignalForm.isCurrent(form, stamp) { return false }
+
+  Signal.set(&form.asyncFailures, result.errors)
+
+  true
+}
+
+/// Applies failures a server reported; each stays until its field is edited, the form is reset, or new server failures replace them.
+///
+/// @param form     form receiving the failures
+/// @param failures failures keyed by the property they concern
+@since("0.1.2")
+@unstable("signal-forms")
+export fn setServerErrors[T](form: &SignalForm.SignalForm[T], failures: Array[Validation.Failure]) -> () {
+  Signal.set(&form.serverFailures, failures)
+}
+
+/// Builds a server failure for `property` with `message`.
+///
+/// @param property field the failure concerns
+/// @param message  text shown for the field
+/// @returns an error-severity failure without a code or state
+@since("0.1.2")
+@unstable("signal-forms")
+export fn serverFailure(property: Str, message: Str) -> Validation.Failure {
+  Validation.Failure{propertyName: property, errorMessage: message, errorCode: "", severity: Validation.Error, customState: ""}
+}
+
+/// Submits the form: refuses while busy or invalid, otherwise runs `action` on the model and applies any failures it reports.
+///
+/// The attempt marks the form submitted first, so views reveal every failure, including fields never touched.
+/// Server failures from an earlier attempt are cleared before the action runs, because the action answers
+/// for the value submitted now.
+///
+/// @param form   form to submit
+/// @param action sends the model and answers `Ok` or the failures it found
+/// @returns what the attempt did
+@since("0.1.2")
+@unstable("signal-forms")
+export fn submit[T](form: &SignalForm.SignalForm[T], action: Mapper[T, Result[(), Array[Validation.Failure]]]) -> SubmitOutcome {
+  Signal.set(&form.submitted, true)
+
+  if SignalForm.pending(form) || SignalForm.isSubmitting(form) { return Busy }
+
+  Signal.set(&form.serverFailures, [])
+
+  if !SignalForm.isValid(form) { return Invalid(SignalForm.errors(form)) }
+
+  Signal.set(&form.submitting, true)
+
+  let answer = action(Signal.peek(&form.model))
+
+  Signal.set(&form.submitting, false)
+
+  if let Err(found) = answer {
+    setServerErrors(form, found)
+
+    return Rejected(SignalForm.errors(form))
+  }
+
+  Accepted
+}

@@ -5,6 +5,14 @@ tags: [changelog]
 
 # Changelog
 
+## 2026-12-08 — Form Flow
+
+- New `Forms.FormFlow` (since 0.1.2): `checkAsync` runs an async validator against a snapshot of the model and applies its failures only while no edit or newer check has started; `setServerErrors` and `serverFailure` carry failures a server reports; `submit` returns a `SubmitOutcome` of `Accepted`, `Invalid`, `Rejected`, or `Busy`.
+- `Forms.SignalForm` (since 0.1.2) gains `advance`, `isCurrent`, `pending`, `wasSubmitted`, and `isSubmitting`. The record holds async failures, server failures, the checks in flight, a generation counter, and the submit flags.
+- `updateField` starts a new generation and drops the async and server failures of the edited property; `reset` clears async, server, and submitted state and starts a new generation.
+- `field`, `isValid`, and `errors` count synchronous, async, and server failures together, excluding failures of disabled fields and their nested paths. A disabled field reports no errors.
+- Cross-field rules built with `Rule.mustWith` and `equalToProperty` report on their own property; the new test `test/PuduLangSmf/FormFlowTest.pudu` pins this and the async, server, and submit behaviour.
+
 ## 2026-12-08 — Security Hardening
 
 - New `Core.UrlShape` (since 0.1.2): `isPlain` refuses surrounding whitespace and hidden characters, `isPublicTarget` accepts only relative paths and absolute http(s) targets on public hosts, `originOf` reads an origin, and `isCustomElementName` requires a hyphen and excludes the reserved SVG and MathML names.

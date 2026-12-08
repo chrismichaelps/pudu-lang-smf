@@ -62,6 +62,7 @@ The facade module `PuduLangSmf` re-exports the common entry points. It provides 
 
 | Module | Purpose |
 |---|---|
+| [PuduLangSmf.Forms.FormFlow](xref:PuduLangSmf.Forms.FormFlow) | Async checks, server failures, and submission for a SignalForm. |
 | [PuduLangSmf.Forms.SignalForm](xref:PuduLangSmf.Forms.SignalForm) | Schema-driven reactive forms backed by PuduLangValidator. |
 
 ## Resource
