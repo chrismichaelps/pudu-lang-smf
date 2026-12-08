@@ -1,0 +1,19 @@
+/** @Smf.Di.Diagnostics — stable text for dependency resolution errors */
+@since("0.1.2")
+module PuduLangSmf.Di.Diagnostics
+
+import PuduLangSmf.Constants.Codes as Codes
+import PuduLangSmf.Di.Injector as Injector
+
+/// Renders `err` as its stable diagnostic code followed by the token, path, or injector it names.
+///
+/// @param err resolution error to render
+/// @returns text such as `SMF_DI_CYCLE: a -> b -> a`
+@since("0.1.2")
+export fn describe(err: &Injector.DiError) -> Str {
+  match *err {
+    case Injector.NotFound(id) => Codes.DI_NOT_FOUND + ": " + id
+    case Injector.Cycle(path) => Codes.DI_CYCLE + ": " + path.join(" -> ")
+    case Injector.Destroyed(name) => Codes.DI_DESTROYED + ": " + name
+  }
+}

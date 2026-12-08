@@ -1,4 +1,4 @@
-/** @Test.TypedDi.Suite — verifies typed tokens end to end, per-layer factory scope, providedIn memoization, alias cycles, and concurrent resolution */
+/** @Test.TypedDi.Suite — verifies typed tokens end to end, per-layer factory scope, providedIn memoization, alias cycle paths, and concurrent resolution */
 module PuduLangSmf.TypedDiTest
 
 import Std.Concurrent as Concurrent
@@ -166,14 +166,14 @@ fn checkProvidedIn() -> Bool {
   Validator.validate(&schema, facts).isValid
 }
 
-/// Verifies alias cycles report `AliasCycle` instead of recursing.
+/// Verifies alias cycles report `Cycle` with the full alias path instead of recursing.
 fn checkAliasCycle() -> Bool {
   let aTok = Token.create[Str]("cycle.a", "A")
   let bTok = Token.create[Str]("cycle.b", "B")
   let env = Injector.createEnvironment("cycle", [Injector.useExisting(&aTok, &bTok), Injector.useExisting(&bTok, &aTok)])
 
   match Injector.inject(&env, &aTok) {
-    case Err(Injector.AliasCycle(_)) => true
+    case Err(Injector.Cycle(path)) => path == ["cycle.a", "cycle.b", "cycle.a"]
     case _ => false
   }
 }
@@ -225,7 +225,7 @@ fn main() -> Int {
       Test.that("record, integer, alias, and multi tokens resolve with their own types", checkTypedValues()),
       Test.that("factories resolve dependencies from their own layer", checkFactoryScope()),
       Test.that("providedIn memoizes per scope anchor and transient rebuilds", checkProvidedIn()),
-      Test.that("alias cycles report AliasCycle", checkAliasCycle()),
+      Test.that("alias cycles report Cycle with their path", checkAliasCycle()),
       Test.that("concurrent resolution never crosses values between injectors", checkConcurrentResolution()),
       Test.that("typed layers re-export built values", checkTypedLayer())
     ])

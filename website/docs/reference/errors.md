@@ -10,7 +10,16 @@ description: Every structured error variant, validation code, and runtime guard 
 | Variant | Cause | Fix |
 | --- | --- | --- |
 | `NotFound(tokenId)` | No provider for the token exists in the injector or any ancestor. | Add a provider to the environment or to an ancestor layer, or read the token with `Injector.injectOptional` when absence is expected. |
-| `AliasCycle(tokenId)` | A chain of `Injector.useExisting` aliases is deeper than `Limits.MAX_ALIAS_DEPTH` (16). This usually means two aliases point at each other. | Point each alias at a token that has a value or factory provider. |
+| `Cycle(path)` | Resolution loops back on itself. The path lists the tokens in order, such as `["a", "b", "a"]`. This covers `Injector.useExisting` alias loops and factories that inject a token leading back to themselves. The whole top-level request fails, and no factory in it keeps the value it built. | Point each alias at a token that has a value or factory provider, and break any factory loop. A fallback inside the loop never reaches the caller. |
+| `Destroyed(injectorName)` | A lookup was made from an injector after `Injector.destroy` ran on it or on an ancestor. | Stop resolving from torn-down injectors, or check `DestroyRef.isDestroyed` before reuse. |
+
+`Diagnostics.describe(&err)`, from `PuduLangSmf.Di.Diagnostics`, renders a `DiError` as text. The codes below are constants in `PuduLangSmf.Constants.Codes`.
+
+| Code | Variant | Rendered text |
+| --- | --- | --- |
+| `SMF_DI_NOT_FOUND` (`Codes.DI_NOT_FOUND`) | `NotFound(tokenId)` | `SMF_DI_NOT_FOUND: <id>` |
+| `SMF_DI_CYCLE` (`Codes.DI_CYCLE`) | `Cycle(path)` | `SMF_DI_CYCLE: a -> b -> a` |
+| `SMF_DI_DESTROYED` (`Codes.DI_DESTROYED`) | `Destroyed(injectorName)` | `SMF_DI_DESTROYED: <injector name>` |
 
 ## Service layers (`LayerError`)
 
@@ -119,7 +128,8 @@ fn readPrice(inj: &Injector.Injector, priceTok: &Token.InjectionToken[Int]) -> I
   match Injector.inject(inj, priceTok) {
     case Ok(price) => price
     case Err(Injector.NotFound(_)) => 0
-    case Err(Injector.AliasCycle(_)) => 0
+    case Err(Injector.Cycle(_)) => 0
+    case Err(Injector.Destroyed(_)) => 0
   }
 }
 ```
