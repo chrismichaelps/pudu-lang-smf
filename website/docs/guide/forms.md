@@ -131,11 +131,11 @@ SignalForm.setHidden(&form, "name", false)
 A disabled or readonly field ignores `updateField`, so its model value does not change and it does not become dirty. The difference is in the view: a disabled field is typically greyed out, while a readonly field is shown as plain text. `setHidden` only records the flag. Your view decides what to do with it.
 
 > [!NOTE]
-> Validity is computed for the whole model. `SignalForm.isValid` and the `errors` list do not skip disabled, readonly, or hidden fields. If a field should not block submission while it is disabled, make the rule itself accept that state.
+> A disabled field reports no errors, and its failures do not count toward `isValid` or the `errors` list, so it never blocks submission. Its rules still run, and its failures count again as soon as the field is enabled. Readonly and hidden fields still count toward validity.
 
 ## Resetting the form
 
-`SignalForm.reset` sets the model back to the value it had when the form was created, and clears the touched and dirty sets:
+`SignalForm.reset` sets the model back to the value it had when the form was created. It clears the touched and dirty sets, the async and server failures, and the submitted flag, and it discards any async check still in flight:
 
 ```pudu
 SignalForm.reset(&form)
@@ -164,13 +164,65 @@ let submittable = SignalForm.isValid(&form)        // false until the name passe
 
 On submit, check `SignalForm.isValid` before reading the model. Read the model through `form.model` with `Signal.get`, and only send it when the check passes.
 
+## Async checks and submission
+
+Rules that need a server, such as checking whether a name is taken, go in an async validator from `PuduLangValidator.Async`. Run it with `FormFlow.checkAsync`, which lives in the `PuduLangSmf.Forms.FormFlow` module:
+
+```pudu
+import PuduLangSmf.Forms.FormFlow as FormFlow
+import PuduLangValidator.Async as Async
+import PuduLangValidator.Result as Validation
+
+async fn nameFree(_root: Profile, name: Str) -> Bool { name != "pudu" }
+
+fn remote() -> Async.AsyncValidator[Profile] {
+  Async.add(Async.create(), Async.mustAsync("name", |p: Profile| p.name, nameFree, "Name is taken.", "Taken"))
+}
+
+let applied = FormFlow.checkAsync(&form, &remote()).await // true when the failures were applied
+let checking = SignalForm.pending(&form)                  // false once the check has landed
+```
+
+While a check runs, `SignalForm.pending` is `true`. The check's failures are applied only if no edit and no newer check started in the meantime. An edit discards the result, so a slow answer about an old value never overwrites a newer one.
+
+`FormFlow.submit` sends the model through an action that returns `Ok(())` or an `Err` listing the failures the server found:
+
+```pudu
+fn register(p: Profile) -> Result[(), Array[Validation.Failure]] {
+  if p.name == "pudu" {
+    Err([FormFlow.serverFailure("name", "Already registered.")])
+  } else {
+    Ok(())
+  }
+}
+
+match FormFlow.submit(&form, register) {
+  case FormFlow.Accepted => showDone()
+  case FormFlow.Invalid(messages) => showSummary(messages)
+  case FormFlow.Rejected(messages) => showSummary(messages)
+  case FormFlow.Busy => retryLater()
+}
+```
+
+`submit` returns one of four outcomes:
+
+| Outcome | Meaning |
+| --- | --- |
+| `Accepted` | The form was valid and the action returned `Ok`. |
+| `Invalid(messages)` | The form had failures, so the action did not run. The messages are `"property: message"` strings. |
+| `Rejected(messages)` | The action returned `Err`. Its failures are now on their fields, and the messages list the form's errors. |
+| `Busy` | A check was pending or another submit was running. The action did not run, and the caller decides whether to retry. |
+
+Every attempt marks the form submitted, so views can show failures on fields the user never touched. Server failures from an earlier attempt are cleared before the action runs. A server failure stays on its field until that field is edited or the form is reset.
+
 ## Common mistakes
 
 - **Showing errors before the user has interacted.** Validity is true or false from the start, so a field with no input is already invalid. Gate error display on `touched`, not on validity alone.
 - **Forgetting the property name.** `Rule.ruleFor` takes a string that must match the name you pass to `SignalForm.field`. A mismatch means the field never reports errors.
 - **Editing the model signal directly.** A direct write to the model bypasses dirty tracking. Use `SignalForm.updateField` for user edits.
-- **Relying on disabled fields to skip validation.** Disabled fields still count toward `isValid`. Make the rule accept the state if that is the intent.
+- **Expecting a disabled field to still block submission.** A disabled field reports no errors and does not count toward `isValid`. Enable the field again to restore its failures.
 - **Expecting reset to clear layout flags.** `reset` clears edit state only. Call `setDisabled`, `setReadonly`, or `setHidden` again if you need different interaction state.
+- **Calling the action directly instead of through `submit`.** Only `FormFlow.submit` marks the form submitted, refuses while busy, and applies the server failures it returns.
 
 ## Next steps
 
