@@ -46,8 +46,8 @@ The rendered host element carries `data-smf-component="product-card"`. Use `card
 
 The function never hangs. It returns one of two errors instead:
 
-- `Err("pending work did not finish within N ms")` when work opened by an initializer, component, or hook is still running after the wait.
-- `Err("the view kept changing after 8 passes")` when the view keeps re-rendering and does not settle.
+- `Err("SMF0600: View did not settle in time: pending work still open after N ms. See https://www.pudu-lang-smf.dev/errors/SMF0600")` when work opened by an initializer, component, or hook is still running after the wait.
+- `Err("SMF0601: View kept changing: still changing after 8 passes. See https://www.pudu-lang-smf.dev/errors/SMF0601")` when the view keeps re-rendering and does not settle.
 
 Hooks that run on every tick do not block settling. A hook that changes a signal the root reads does, until that change has been rendered. Tracked resource loads count as pending work, so the page is captured after they finish. See [Application Lifecycle](application.md) for the view, the services, and teardown.
 
@@ -190,7 +190,7 @@ The bridge exposes `reveal` and `hydrate` on `window.__smf`. A `When` block stay
 
 ### Validating a block
 
-`Defer.validateSpec` and `Smf.validateDefer` run a `PuduLangValidator` schema over the block. The schema checks that `id` is a safe DOM identifier that does not clobber an existing name. A failing check reports the code `SMF_DEFER_ID`.
+`Defer.validateSpec` and `Smf.validateDefer` run a `PuduLangValidator` schema over the block. The schema checks that `id` is a safe DOM identifier that does not clobber an existing name. A failing check reports the code `SMF_DEFER_ID`, which is `SMF0705` in the [error reference](../errors/index.md).
 
 ## The bridge script
 

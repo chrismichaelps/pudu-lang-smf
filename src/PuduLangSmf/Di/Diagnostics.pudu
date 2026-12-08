@@ -1,0 +1,40 @@
+/** @Smf.Di.Diagnostics — numbered faults and stable text for dependency resolution and service layer errors */
+@since("0.1.2")
+module PuduLangSmf.Di.Diagnostics
+
+import PuduLangSmf.Constants.ErrorCatalog as Catalog
+import PuduLangSmf.Core.Fault as Fault
+import PuduLangSmf.Di.Injector as Injector
+import PuduLangSmf.Di.Layer as Layer
+
+/// The catalogued fault behind a resolution error, with the token, path, or injector it names as detail.
+///
+/// @param err resolution error to classify
+/// @returns `SMF0201` for a missing provider, `SMF0200` for a cycle, or `SMF0202` for a destroyed injector
+@since("0.1.2")
+export fn fault(err: &Injector.DiError) -> Fault.Fault {
+  match *err {
+    case Injector.NotFound(id) => Fault.fault(Catalog.ProviderNotFound, id)
+    case Injector.Cycle(path) => Fault.fault(Catalog.InjectionCycle, path.join(" -> "))
+    case Injector.Destroyed(name) => Fault.fault(Catalog.InjectorDestroyed, name)
+  }
+}
+
+/// Renders `err` as its numbered code, title, the token, path, or injector it names, and its reference page.
+///
+/// @param err resolution error to render
+/// @returns text such as `SMF0200: Circular dependency in injection: a -> b -> a. See https://www.pudu-lang-smf.dev/errors/SMF0200`
+@since("0.1.2")
+export fn describe(err: &Injector.DiError) -> Str { Fault.describe(&fault(err)) }
+
+/// The catalogued fault behind a service layer error.
+///
+/// @param err layer validation or build error to classify
+/// @returns `SMF0210` for a requirement no layer provides, or `SMF0211` for a circular graph
+@since("0.1.2")
+export fn layerFault(err: &Layer.LayerError) -> Fault.Fault {
+  match *err {
+    case Layer.MissingRequirement(service, missing) => Fault.fault(Catalog.LayerMissingRequirement, service + " requires " + missing)
+    case Layer.CyclicLayer(token) => Fault.fault(Catalog.LayerCycle, token)
+  }
+}

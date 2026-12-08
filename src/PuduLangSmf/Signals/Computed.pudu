@@ -2,15 +2,17 @@
 @since("0.1.0")
 module PuduLangSmf.Signals.Computed
 
+import Std.Result as Result
 import Std.Sync as Sync
+import PuduLangSmf.Constants.ErrorCatalog as Catalog
 import PuduLangSmf.Core.Callback {Equality, Thunk}
 import PuduLangSmf.Core.Epoch as Epoch
+import PuduLangSmf.Core.Fault as Fault
 import PuduLangSmf.Signals.Signal as Signal
 
 /** @Smf.Signals.Computed.Cache — internal memoization state of a Computed[T] */
 type Cache[T] = {
   initialized: Bool,
-  computing: Bool,
   value: Option[T],
   version: Int,
   lastCleanEpoch: Int,
@@ -22,6 +24,7 @@ type Cache[T] = {
  * @field id     unique producer identifier allocated by the runtime
  * @field rt     runtime owning the computed's dependency clock
  * @field cache  memoized value, version, and dependency stamps
+ * @field busy   1 while a derivation of this computed is running, 0 otherwise
  * @field derive pure derivation evaluated on demand
  * @field equal  comparator deciding whether a recomputation changed the value
  */
@@ -31,6 +34,7 @@ export type Computed[T] = {
   id: Int,
   rt: Epoch.Runtime,
   cache: Sync.Cell[Cache[T]],
+  busy: Sync.AtomicInt,
   derive: Thunk[T],
   equal: Equality[T]
 }
@@ -58,14 +62,29 @@ export fn create[T](rt: &Epoch.Runtime, derive: Thunk[T]) -> Computed[T] {
 export fn createWith[T](rt: &Epoch.Runtime, derive: Thunk[T], equal: Equality[T]) -> Computed[T] {
   let init: Cache[T] = Cache {
     initialized: false,
-    computing: false,
     value: None,
     version: 0,
     lastCleanEpoch: 0,
     deps: []
   }
 
-  Computed{id: Epoch.allocId(rt), rt: *rt, cache: Sync.cell(init), derive: derive, equal: equal}
+  Computed{id: Epoch.allocId(rt), rt: *rt, cache: Sync.cell(init), busy: Sync.atomicInt(0), derive: derive, equal: equal}
+}
+
+/** @Smf.Signals.Computed.DeriveScope — clears a computed's busy flag when its derivation ends
+ *
+ * Dropping runs on normal exit and while a panic unwinds, so a failed derivation leaves the computed readable.
+ *
+ * @field busy busy flag of the deriving computed
+ */
+
+type DeriveScope = { busy: Sync.AtomicInt }
+
+impl Drop for DeriveScope {
+  /// Marks the derivation finished.
+  fn drop(self: &mut Self) -> () {
+    let _ = Sync.atomicIntStore(&self.busy, 0)
+  }
 }
 
 /// Stamp recorded for a dependency written while its computed was deriving; it never matches a real version.
@@ -107,10 +126,10 @@ fn needsRecompute[T](rt: &Epoch.Runtime, cache: &Cache[T]) -> Bool {
 export fn peek[T](comp: &Computed[T]) -> T {
   let cur = match Sync.get(&comp.cache) {
     case Ok(c) => c
-    case Err(_) => panic("PuduLangSmf.Signals.Computed: computed cache was disposed")
+    case Err(_) => Fault.raise(Catalog.ComputedDisposed, "")
   }
 
-  if cur.computing { panic("PuduLangSmf.Signals.Computed: cyclic dependency detected in computed signal") }
+  if Result.unwrapOr(Sync.atomicIntLoad(&comp.busy), 0) == 1 { Fault.raise(Catalog.ComputedCycle, "computed #" + show(comp.id)) }
 
   if !needsRecompute(&comp.rt, &cur) {
     let refreshed = Cache{..cur, lastCleanEpoch: Epoch.current(&comp.rt)}
@@ -119,7 +138,8 @@ export fn peek[T](comp: &Computed[T]) -> T {
     if let Some(v) = cur.value { return v }
   }
 
-  let _ = Sync.set(&comp.cache, Cache{..cur, computing: true})
+  let _ = Sync.atomicIntStore(&comp.busy, 1)
+  let _derive = DeriveScope{busy: comp.busy}
   let startEpoch = Epoch.current(&comp.rt)
   let captured = Epoch.capture(&comp.rt, comp.derive)
   let nextVal = captured[0]
@@ -139,7 +159,6 @@ export fn peek[T](comp: &Computed[T]) -> T {
   let nextVer = if unchanged { cur.version } else { nowEpoch }
   let stored = Cache {
     initialized: true,
-    computing: false,
     value: Some(nextVal),
     version: nextVer,
     lastCleanEpoch: startEpoch,

@@ -81,7 +81,8 @@ The `optional` flag and a default factory interact. A token created with `Token.
 match Injector.inject(&env, &apiTok) {
   case Ok(url) => connect(url)
   case Err(Injector.NotFound(id)) => reportMissing(id)
-  case Err(Injector.AliasCycle(id)) => reportCycle(id)
+  case Err(Injector.Cycle(path)) => reportCycle(path)
+  case Err(Injector.Destroyed(name)) => reportTornDown(name)
 }
 ```
 

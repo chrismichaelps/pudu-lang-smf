@@ -8,6 +8,7 @@ export const DEFAULT_HISTORY_LIMIT: Int = 64
 
 /// Maximum alias resolution depth inside an injector before aborting.
 @since("0.1.0")
+@deprecated("0.1.2", "Dependency resolution bounds cycles by its resolution path, so no depth limit is read.")
 export const MAX_ALIAS_DEPTH: Int = 16
 
 /// HTML data attribute carrying the serialized hydration state script tag.
@@ -90,6 +91,30 @@ export const CANCEL_ABORTED: Str = "aborted"
 @since("0.1.0")
 export const CANCEL_DEACTIVATED: Str = "deactivated"
 
+/// Reason a navigation reports when a resolver's thread fails before returning.
+@since("0.1.2")
+export const RESOLVER_FAILED: Str = "resolver-failed"
+
+/// Prefix of the reason a navigation reports when an activation guard refuses it; the route path follows.
+@since("0.1.2")
+export const REJECT_ENTER: Str = "canActivate:"
+
+/// Prefix of the reason a navigation reports when a leave guard refuses it; the route path follows.
+@since("0.1.2")
+export const REJECT_LEAVE: Str = "canDeactivate:"
+
+/// Prefix of the reason a navigation reports when its target fails the safe route path check; the target follows.
+@since("0.1.2")
+export const REJECT_UNSAFE_URL: Str = "unsafe-url:"
+
+/// Prefix of the reason a navigation reports after too many redirects; the last target follows.
+@since("0.1.2")
+export const REJECT_REDIRECT_LOOP: Str = "redirect-loop:"
+
+/// Reason a background navigation reports when its thread fails before producing an outcome.
+@since("0.1.2")
+export const REJECT_NAVIGATION_FAILED: Str = "navigation-failed"
+
 /// Most `key=value` query pairs read from one URL; later pairs are ignored.
 @since("0.1.0")
 export const MAX_QUERY_PAIRS: Int = 64
@@ -129,3 +154,7 @@ export const MAX_ERROR_REPORTS: Int = 256
 /// Most tick-and-wait passes `View.renderToString` runs before it gives up on a view that keeps changing.
 @since("0.1.1")
 export const MAX_SETTLE_PASSES: Int = 8
+
+/// Custom element a component host renders as when its selector is refused; a valid custom element name, so the fallback passes the selector policy itself.
+@since("0.1.2")
+export const FALLBACK_SELECTOR: Str = "smf-host"

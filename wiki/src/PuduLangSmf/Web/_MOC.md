@@ -17,11 +17,14 @@ tags: [moc]
 - [[src/PuduLangSmf/Web/InspectorStyles]] — DevTools inspector stylesheet built strictly via Std.Web.Style
 - [[src/PuduLangSmf/Web/Route]] — declarative route definitions, nested and lazily built children, and the `RouteContext` each level receives
 - [[src/PuduLangSmf/Web/RouteCheck]] — declarative validation of an eager route tree before mounting
+- [[src/PuduLangSmf/Web/RouteData]] — runs route resolvers and typed loaders
 - [[src/PuduLangSmf/Web/RoutePath]] — pure URL splitting, typed pattern segments, specificity ranking, and route tree matching
 - [[src/PuduLangSmf/Web/Router]] — signal-driven router with cancellable, supersedable navigation, concurrent resolvers, and route DI
 - [[src/PuduLangSmf/Web/Template]] — template helpers: scoped bindings, class maps, guarded attributes, and the eager helpers `Flow` replaces (deprecated in 0.1.1)
 - [[src/PuduLangSmf/Web/View]] — a root component mounted into an application, re-rendered by ticks only when the signals it read changed
+- [[src/PuduLangSmf/Web/NavFault]] — the numbered fault behind a navigation that did not commit
 
 ## Referenced by
 
 [[src/_MOC]]
+[[src/PuduLangSmf/Web/NavFault]]

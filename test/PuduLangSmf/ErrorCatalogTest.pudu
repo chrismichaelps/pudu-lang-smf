@@ -1,0 +1,329 @@
+/** @Test.ErrorCatalog.Suite — numbered errors: catalog integrity, message format, lookup, real failures and outcomes, and parity with the codes the source emits */
+module PuduLangSmf.ErrorCatalogTest
+
+import Std.Concurrent as Concurrent
+import Std.Io as Io
+import Std.List as List
+import Std.Option as Option
+import Std.Path as Path
+import Std.Result as Result
+import Std.Set as Set
+import Std.Test as Test
+import PuduLangSmf.Constants.ErrorCatalog as Catalog
+import PuduLangSmf.Core.Fault as Fault
+import PuduLangSmf.Core.Security as Security
+import PuduLangSmf.Di.Diagnostics as Diagnostics
+import PuduLangSmf.Di.Layer as Layer
+import PuduLangSmf.Signals.Binding as Binding
+import PuduLangSmf as Smf
+import PuduLangSmf.Testing.Fixtures as Fixtures
+import PuduLangSmf.Web.Flow as Flow
+import PuduLangSmf.Web.NavFault as NavFault
+import PuduLangSmf.Web.Route as Route
+import PuduLangSmf.Web.Router as Router
+import PuduLangValidator.Result as Validation
+import PuduLangValidator.Validator as Validator
+
+/** @Test.ErrorCatalog.Facts — mismatch lists per area of the suite; every list is empty when the catalog holds */
+type Facts = {
+  integrity: Array[Str],
+  messages: Array[Str],
+  lookups: Array[Str],
+  failures: Array[Str],
+  outcomes: Array[Str],
+  parity: Array[Str]
+}
+
+/// Lookup inputs and the printed code each must find, or `-` for none.
+const LOOKUP_CASES: Array[(Str, Str)] = [
+  ("SMF0201", "SMF0201"),
+  ("smf0201", "SMF0201"),
+  ("  SMF0100\n", "SMF0100"),
+  ("SMF_DI_NOT_FOUND", "-"),
+  ("SMF_LAYER_ACYCLIC", "SMF0211"),
+  ("SMF_URL_SHAPE", "SMF0500"),
+  ("SMF_DOM_ID_HIDDEN", "SMF0506"),
+  ("SMF_ROUTE_SHADOWED_PARAM", "SMF0305"),
+  ("SMF_FLOW_EMPTY_KEY", "SMF0401"),
+  ("SMF201", "-"),
+  ("SMF02010", "-"),
+  ("SMF0999", "-"),
+  ("SMF-201", "-"),
+  ("SMF020a", "-"),
+  ("SMF_ROUTE", "-"),
+  ("smf_di_not_found", "-"),
+  ("", "-"),
+  ("ABC0201", "-")
+]
+
+/// Rule suffixes every security context reports under its prefix.
+const SECURITY_SUFFIXES: Array[Str] = ["_DENIED", "_INVALID", "_HIDDEN", "_SHAPE"]
+
+/// Every list in the facts is empty.
+fn schema() -> Validator.Validator[Facts] {
+  let none = |found: Array[Str]| found.isEmpty()
+
+  Security.schema([
+      Security.check("integrity", |f: Facts| f.integrity, none, "Integrity", "Every code must be unique, inside its area, ordered, and documented."),
+      Security.check("messages", |f: Facts| f.messages, none, "Messages", "Messages must follow the documented format."),
+      Security.check("lookups", |f: Facts| f.lookups, none, "Lookups", "Lookup must accept printed and legacy codes and refuse everything else."),
+      Security.check("failures", |f: Facts| f.failures, none, "Failures", "Real validation failures must resolve to their catalogued error."),
+      Security.check("outcomes", |f: Facts| f.outcomes, none, "Outcomes", "Runtime errors and outcomes must carry their catalogued error."),
+      Security.check("parity", |f: Facts| f.parity, none, "Parity", "The catalog and the codes the source emits must match.")
+    ])
+}
+
+/// Prints each mismatch under its area so a failing run names its cases.
+fn report(area: Str, found: Array[Str]) -> Array[Str] {
+  for line in found {
+    let _ = Io.writeErrorLine(area + ": " + line)
+  }
+
+  found
+}
+
+/// The printed code of an optional error, or `-`.
+fn printed(code: Option[Catalog.ErrorCode]) -> Str {
+  match code {
+    case Some(c) => Fault.id(c)
+    case None => "-"
+  }
+}
+
+/// Codes that are duplicated, outside their area's block, out of order, undocumented, or missing from the order.
+fn integrityMisses() -> Array[Str] {
+  var out: Array[Str] = []
+  var seen: Set[Int] = setOf([])
+  var last = 0
+
+  for code in Catalog.ERROR_ORDER {
+    let spec = Fault.spec(code)
+    let base = Fault.areaSpec(spec.area).base
+    let name = Fault.id(code)
+
+    if spec.number in seen { out = out.push(name + " is numbered twice") }
+    if spec.number < base || spec.number >= base + 100 { out = out.push(name + " lies outside its area") }
+    if spec.number <= last { out = out.push(name + " is out of order") }
+    if spec.title.isEmpty() || spec.cause.isEmpty() || spec.fix.isEmpty() { out = out.push(name + " is undocumented") }
+
+    seen = seen.insert(spec.number)
+    last = spec.number
+  }
+
+  if Catalog.ERROR_ORDER.length() != Catalog.ERROR_SPECS.size() { out = out.push("order and table differ in size") }
+
+  for area in Catalog.AREA_ORDER {
+    if Fault.inArea(area).isEmpty() { out = out.push(Fault.areaSpec(area).label + " has no codes") }
+  }
+
+  out
+}
+
+/// Panic text of a contained action, or `ok`.
+fn panicText(action: fn() -> ()) -> Str {
+  match Concurrent.contain(action) {
+    case Ok(_) => "ok"
+    case Err(Concurrent.Failed(msg)) => msg
+    case Err(other) => show(other)
+  }
+}
+
+/// Rendered messages that differ from the documented format.
+fn messageMisses() -> Array[Str] {
+  let page = "https://www.pudu-lang-smf.dev/errors/SMF0201"
+  let cases = [
+    (Fault.message(Catalog.ProviderNotFound, "svc.cart"), "SMF0201: No provider found: svc.cart. See " + page),
+    (Fault.message(Catalog.ProviderNotFound, ""), "SMF0201: No provider found. See " + page),
+    (Fault.message(Catalog.ProviderNotFound, "is it bound?"), "SMF0201: No provider found: is it bound? See " + page),
+    (Fault.describe(&Fault.fault(Catalog.ProviderNotFound, "a.")), "SMF0201: No provider found: a. See " + page),
+    (Fault.reference(Catalog.ComputedCycle), "https://www.pudu-lang-smf.dev/errors/SMF0100"),
+    (panicText(fn() -> () { Fault.raise(Catalog.ProviderNotFound, "svc.cart") }), "SMF0201: No provider found: svc.cart. See " + page)
+  ]
+  var out: Array[Str] = []
+
+  for c in cases {
+    if c[0] != c[1] { out = out.push(c[0] + " (want " + c[1] + ")") }
+  }
+
+  out
+}
+
+/// Lookup inputs whose result differs from the table.
+fn lookupMisses() -> Array[Str] {
+  var out: Array[Str] = []
+
+  for c in LOOKUP_CASES {
+    let found = printed(Fault.lookup(c[0]))
+
+    if found != c[1] { out = out.push(show(c[0]) + " => " + found + " (want " + c[1] + ")") }
+  }
+
+  out
+}
+
+/// The printed code of the first failure of a result, or `-` when it passed or names no catalogued error.
+fn firstCode(result: &Validation.ValidationResult) -> Str {
+  if result.errors.isEmpty() { return "-" }
+
+  printed(Fault.ofFailure(&result.errors[0]))
+}
+
+/// Real validator failures whose catalogued error differs from the expected one.
+fn failureMisses() -> Array[Str] {
+  let text = |pattern: Str| Route.route(pattern, "T", Fixtures.page("t"))
+  let cases = [
+    ("url", firstCode(&Smf.inspectSecurity(Security.UrlContext, "javascript:alert(1)")), "SMF0500"),
+    ("route", firstCode(&Smf.inspectSecurity(Security.RouteContext, "/a/../b")), "SMF0501"),
+    ("http", firstCode(&Smf.inspectSecurity(Security.HttpTargetContext, "http://169.254.169.254/")), "SMF0502"),
+    ("selector", firstCode(&Smf.inspectSecurity(Security.SelectorContext, "script")), "SMF0503"),
+    ("style", firstCode(&Smf.inspectSecurity(Security.StyleContext, "width: expression(1)")), "SMF0504"),
+    ("attr", firstCode(&Smf.inspectSecurity(Security.AttrNameContext, "onclick")), "SMF0505"),
+    ("domId", firstCode(&Smf.inspectSecurity(Security.DomIdContext, "__proto__")), "SMF0506"),
+    ("routePath", firstCode(&Smf.validateRoutes(&[text("no-slash")])), "SMF0300"),
+    ("duplicate", firstCode(&Smf.validateRoutes(&[text("/a"), text("/a")])), "SMF0303"),
+    ("shadowed", firstCode(&Smf.validateRoutes(&[text("/a/:id/:id")])), "SMF0305"),
+    ("duplicateKey", firstCode(&Flow.validateKeys(&["k", "k"])), "SMF0400"),
+    ("emptyKey", firstCode(&Flow.validateKeys(&[""])), "SMF0401"),
+    ("passing", firstCode(&Smf.inspectSecurity(Security.UrlContext, "/cart")), "-")
+  ]
+  var out: Array[Str] = []
+
+  for c in cases {
+    if c[1] != c[2] { out = out.push(c[0] + " => " + c[1] + " (want " + c[2] + ")") }
+  }
+
+  out
+}
+
+/// The printed code and detail of a navigation outcome's fault, or `-`.
+fn navCode(outcome: Router.NavOutcome) -> Str {
+  match NavFault.of(&outcome) {
+    case Some(f) => Fault.id(f.code) + "|" + f.detail
+    case None => "-"
+  }
+}
+
+/// Runtime errors and navigation outcomes whose catalogued error differs from the expected one.
+fn outcomeMisses() -> Array[Str] {
+  let env = Smf.createEnvironment("error-catalog", [])
+  let admin = Route.Route{..Route.route("/admin", "Admin", Fixtures.page("admin")), canActivate: [Fixtures.refuse]}
+  let router = Smf.createRouter(&env, [Route.route("/", "Home", Fixtures.page("home")), admin, Route.redirect("/a", "/b"), Route.redirect("/b", "/a")], "/")
+  let unbound = Binding.inputRequired[Str](&env.rt, "title")
+  let missing = Layer.MissingRequirement("svc.cart", "svc.db")
+  let cases = [
+    ("navigated", navCode(Router.navigate(&router, "/")), "-"),
+    ("guard", navCode(Router.navigate(&router, "/admin")), "SMF0310|canActivate:/admin"),
+    ("loop", navCode(Router.navigate(&router, "/a")), "SMF0311|/b"),
+    ("unsafe", navCode(Router.navigate(&router, "//evil.test")), "SMF0312|//evil.test"),
+    ("unmatched", navCode(Router.navigate(&router, "/nowhere")), "SMF0313|/nowhere"),
+    ("failed", navCode(Router.GuardRejected("navigation-failed")), "SMF0315|"),
+    ("resolve", navCode(Router.ResolveFailed("/x", "down")), "SMF0314|/x: down"),
+    ("cancelled", navCode(Router.Cancelled("/x")), "-"),
+    ("layer", Fault.describe(&Diagnostics.layerFault(&missing)).split(" See ")[0], "SMF0210: Layer requirement not provided: svc.cart requires svc.db."),
+    ("input", Result.unwrapOr(Result.swap(Binding.readInput(&unbound)), "").split(" See ")[0], "SMF0104: Required input read before binding: input 'title'.")
+  ]
+  var out: Array[Str] = []
+
+  for c in cases {
+    if c[1] != c[2] { out = out.push(c[0] + " => " + c[1] + " (want " + c[2] + ")") }
+  }
+
+  out
+}
+
+/// Every source file under a directory.
+fn sources(directory: Str) -> Array[Str] {
+  var found: Array[Str] = []
+
+  for path in List.sortBy(&Result.unwrapOr(Io.listPaths(directory), []), fn(left: Str, right: Str) -> Bool { left < right }) {
+    if path.endsWith(".pudu") {
+      found = found.push(path)
+    } else if !Path.nameOf(path).contains(".") {
+      found = found.concat(sources(path))
+    }
+  }
+
+  found
+}
+
+/// Whether `text` is written only in capitals and underscores.
+fn mnemonic(text: &Str) -> Bool {
+  for c in text.chars() {
+    if !((c >= 'A' && c <= 'Z') || c == '_') { return false }
+  }
+
+  true
+}
+
+/// Every `SMF_` string literal in the source tree, outside the catalog itself.
+fn emitted() -> Set[Str] {
+  var names: Set[Str] = setOf([])
+
+  for path in sources("src") {
+    if !path.endsWith("ErrorCatalog.pudu") {
+      let pieces = Result.unwrapOr(Io.read(path), "").split("\"")
+      var idx = 1
+
+      while idx < pieces.length() {
+        if pieces[idx].startsWith("SMF_") && mnemonic(&pieces[idx]) { names = names.insert(pieces[idx]) }
+
+        idx = idx + 2
+      }
+    }
+  }
+
+  names
+}
+
+/// A legacy name with any security rule suffix removed.
+fn family(name: Str) -> Str {
+  for suffix in SECURITY_SUFFIXES {
+    if name.endsWith(suffix) { return name.slice(0, name.length() - suffix.length()) }
+  }
+
+  name
+}
+
+/// Emitted codes the catalog does not cover, and catalogued legacy codes the source no longer emits.
+fn parityMisses() -> Array[Str] {
+  let names = emitted()
+  var out: Array[Str] = []
+
+  for name in names {
+    if !Option.isSome(&Fault.lookup(name)) && !Option.isSome(&Fault.lookup(name + "_DENIED")) { out = out.push(name + " is emitted but not catalogued") }
+  }
+
+  for code in Catalog.ERROR_ORDER {
+    for legacy in Fault.spec(code).legacy {
+      if !(legacy in names) && !(family(legacy) in names) { out = out.push(legacy + " is catalogued but never emitted") }
+    }
+  }
+
+  out
+}
+
+/// Verifies the catalog, its API, and its parity with the source.
+fn checkCatalog() -> Bool {
+  let facts = Facts {
+    integrity: report("integrity", integrityMisses()),
+    messages: report("message", messageMisses()),
+    lookups: report("lookup", lookupMisses()),
+    failures: report("failure", failureMisses()),
+    outcomes: report("outcome", outcomeMisses()),
+    parity: report("parity", parityMisses())
+  }
+
+  Validator.validate(&schema(), facts).isValid
+}
+
+/// Runs the error catalog suite.
+fn main() -> Int {
+  let checks = Test.suite("ErrorCatalog", &[Test.that("Numbered errors hold their catalog, format, lookup, mappings, and source parity", checkCatalog())])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}

@@ -1,0 +1,90 @@
+/** @Test.ComputedRecovery.Suite — a computed whose derivation panics stays readable, and a true cycle still reports a cycle */
+module PuduLangSmf.ComputedRecoveryTest
+
+import Std.Concurrent as Concurrent
+import Std.Io as Io
+import Std.Result as Result
+import Std.Sync as Sync
+import Std.Test as Test
+import PuduLangSmf.Core.Epoch as Epoch
+import PuduLangSmf.Core.Security as Security
+import PuduLangSmf.Signals.Computed as Computed
+import PuduLangSmf.Signals.Signal as Signal
+import PuduLangValidator.Validator as Validator
+
+/** @Test.ComputedRecovery.RecoveryFacts — reads of a computed around one failed derivation
+ *
+ * @field failed     failure text of the read whose derivation panicked
+ * @field recovered  value read once the derivation succeeds
+ * @field outer      value of a computed built on the recovered one, after its source changed
+ * @field firstCycle failure text of the first read of a self-reading computed
+ * @field nextCycle  failure text of the second read of the same computed
+ */
+
+type RecoveryFacts = { failed: Str, recovered: Int, outer: Int, firstCycle: Str, nextCycle: Str }
+
+/// A failed derivation reports its own panic, later reads recompute, and a real cycle is reported on every read.
+fn recoverySchema() -> Validator.Validator[RecoveryFacts] {
+  Security.schema([
+      Security.check("failed", |f: RecoveryFacts| f.failed, |m: Str| m == "boom", "OwnPanic", "A failed derivation must report its own panic."),
+      Security.check("recovered", |f: RecoveryFacts| f.recovered, |n: Int| n == 7, "Recovered", "A computed must recompute after a failed derivation."),
+      Security.check("outer", |f: RecoveryFacts| f.outer, |n: Int| n == 11, "OuterTracks", "A dependent computed must track the recovered one."),
+      Security.check("firstCycle", |f: RecoveryFacts| f.firstCycle.startsWith("SMF0100: Cyclic computed signal"), |b: Bool| b, "CycleFirst", "A self-reading computed must report a cycle."),
+      Security.check("nextCycle", |f: RecoveryFacts| f.nextCycle.startsWith("SMF0100: Cyclic computed signal"), |b: Bool| b, "CycleAgain", "A cycle must still be reported on the next read.")
+    ])
+}
+
+/// Runs `action` contained and returns its panic text, or `ok` when it finished.
+fn panicText(action: fn() -> ()) -> Str {
+  match Concurrent.contain(action) {
+    case Ok(_) => "ok"
+    case Err(Concurrent.Failed(msg)) => msg
+    case Err(other) => show(other)
+  }
+}
+
+/// Verifies a computed recovers from a panicking derivation while true cycles stay errors.
+fn checkRecovery() -> Bool {
+  let rt = Epoch.create()
+  let fail = Signal.create(&rt, true)
+  let base = Signal.create(&rt, 3)
+  let comp = Computed.create(&rt, fn() -> Int { if Signal.get(&fail) { panic("boom") } else { Signal.get(&base) + 4 } })
+  let outer = Computed.create(&rt, fn() -> Int { Computed.get(&comp) + 1 })
+  let failed = panicText(fn() -> () { let _ = Computed.peek(&outer) })
+
+  Signal.set(&fail, false)
+
+  let recovered = Computed.peek(&comp)
+
+  Signal.set(&base, 6)
+
+  let held: Sync.Cell[Option[Computed.Computed[Int]]] = Sync.cell(None)
+  let selfish = Computed.create(&rt, fn() -> Int {
+      match Result.unwrapOr(Sync.get(&held), None) {
+        case Some(me) => Computed.get(&me) + 1
+        case None => 0
+      }
+    })
+  let _ = Sync.set(&held, Some(selfish))
+  let facts = RecoveryFacts {
+    failed: failed,
+    recovered: recovered,
+    outer: Computed.peek(&outer),
+    firstCycle: panicText(fn() -> () { let _ = Computed.peek(&selfish) }),
+    nextCycle: panicText(fn() -> () { let _ = Computed.peek(&selfish) })
+  }
+
+  Validator.validate(&recoverySchema(), facts).isValid
+}
+
+/// Runs the computed recovery suite.
+fn main() -> Int {
+  let checks = Test.suite("ComputedRecovery", &[Test.that("A computed recovers from a failed derivation and still reports true cycles", checkRecovery())])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}

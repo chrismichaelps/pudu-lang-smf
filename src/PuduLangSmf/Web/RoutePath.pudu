@@ -4,6 +4,8 @@ module PuduLangSmf.Web.RoutePath
 
 import Std.List as List
 import Std.Map as Map
+import Std.Option as Option
+import Std.Url as Url
 import PuduLangSmf.Constants.Limits as Limits
 import PuduLangSmf.Core.Kind as Kind
 import PuduLangSmf.Web.Route as Route
@@ -21,32 +23,35 @@ export type Segment = Fixed(Str) | Param(Str, Kind.ParamKind) | Rest | Malformed
 @since("0.1.0")
 export type Hit = { route: Route.Route, params: Route.Params }
 
-/// Splits a URL into its clean path and query map.
+/// Splits a URL into its clean path and decoded query map.
 ///
-/// @param raw URL, including any query string
-/// @returns the path before `?` and up to the first 64 well-formed `key=value` pairs
+/// The fragment is dropped first, the query is everything after the first `?`, and each pair splits at its
+/// first `=`. Keys and values are percent-decoded with `+` read as a space, a key without `=` holds empty
+/// text, an empty key is skipped, and the first value of a repeated key wins. At most `MAX_QUERY_PAIRS`
+/// pairs are read.
+///
+/// @param raw URL, including any query string and fragment
+/// @returns the path before `?` and the decoded query map
 @since("0.1.0")
 export fn splitQuery(raw: Str) -> (Str, Route.Params) {
-  let parts = raw.split("?")
-  let clean = parts[0]
+  let hash = raw.indexOf("#")
+  let url = if hash < 0 { raw } else { raw.slice(0, hash) }
+  let mark = url.indexOf("?")
+
+  if mark < 0 { return (url, Map.empty()) }
+
   var query: Route.Params = Map.empty()
+  var read = 0
 
-  if parts.length() > 1 {
-    var count = 0
+  for pair in Url.parseQuery(url.slice(mark + 1, url.length())) {
+    if read >= Limits.MAX_QUERY_PAIRS { break }
 
-    for pair in parts[1].split("&") {
-      if count >= Limits.MAX_QUERY_PAIRS { break }
+    read = read + 1
 
-      let kv = pair.split("=")
-
-      if kv.length() == 2 && !kv[0].isEmpty() {
-        query = Map.insert(&query, kv[0], kv[1])
-        count = count + 1
-      }
-    }
+    if !pair[0].isEmpty() && Option.isNone(&query.get(pair[0])) { query = Map.insert(&query, pair[0], pair[1]) }
   }
 
-  (clean, query)
+  (url.slice(0, mark), query)
 }
 
 /// Accepts a non-empty path segment.
@@ -59,13 +64,33 @@ fn present(segment: Str) -> Bool { !segment.isEmpty() }
 @since("0.1.0")
 export fn segmentsOf(path: Str) -> Array[Str] { path.split("/").filter(present) }
 
-/// Parses a `:name<kind>` body; an unknown kind or empty name is malformed.
+/// Whether a parameter name is an identifier: a letter or `_`, then letters, digits, or `_`.
+fn identifier(name: Str) -> Bool {
+  if name.isEmpty() { return false }
+
+  var first = true
+
+  for c in name.chars() {
+    let letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+    let digit = c >= '0' && c <= '9'
+
+    if !(letter || (digit && !first)) { return false }
+
+    first = false
+  }
+
+  true
+}
+
+/// Parses a `name<kind>` body; anything but one identifier and one known kind closing the segment is malformed.
 fn typedParam(raw: Str, body: Str) -> Segment {
   let parts = body.split("<")
 
-  if parts.length() != 2 || parts[0].isEmpty() || !parts[1].endsWith(">") { return Malformed(raw) }
+  if parts.length() != 2 || !parts[1].endsWith(">") || !identifier(parts[0]) { return Malformed(raw) }
 
-  match Kind.PARAM_KINDS.get(parts[1].split(">")[0]) {
+  let label = parts[1].slice(0, parts[1].length() - 1)
+
+  match Kind.PARAM_KINDS.get(label) {
     case Some(kind) => Param(parts[0], kind)
     case None => Malformed(raw)
   }
@@ -83,7 +108,7 @@ export fn parseSegment(raw: Str) -> Segment {
   let body = raw.drop(1)
 
   if body.contains("<") || body.contains(">") { return typedParam(raw, body) }
-  if body.isEmpty() { Malformed(raw) } else { Param(body, Kind.TextParam) }
+  if identifier(body) { Param(body, Kind.TextParam) } else { Malformed(raw) }
 }
 
 /// Specificity rank of one segment.
@@ -125,17 +150,23 @@ fn moreSpecific(a: Route.Route, b: Route.Route) -> Bool {
 export fn ordered(routes: &Array[Route.Route]) -> Array[Route.Route] { List.sortBy(routes, moreSpecific) }
 
 /// Binds one segment at `at`: the optional `(name, value)` binding and the next index, or `None` on mismatch.
+///
+/// Static and parameter segments compare their percent-decoded text; a trailing `**` keeps the remaining
+/// segments as written, so a decoded `/` never reads as a separator.
 fn bind(segment: Segment, segs: &Array[Str], at: Int) -> Option[(Option[(Str, Str)], Int)] {
   let more = at < segs.length()
 
   match segment {
     case Rest => Some((Some((Limits.REST_SEGMENT, List.drop(segs, at).join("/"))), segs.length()))
     case Malformed(_) => None
-    case Fixed(text) => if more && segs[at] == text { Some((None, at + 1)) } else { None }
+    case Fixed(text) => if more && Url.decodeSegment(segs[at]) == text { Some((None, at + 1)) } else { None }
     case Param(name, kind) => {
+      if !more { return None }
+
+      let value = Url.decodeSegment(segs[at])
       let accepts = Kind.paramSpec(kind).accepts
 
-      if more && accepts(&segs[at]) { Some((Some((name, segs[at])), at + 1)) } else { None }
+      if accepts(&value) { Some((Some((name, value)), at + 1)) } else { None }
     }
   }
 }

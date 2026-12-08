@@ -1,0 +1,243 @@
+/** @Test.DiIntegrity.Suite — verifies resolution cycles fail whole requests with their path, destroyed injectors, layer-owned teardown, shared first values, and error text */
+module PuduLangSmf.DiIntegrityTest
+
+import Std.Concurrent as Concurrent
+import Std.Io as Io
+import Std.Option as Option
+import Std.Result as Result
+import Std.Sync as Sync
+import Std.Test as Test
+import PuduLangSmf.Core.DestroyRef as DestroyRef
+import PuduLangSmf.Core.Security as Security
+import PuduLangSmf.Di.Diagnostics as Diagnostics
+import PuduLangSmf.Di.Injector as Injector
+import PuduLangSmf.Di.Token as Token
+import PuduLangSmf.Testing.Fixtures as Fixtures
+import PuduLangValidator.Validator as Validator
+
+/** @Test.DiIntegrity.CycleFacts — what a factory cycle reports inside and outside, and what it leaves cached */
+type CycleFacts = { inner: Str, outer: Str, selfOuter: Str, retried: Int, diamond: Option[Str] }
+
+/** @Test.DiIntegrity.DestroyedFacts — what a destroyed injector and its live parent answer */
+type DestroyedFacts = { child: Str, multi: Array[Int], parent: Option[Int] }
+
+/** @Test.DiIntegrity.TeardownFacts — cleanup runs counted after each teardown step */
+type TeardownFacts = { afterChild: Int, afterRoot: Int }
+
+/** @Test.DiIntegrity.SharedFacts — values concurrent first resolutions observed */
+type SharedFacts = { ran: Bool, observed: Array[Int], stored: Option[Int] }
+
+/** @Test.DiIntegrity.TextFacts — rendered errors and re-entrant multi collection */
+type TextFacts = { missing: Str, nested: Array[Int] }
+
+/// A factory cycle fails the whole request with its full path and caches nothing; a diamond is not a cycle.
+fn cycleSchema() -> Validator.Validator[CycleFacts] {
+  Security.schema([
+      Security.check("inner", |f: CycleFacts| f.inner, |v: Str| v == "SMF0200: Circular dependency in injection: di.a -> di.b -> di.a. See https://www.pudu-lang-smf.dev/errors/SMF0200", "CyclePath", "A factory cycle must report every hop."),
+      Security.check("outer", |f: CycleFacts| f.outer, |v: Str| v == "SMF0200: Circular dependency in injection: di.a -> di.b -> di.a. See https://www.pudu-lang-smf.dev/errors/SMF0200", "OuterFails", "A fallback built inside a cycle must not reach the outer caller."),
+      Security.check("selfOuter", |f: CycleFacts| f.selfOuter, |v: Str| v == "SMF0200: Circular dependency in injection: di.self -> di.self. See https://www.pudu-lang-smf.dev/errors/SMF0200", "SelfCycle", "A factory that injects itself must fail with a two-hop path."),
+      Security.check("retried", |f: CycleFacts| f.retried, |n: Int| n == 2, "NothingCached", "A value built inside a cycle must not be memoized."),
+      Security.check("diamond", |f: CycleFacts| f.diamond, |v: Option[Str]| v == Some("d+d"), "DiamondResolves", "A shared dependency reached twice must not be reported as a cycle.")
+    ])
+}
+
+/// A destroyed injector refuses resolution while its parent keeps working.
+fn destroyedSchema() -> Validator.Validator[DestroyedFacts] {
+  Security.schema([
+      Security.check("child", |f: DestroyedFacts| f.child, |v: Str| v == "SMF0202: Injector already destroyed: child. See https://www.pudu-lang-smf.dev/errors/SMF0202", "DestroyedRefuses", "A destroyed injector must refuse to resolve."),
+      Security.check("multi", |f: DestroyedFacts| f.multi, |xs: Array[Int]| xs.isEmpty(), "DestroyedCollectsNothing", "A destroyed injector must collect no multi entries."),
+      Security.check("parent", |f: DestroyedFacts| f.parent, |v: Option[Int]| v == Some(7), "ParentLives", "A parent must keep resolving after its child is destroyed.")
+    ])
+}
+
+/// Cleanup a root factory registers runs with the root, never with the requester.
+fn teardownSchema() -> Validator.Validator[TeardownFacts] {
+  Security.schema([
+      Security.check("afterChild", |f: TeardownFacts| f.afterChild, |n: Int| n == 0, "RequesterTeardown", "Destroying the requester must not tear down a root service."),
+      Security.check("afterRoot", |f: TeardownFacts| f.afterRoot, |n: Int| n == 1, "OwnerTeardown", "Destroying the root must run the service cleanup once.")
+    ])
+}
+
+/// Concurrent first resolutions all receive the value stored first.
+fn sharedSchema() -> Validator.Validator[SharedFacts] {
+  Security.schema([
+      Security.check("ran", |f: SharedFacts| f.ran, Fixtures.holds, "WorkersRan", "Every worker must finish."),
+      Security.check("observed", |f: SharedFacts| f.observed.length(), |n: Int| n == 6, "EveryCaller", "Every worker must record its value."),
+      Security.check("strays", |f: SharedFacts| f.observed.filter(|v: Int| Some(v) != f.stored).length(), |n: Int| n == 0, "OneInstance", "Every caller must see the stored value.")
+    ])
+}
+
+/// Errors render with stable codes, and a multi factory collecting its own token sees an empty array.
+fn textSchema() -> Validator.Validator[TextFacts] {
+  Security.schema([
+      Security.check("missing", |f: TextFacts| f.missing, |v: Str| v == "SMF0201: No provider found: di.missing. See https://www.pudu-lang-smf.dev/errors/SMF0201", "NotFoundText", "An unbound token must render its code and id."),
+      Security.check("nested", |f: TextFacts| f.nested, |xs: Array[Int]| xs == [1, 0], "ReentrantMulti", "A re-entrant collection must see no entries instead of recursing.")
+    ])
+}
+
+/// Renders a resolution result for facts: the value, or the error text.
+fn rendered(found: Result[Str, Injector.DiError]) -> Str {
+  match found {
+    case Ok(value) => value
+    case Err(err) => Diagnostics.describe(&err)
+  }
+}
+
+/// Verifies a two-token cycle, a self cycle, and a diamond dependency.
+fn checkCycles() -> Bool {
+  let aTok = Token.create[Str]("di.a", "A")
+  let bTok = Token.create[Str]("di.b", "B")
+  let selfTok = Token.create[Str]("di.self", "Self")
+  let seen: Sync.Cell[Str] = Sync.cell("")
+  let bBuilds = Sync.counter(0)
+  let env = Injector.createEnvironment("cycles", [
+      Injector.useFactory(&aTok, fn(inj: &Injector.Injector) -> Str { "a(" + Result.unwrapOr(Injector.inject(inj, &bTok), "?") + ")" }),
+      Injector.useFactory(&bTok, fn(inj: &Injector.Injector) -> Str {
+          let _ = Sync.increment(&bBuilds, 1)
+
+          match Injector.inject(inj, &aTok) {
+            case Ok(value) => "b(" + value + ")"
+            case Err(err) => {
+              let _ = Sync.set(&seen, Diagnostics.describe(&err))
+
+              "b(cycle)"
+            }
+          }
+        }),
+      Injector.useFactory(&selfTok, fn(inj: &Injector.Injector) -> Str { Result.unwrapOr(Injector.inject(inj, &selfTok), "self") })
+    ])
+  let outer = rendered(Injector.inject(&env, &aTok))
+  let _ = Injector.inject(&env, &aTok)
+
+  let facts = CycleFacts {
+    inner: Result.unwrapOr(Sync.get(&seen), ""),
+    outer: outer,
+    selfOuter: rendered(Injector.inject(&env, &selfTok)),
+    retried: Result.unwrapOr(Sync.count(&bBuilds), -1),
+    diamond: diamondValue()
+  }
+  let schema = cycleSchema()
+
+  Validator.validate(&schema, facts).isValid
+}
+
+/// Resolves a top token whose two dependencies share one dependency.
+fn diamondValue() -> Option[Str] {
+  let dTok = Token.create[Str]("dia.d", "D")
+  let leftTok = Token.create[Str]("dia.left", "Left")
+  let rightTok = Token.create[Str]("dia.right", "Right")
+  let topTok = Token.create[Str]("dia.top", "Top")
+  let viaD = fn(inj: &Injector.Injector) -> Str { Result.unwrapOr(Injector.inject(inj, &dTok), "?") }
+  let env = Injector.createEnvironment("diamond", [
+      Injector.useValue(&dTok, "d"),
+      Injector.useFactory(&leftTok, viaD),
+      Injector.useFactory(&rightTok, viaD),
+      Injector.useFactory(&topTok, fn(inj: &Injector.Injector) -> Str {
+          Result.unwrapOr(Injector.inject(inj, &leftTok), "?") + "+" + Result.unwrapOr(Injector.inject(inj, &rightTok), "?")
+        })
+    ])
+
+  Injector.injectOptional(&env, &topTok)
+}
+
+/// Verifies a destroyed child refuses resolution and collection while its parent still resolves.
+fn checkDestroyed() -> Bool {
+  let numTok = Token.create[Int]("di.num", "Number")
+  let weights = Token.multi[Int]("di.weights", "Weights")
+  let env = Injector.createEnvironment("root", [Injector.useValue(&numTok, 7), Injector.useMultiValue(&weights, 1)])
+  let child = Injector.createChild(&env, "child", [])
+  let _ = Injector.destroy(&child)
+
+  let facts = DestroyedFacts {
+    child: rendered(Result.map(Injector.inject(&child, &numTok), |n: Int| show(n))),
+    multi: Injector.injectMulti(&child, &weights),
+    parent: Injector.injectOptional(&env, &numTok)
+  }
+  let schema = destroyedSchema()
+
+  Validator.validate(&schema, facts).isValid
+}
+
+/// Verifies cleanup registered through a root factory's view follows the root's lifetime.
+fn checkTeardownOwner() -> Bool {
+  let released = Sync.counter(0)
+  let svcTok = Token.create[Str]("di.svc", "Service")
+  let env = Injector.createEnvironment("owner", [
+      Injector.useFactory(&svcTok, fn(inj: &Injector.Injector) -> Str {
+          DestroyRef.onDestroy(&Injector.destroyRef(inj), Fixtures.bump(released, 1))
+
+          "svc"
+        })
+    ])
+  let child = Injector.createChild(&env, "requester", [])
+  let _ = Injector.inject(&child, &svcTok)
+  let _ = Injector.destroy(&child)
+  let afterChild = Result.unwrapOr(Sync.count(&released), -1)
+  let _ = Injector.destroy(&env)
+
+  let facts = TeardownFacts{afterChild: afterChild, afterRoot: Result.unwrapOr(Sync.count(&released), -1)}
+  let schema = teardownSchema()
+
+  Validator.validate(&schema, facts).isValid
+}
+
+/// Verifies concurrent first resolutions of one factory all observe the value stored first.
+fn checkSharedFirstValue() -> Bool {
+  let builds = Sync.counter(0)
+  let idTok = Token.create[Int]("di.shared", "Shared")
+  let env = Injector.createEnvironment("shared", [
+      Injector.useFactory(&idTok, fn(_inj: &Injector.Injector) -> Int { Result.unwrapOr(Sync.increment(&builds, 1), 0) })
+    ])
+  let observed: Sync.Cell[Array[Int]] = Sync.cell([])
+  let lock = Sync.mutex()
+  let worker = fn() -> () {
+    let child = Injector.createChild(&env, "worker", [])
+    let value = Result.unwrapOr(Injector.inject(&child, &idTok), -1)
+    let _ = Sync.withLock(&lock, fn() -> () {
+        let _ = Sync.set(&observed, Result.unwrapOr(Sync.get(&observed), []).push(value))
+      })
+  }
+  let ran = Concurrent.parallel(&[worker, worker, worker, worker, worker, worker])
+
+  let facts = SharedFacts {
+    ran: ran == Ok(()),
+    observed: Result.unwrapOr(Sync.get(&observed), []),
+    stored: Injector.injectOptional(&env, &idTok)
+  }
+  let schema = sharedSchema()
+
+  Validator.validate(&schema, facts).isValid
+}
+
+/// Verifies error text and a multi factory that collects its own token.
+fn checkText() -> Bool {
+  let missingTok = Token.create[Str]("di.missing", "Missing")
+  let counts = Token.multi[Int]("di.counts", "Counts")
+  let env = Injector.createEnvironment("text", [
+      Injector.useMultiValue(&counts, 1),
+      Injector.useMultiFactory(&counts, fn(inj: &Injector.Injector) -> Int { Injector.injectMulti(inj, &counts).length() })
+    ])
+
+  let facts = TextFacts{missing: rendered(Injector.inject(&env, &missingTok)), nested: Injector.injectMulti(&env, &counts)}
+  let schema = textSchema()
+
+  Validator.validate(&schema, facts).isValid
+}
+
+/// Runs the dependency resolution integrity suite.
+fn main() -> Int {
+  let checks = Test.suite("DiIntegrity", &[
+      Test.that("factory cycles fail the whole request with their path and diamonds resolve", checkCycles()),
+      Test.that("a destroyed injector refuses resolution and collection", checkDestroyed()),
+      Test.that("factory cleanup follows the layer that holds the provider", checkTeardownOwner()),
+      Test.that("concurrent first resolutions share the first stored value", checkSharedFirstValue()),
+      Test.that("errors render with stable codes and re-entrant collection is empty", checkText())
+    ])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}

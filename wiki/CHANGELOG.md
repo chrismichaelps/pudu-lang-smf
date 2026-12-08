@@ -5,6 +5,89 @@ tags: [changelog]
 
 # Changelog
 
+## 2026-12-08 — v0.1.2 Pre-release
+
+- The package version is 0.1.2: `Core.Version.VERSION` carries `0.1.2`, and `tools/Smf/Constants` requires `^0.1.2` for a new project (refs #38).
+- The `smf explain <code>` command (alias `e`) is listed in the command help, so each numbered error can be looked up from the terminal (refs #38).
+
+## 2026-12-08 — Numbered Error Catalog
+
+- New `Constants.ErrorCatalog` (since 0.1.2) (refs #35): 42 numbered errors across seven areas, each area owning one block of one hundred numbers. Every entry carries its title, area, phase, legacy validation codes, cause, and fix, and the validators keep their mnemonic codes through `legacy`.
+- New `Core.Fault` (since 0.1.2) (refs #36): the `Fault` type, `spec`, `areaSpec`, `phaseLabel`, `id`, `reference`, `message`, `fault`, `describe`, `raise`, `lookup`, `ofFailure`, and `inArea`. A message reads `SMF0201: No provider found: svc.cart. See https://www.pudu-lang-smf.dev/errors/SMF0201`.
+- Runtime errors carry their numbered code: `Signals.Signal`, `Signals.Linked`, and `Signals.Computed` raise `SMF0101`, `SMF0103`, `SMF0102`, and `SMF0100` through `Fault.raise`; `Signals.Binding` reports `SMF0104`; `Resource.HttpResource` reports `SMF0510` and `SMF0511`; `Web.View.renderToString` reports `SMF0600` and `SMF0601` (refs #36).
+- New `Web.NavFault` (since 0.1.2) (refs #36): `of` classifies a `NavOutcome` as a numbered fault, leaving `NavOutcome` and its string reasons unchanged.
+- `Di.Diagnostics` gains `fault` and `layerFault` (refs #36). `describe` now renders the numbered message, such as `SMF0200: Circular dependency in injection: a -> b -> a. See https://www.pudu-lang-smf.dev/errors/SMF0200`. The unreleased `SMF_DI_NOT_FOUND`, `SMF_DI_CYCLE`, and `SMF_DI_DESTROYED` codes are removed from `Constants.Codes`.
+- `Constants.Limits` gains five rejection prefixes: `REJECT_ENTER`, `REJECT_LEAVE`, `REJECT_UNSAFE_URL`, `REJECT_REDIRECT_LOOP`, and `REJECT_NAVIGATION_FAILED`. `Web.Router` builds its rejection reasons from them, with the same text as before (refs #36).
+- `tools/ErrorPages.pudu` renders one reference page per code, plus the index and navigation, from the catalog, under `website/docs/errors`. `tools/ErrorPagesTest.pudu` checks that the committed pages match the catalog, that every code has a page, and that `smf explain` describes each code, and a CI step runs that suite (refs #37).
+- `smf explain <code>` prints a code's title, cause, fix, legacy codes, and reference address. A code that names no error exits with status 2 (refs #37).
+- New suite `test/PuduLangSmf/ErrorCatalogTest.pudu` covers catalog integrity, the message format, lookup by printed code and legacy name, the failures and outcomes the runtime reports, and parity with the codes the source emits (refs #37).
+
+## 2026-12-08 — Route Context Readers, Leave Destinations, and Computed Recovery
+
+- Leave guards see the destination URL (refs #31): `RouteContext` gains `destination: Str`, the URL the navigation is heading to, query included, while guards and resolvers run and empty once the route is active. `Router.leaveBlocked` runs each `canDeactivate` guard against its level's context with `destination` set to the target. Entered levels store `destination: ""`, and the `Guard` type is unchanged.
+- Typed route param and query readers (refs #32): `Web.Route.kindParam(ctx, name, kind)` and `kindQuery(ctx, name, kind)` (since 0.1.2) return a value only when it has the shape of its `Kind.ParamKind`, under the rule a typed `:name<kind>` segment matches. `Web.Route.queryFlag(ctx, name)` (since 0.1.2) reads `?name`, `name=1`, and `name=true` as `Some(true)`, `0` and `false` as `Some(false)`, and anything else as `None`, through the const table `FLAG_VALUES`; spellings are case-sensitive.
+- Computed recovers after a failed derive (refs #33): `Signals.Computed` moves the `computing` flag out of `Cache` into a `busy: Sync.AtomicInt` field on `Computed`. A private `DeriveScope` implements `Drop` and clears `busy` when a derive ends, including while a panic unwinds. A computed whose derive panicked is readable again instead of reporting a false cyclic dependency; a true cycle still panics on every read.
+- `Core.Epoch` pops the capture stack on panic: a private `CaptureScope` created in `capture` and `untracked` pops every frame above its entry depth in `Drop`, so a consumer that panics never leaves its frame on the stack.
+- New tests `test/PuduLangSmf/RouteContextTest.pudu` (destination, typed readers, and flags through a router) and `test/PuduLangSmf/ComputedRecoveryTest.pudu` (a computed reads again after a panicked derive, and a true cycle still panics).
+
+## 2026-12-08 — Form Flow
+
+- New `Forms.FormFlow` (since 0.1.2): `checkAsync` runs an async validator against a snapshot of the model and applies its failures only while no edit or newer check has started; `setServerErrors` and `serverFailure` carry failures a server reports; `submit` returns a `SubmitOutcome` of `Accepted`, `Invalid`, `Rejected`, or `Busy`.
+- `Forms.SignalForm` (since 0.1.2) gains `advance`, `isCurrent`, `pending`, `wasSubmitted`, and `isSubmitting`. The record holds async failures, server failures, the checks in flight, a generation counter, and the submit flags.
+- `updateField` starts a new generation and drops the async and server failures of the edited property; `reset` clears async, server, and submitted state and starts a new generation.
+- `field`, `isValid`, and `errors` count synchronous, async, and server failures together, excluding failures of disabled fields and their nested paths. A disabled field reports no errors.
+- Cross-field rules built with `Rule.mustWith` and `equalToProperty` report on their own property; the new test `test/PuduLangSmf/FormFlowTest.pudu` pins this and the async, server, and submit behaviour.
+
+## 2026-12-08 — Security Hardening
+
+- New `Core.UrlShape` (since 0.1.2): `isPlain` refuses surrounding whitespace and hidden characters, `isPublicTarget` accepts only relative paths and absolute http(s) targets on public hosts, `originOf` reads an origin, and `isCustomElementName` requires a hyphen and excludes the reserved SVG and MathML names.
+- `Core.Security` adds a `_HIDDEN` and a `_SHAPE` rule to every context. The raw value must be plain, so the allowlist reads the value that is used. `HttpTargetContext` uses the public-host rule, `SelectorContext` uses the custom element rule, and route paths refuse plain and `%2e`-encoded dot segments, so `/.//evil.test` no longer passes. `sanitizeSelector` returns `Constants.Limits.FALLBACK_SELECTOR` (`smf-host`, a valid custom element name) instead of `div`, so the fallback passes the same policy and the function is idempotent.
+- `Core.Security` attribute names refuse `xmlns`, `xmlns:*`, `xml:base`, and reserved `data-smf-*` names. The URL sink table adds `codebase`, `manifest`, `icon`, `archive`, `classid`, `profile`, `usemap`, and `imagesrcset`.
+- `Resource.HttpResource` keeps default headers at the base origin: an absolute target with a different origin, or any absolute target without a base address, is refused before the request.
+- `Web.Hydration.stateScript` also escapes `&` as `&`.
+- `Web.BridgeScript` reads state only from `script[type="application/json"][data-smf-state="true"]`.
+- New test `test/PuduLangSmf/SecurityAdvisoryTest.pudu` covers routes, HTTP hosts, selectors, attribute names, state escaping, the bridge lookup, and header origin scenarios.
+
+## 2026-12-08 — Route Parameter Edges
+
+- `Core.Kind.canonicalInt(value)` (since 0.1.2) reads an integer only in its canonical decimal form: optional `-`, no `+`, no leading zeros, no `-0`, within 64 bits. The `int` kind uses the same rule, so `/users/+7`, `/users/007`, `/users/-0`, and out-of-range values fall through to a looser sibling instead of matching `:id<int>`. The predicate in `PARAM_SPECS` inlines the check, since a const-table function cannot call its module in 0.1.4 (filed upstream).
+- `Web.RoutePath.splitQuery` drops the fragment, splits the query at the first `?`, and reads pairs through `Std.Url.parseQuery`: each pair splits at its first `=`, a key with no `=` holds empty text, keys and values are percent-decoded with `+` as a space, empty keys are skipped, the first value of a repeated key wins, and at most `MAX_QUERY_PAIRS` (64) pairs are read.
+- `Web.RoutePath` matching compares percent-decoded static and parameter segments through `Std.Url.decodeSegment`, so `/users/%37` binds `7` and `%2F` never splits a segment. A trailing `**` keeps the remaining segments encoded.
+- `Web.RoutePath.parseSegment` requires identifier parameter names and exact `:name<kind>` shape; `:**`, `::id`, `:2id`, `:a-b`, `:id<int>>`, `:id<int>x`, `:id<<int>>`, `:id<>`, `:<int>`, and unknown or upper-case kinds are malformed.
+- `Web.Route.intParam` reads through `canonicalInt`; `Web.Route.queryInt(ctx, name)` (since 0.1.2) reads a query value under the same rule. `RouteContext.params` and `.query` are documented as percent-decoded, and the query keeps the first value per key.
+- `Web.RouteCheck.validateRoutes` gains the `shadowing` rule (`SMF_ROUTE_SHADOWED_PARAM`): a parameter name bound twice along one route path is rejected, while siblings may reuse a name. The validator's facts gain `chains`.
+- All route codes come from `Constants.Codes` (`ROUTE_PATH`, `ROUTE_PARAM`, `ROUTE_REDIRECT`, `ROUTE_DUPLICATE`, `ROUTE_DEPTH`, `ROUTE_SHADOWED_PARAM`, since 0.1.2); `ROUTE_PARAM` now also covers invalid parameter names.
+- New test `test/PuduLangSmf/RouteParamEdgeTest.pudu` covers integers, slugs, specificity, URL shapes, rest combinations, nested levels, pattern parsing, query parsing, typed readers through a router, and shadowed names.
+
+## 2026-12-08 — Typed Route Data
+
+- `Web.Route.Loader[T]`, `Web.Route.DataBinding`, and `Route.resolveTo(token, loader)`; a route's `provides` list binds each loaded value to its injection token in a data injector under the level's injector, so the page, its leave guards, and child routes read it with `Injector.inject`.
+- `Web.Route.Resolver` is `Loader[Str]`.
+- A failing typed loader reports `ResolveFailed(path, reason)`.
+- `Web.RouteData` runs text resolvers and typed loaders; the router keeps only what a failure means for the navigation.
+
+## 2026-12-08 — Resolver Failures
+
+- `Web.Route.Resolver` returns `Result[Str, Str]`; `Ok` values fill `RouteContext.data` and an `Err` stops the navigation.
+- `Web.Router.NavOutcome.ResolveFailed(path, reason)` reports the first failing resolver in declaration order; entered levels are left and the active route stays.
+- A failed resolver thread reports `ResolveFailed` with `Limits.RESOLVER_FAILED` instead of `GuardRejected("resolver:<path>")`.
+
+## 2026-12-08 — Guard Verdicts
+
+- `Web.Route.Verdict` (`Allow`, `Deny`, `RedirectTo`) and `Web.Route.Guard`; `canActivate` and `canDeactivate` hold guards.
+- A guard that answers `RedirectTo` continues the same navigation to its target through the safe-path check and the redirect limit, and the navigation reports `Redirected`.
+- `Route.allowIf` adapts a yes-or-no check; `Route.redirectUnless` sends the navigation elsewhere unless a check holds.
+- `Testing.Fixtures.refuse` is a guard answering `Deny`.
+
+## 2026-12-08 — Dependency Resolution Integrity
+
+- `Di.Injector` tracks the resolution path: a factory or alias that reaches a token already being built answers `DiError.Cycle` with the full path instead of recursing, and a cycle fails the whole top-level request. The factory that closes it receives `Cycle`, no factory in the request memoizes its value, and the caller receives `Cycle` with the full path; `Cycle` replaces `AliasCycle`.
+- A destroyed injector answers `DiError.Destroyed` and builds nothing; `injectMulti` on it returns an empty array.
+- Each injector layer owns its teardown handle, so cleanup a factory registers through its view runs when the layer holding the provider is destroyed, not when the requester is.
+- Factory memos and scoped defaults are first-writer-wins under a lock, so concurrent first resolutions share one value.
+- `Di.Diagnostics.describe` renders a `DiError` with the new codes `SMF_DI_NOT_FOUND`, `SMF_DI_CYCLE`, and `SMF_DI_DESTROYED` in `Constants.Codes`.
+- `Limits.MAX_ALIAS_DEPTH` is deprecated; nothing reads it.
+
 ## 2026-12-07 — v0.1.1 Pre-release
 
 - The package version is 0.1.1 in `pudu.toml`, and the `^0.1.1` dependency line in the install guides matches it.

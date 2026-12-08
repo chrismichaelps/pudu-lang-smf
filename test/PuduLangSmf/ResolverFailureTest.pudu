@@ -1,0 +1,140 @@
+/** @Test.ResolverFailure.Suite — verifies resolver results: values fill route data, the first failure in declaration order stops the navigation, and entered levels are released */
+module PuduLangSmf.ResolverFailureTest
+
+import Std.Html.Build as H
+import Std.Html as Html
+import Std.Io as Io
+import Std.Result as Result
+import Std.Sync as Sync
+import Std.Test as Test
+import PuduLangSmf.Core.DestroyRef as DestroyRef
+import PuduLangSmf.Core.Security as Security
+import PuduLangSmf.Di.Injector as Injector
+import PuduLangSmf.Di.Token as Token
+import PuduLangSmf.Signals.Signal as Signal
+import PuduLangSmf.Testing.Fixtures as Fixtures
+import PuduLangSmf.Web.Route as Route
+import PuduLangSmf.Web.Router as Router
+import PuduLangValidator.Validator as Validator
+
+/** @Test.ResolverFailure.OutcomeFacts — outcomes and data of resolving, failing, and failing among many */
+type OutcomeFacts = {
+  resolved: Router.NavOutcome,
+  name: Option[Str],
+  failed: Router.NavOutcome,
+  failedHtml: Str,
+  many: Router.NavOutcome,
+  kept: Option[Str]
+}
+
+/** @Test.ResolverFailure.ReleaseFacts — outcome of a failing child resolver and the parent level's cleanup runs */
+type ReleaseFacts = { outcome: Router.NavOutcome, released: Int }
+
+/// Values fill route data; a failure reports its route and reason and keeps the active route and its data.
+fn outcomeSchema() -> Validator.Validator[OutcomeFacts] {
+  Security.schema([
+      Security.check("resolved", |f: OutcomeFacts| f.resolved, |o: Router.NavOutcome| o == Router.Navigated("/user"), "Resolves", "A succeeding resolver must let the route activate."),
+      Security.check("name", |f: OutcomeFacts| f.name, |v: Option[Str]| v == Some("ada"), "DataFilled", "A resolved value must be stored under its name."),
+      Security.check("failed", |f: OutcomeFacts| f.failed, |o: Router.NavOutcome| o == Router.ResolveFailed("/broken", "offline"), "FailureReason", "A failing resolver must report its route and reason."),
+      Security.check("failedHtml", |f: OutcomeFacts| f.failedHtml.contains("user"), Fixtures.holds, "ActiveKept", "A failed navigation must keep the active route."),
+      Security.check("many", |f: OutcomeFacts| f.many, |o: Router.NavOutcome| o == Router.ResolveFailed("/many", "b down"), "FirstDeclared", "The first failure in declaration order must win."),
+      Security.check("kept", |f: OutcomeFacts| f.kept, |v: Option[Str]| v == Some("ada"), "DataKept", "A failed navigation must keep the active route's data.")
+    ])
+}
+
+/// A failing child resolver releases the parent level entered for it.
+fn releaseSchema() -> Validator.Validator[ReleaseFacts] {
+  Security.schema([
+      Security.check("outcome", |f: ReleaseFacts| f.outcome, |o: Router.NavOutcome| o == Router.ResolveFailed("/cart", "empty"), "ChildFailure", "The failing child must be reported."),
+      Security.check("released", |f: ReleaseFacts| f.released, |n: Int| n == 1, "ParentReleased", "The parent level entered for the failed navigation must be torn down.")
+    ])
+}
+
+/// Renders a router's outlet to markup.
+fn markup(router: &Router.Router) -> Str {
+  let node: H.Node = Router.outlet(router)
+
+  Html.render(&node.html())
+}
+
+/// A resolver that always succeeds with `value`.
+fn gives(value: Str) -> Route.Resolver { fn(_ctx: &Route.RouteContext) -> Result[Str, Str] { Ok(value) } }
+
+/// A resolver that always fails with `reason`.
+fn fails(reason: Str) -> Route.Resolver { fn(_ctx: &Route.RouteContext) -> Result[Str, Str] { Err(reason) } }
+
+/// A route rendering its own path.
+fn page(path: Str) -> Route.Route { Route.route(path, path, Fixtures.page(path)) }
+
+/// Verifies success, a single failure, and the first of several failures.
+fn checkOutcomes() -> Bool {
+  let env = Injector.createEnvironment("resolve", [])
+  let router = Router.create(&env, [
+      page("/"),
+      Route.Route{..page("/user"), resolvers: [("name", gives("ada"))]},
+      Route.Route{..page("/broken"), resolvers: [("name", fails("offline"))]},
+      Route.Route{..page("/many"), resolvers: [("a", gives("a")), ("b", fails("b down")), ("c", fails("c down"))]}
+    ], "/")
+  let resolved = Router.navigate(&router, "/user")
+  let name = Signal.peek(&router.activeData).get("name")
+  let failed = Router.navigate(&router, "/broken")
+  let failedHtml = markup(&router)
+
+  let facts = OutcomeFacts {
+    resolved: resolved,
+    name: name,
+    failed: failed,
+    failedHtml: failedHtml,
+    many: Router.navigate(&router, "/many"),
+    kept: Signal.peek(&router.activeData).get("name")
+  }
+  let schema = outcomeSchema()
+
+  Validator.validate(&schema, facts).isValid
+}
+
+/// Verifies a parent level entered for a navigation whose child resolver fails is torn down.
+fn checkRelease() -> Bool {
+  let released = Sync.counter(0)
+  let svcTok = Token.create[Str]("shop.svc", "Shop service")
+  let useService = fn(ctx: &Route.RouteContext) -> Route.Verdict {
+    match Injector.inject(&ctx.injector, &svcTok) {
+      case Ok(_) => Route.Allow
+      case Err(_) => Route.Deny
+    }
+  }
+  let env = Injector.createEnvironment("release", [])
+  let router = Router.create(&env, [
+      page("/"),
+      Route.Route {
+        ..page("/shop"),
+        providers: [Injector.useFactory(&svcTok, fn(inj: &Injector.Injector) -> Str {
+              DestroyRef.onDestroy(&Injector.destroyRef(inj), Fixtures.bump(released, 1))
+
+              "shop"
+            })],
+        canActivate: [useService],
+        children: [Route.Route{..page("/cart"), resolvers: [("items", fails("empty"))]}]
+      }
+    ], "/")
+
+  let facts = ReleaseFacts{outcome: Router.navigate(&router, "/shop/cart"), released: Result.unwrapOr(Sync.count(&released), -1)}
+  let schema = releaseSchema()
+
+  Validator.validate(&schema, facts).isValid
+}
+
+/// Runs the resolver failure suite.
+fn main() -> Int {
+  let checks = Test.suite("ResolverFailure", &[
+      Test.that("resolver values fill data and failures report their reason", checkOutcomes()),
+      Test.that("a failing child resolver releases the entered parent level", checkRelease())
+    ])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}

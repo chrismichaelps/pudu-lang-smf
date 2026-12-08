@@ -3,8 +3,10 @@
 module PuduLangSmf.Signals.Linked
 
 import Std.Sync as Sync
+import PuduLangSmf.Constants.ErrorCatalog as Catalog
 import PuduLangSmf.Core.Callback {Equality, Transform}
 import PuduLangSmf.Core.Epoch as Epoch
+import PuduLangSmf.Core.Fault as Fault
 import PuduLangSmf.Core.Schedule as Schedule
 import PuduLangSmf.Signals.Signal as Signal
 
@@ -97,7 +99,7 @@ export fn createWith[S, T](
 fn syncFromSource[S, T](linked: &LinkedSignal[S, T]) -> T {
   let cur = match Sync.get(&linked.state) {
     case Ok(s) => s
-    case Err(_) => panic("PuduLangSmf.Signals.Linked: linked signal state was disposed")
+    case Err(_) => Fault.raise(Catalog.LinkedDisposed, "")
   }
   let srcVer = Signal.signalVersion(&linked.source)
 

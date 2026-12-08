@@ -8,6 +8,7 @@ import Std.List as List
 import Std.Map as Map
 import Std.Show {Show}
 import Std.Test as Test
+import PuduLangSmf.Constants.Limits as Limits
 import PuduLangSmf.Core.Attributes {StateSnapshot}
 import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Di.Injector as Injector
@@ -91,7 +92,7 @@ fn sanitizerSchema() -> Validator.Validator[SanitizerCases] {
       Security.check("safeHttp", |c: SanitizerCases| c.safeHttp, |xs: Array[Str]| List.all(&xs, |u: Str| Security.isSafeHttpUrl(u)), "SafeHttp", "All safe HTTP targets must be accepted."),
       Security.check("blockedSelectors", |c: SanitizerCases| c.blockedSelectors, |xs: Array[Str]| List.all(&xs, |s: Str| !Security.isSafeComponentSelector(s)), "BlockedSelectors", "All dangerous selectors must be rejected."),
       Security.check("safeSelectors", |c: SanitizerCases| c.safeSelectors, |xs: Array[Str]| List.all(&xs, |s: Str| Security.sanitizeSelector(s) == s), "SafeSelectors", "All safe selectors must pass unchanged."),
-      Security.check("selectorFallback", |c: SanitizerCases| c.blockedSelectors[0], |s: Str| Security.sanitizeSelector(s) == "div", "FallbackSelector", "Unsafe selector must sanitize to div."),
+      Security.check("selectorFallback", |c: SanitizerCases| c.blockedSelectors[0], |s: Str| Security.sanitizeSelector(s) == Limits.FALLBACK_SELECTOR, "FallbackSelector", "Unsafe selector must sanitize to the fallback custom element."),
       Security.check("blockedAttrs", |c: SanitizerCases| c.blockedAttrs, |xs: Array[AttrPair]| List.all(&xs, |p: AttrPair| !Security.isSafeHostAttr(p.name, p.value)), "BlockedAttrs", "All unsafe host attributes must be rejected."),
       Security.check("safeAttrs", |c: SanitizerCases| c.safeAttrs, |xs: Array[AttrPair]| List.all(&xs, |p: AttrPair| Security.isSafeHostAttr(p.name, p.value)), "SafeAttrs", "All safe host attributes must be accepted."),
       Security.check("inspectBadUrl", |c: SanitizerCases| c.blockedUrls[0], |u: Str| !Security.inspect(Security.UrlContext, u).isValid, "InspectBadUrl", "Security.inspect must reject unsafe URL."),
@@ -101,8 +102,8 @@ fn sanitizerSchema() -> Validator.Validator[SanitizerCases] {
 
 fn webDefenseSchema() -> Validator.Validator[WebDefenses] {
   Security.schema([
-      Security.check("compHtml", |o: WebDefenses| o.compHtml, |h: Str| h.contains("<div"), "CompDiv", "Unsafe selector must fall back to <div>."),
-      Security.check("compHtml", |o: WebDefenses| o.compHtml, |h: Str| h.contains("data-smf-component=\"div\""), "CompMarker", "Component marker must record sanitized selector."),
+      Security.check("compHtml", |o: WebDefenses| o.compHtml, |h: Str| h.contains("<" + Limits.FALLBACK_SELECTOR), "CompFallback", "Unsafe selector must fall back to the fallback custom element."),
+      Security.check("compHtml", |o: WebDefenses| o.compHtml, |h: Str| h.contains("data-smf-component=\"" + Limits.FALLBACK_SELECTOR + "\""), "CompMarker", "Component marker must record sanitized selector."),
       Security.check("compHtml", |o: WebDefenses| o.compHtml, |h: Str| h.contains("role=\"region\""), "SafeRole", "Safe host attribute must be preserved."),
       Security.check("compHtml", |o: WebDefenses| o.compHtml, |h: Str| h.contains("data-ok=\"yes\""), "SafeDirective", "Safe directive attribute must be preserved."),
       Security.check("compHtml", |o: WebDefenses| o.compHtml, |h: Str| !h.contains("<script"), "NoScript", "Script tag must be stripped."),

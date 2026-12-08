@@ -25,7 +25,7 @@ the smf command: scaffolds projects, generates framework pieces, and runs the pa
 
 `main` reads the arguments with `Env.all`. With none it prints the help overview. Otherwise `Command.resolve` maps the first word to a `Command`, and the `HANDLERS` map, keyed by the command, gives its handler. An unknown word is refused with the usage status. Every handler receives the remaining arguments and returns an exit status: `EXIT_OK` for success, `EXIT_FAILURE` for failed work, or `EXIT_USAGE` for a command line that cannot be understood.
 
-`new` and `generate` build a plan from their drafts with `Plan.plan`, print every planned line, and report kept files. `new` prints its `next:` hint only when the plan wrote at least one file, so a rerun that keeps every file stays quiet. A dry run prints that nothing was written and stops. Otherwise `Workspace.apply` writes the planned files. `check`, `fmt`, `lint`, and `test` build a `Toolchain.Step` from the package and run it through the compiler. `verify` runs check, `fmt --check`, lint, and test in that order, and it stops at the first failing step. `doctor` observes the compiler version, the manifest, the framework dependency, and the source folder, then judges them with `Doctor.diagnose`.
+`new` and `generate` build a plan from their drafts with `Plan.plan`, print every planned line, and report kept files. `new` prints its `next:` hint only when the plan wrote at least one file, so a rerun that keeps every file stays quiet. A dry run prints that nothing was written and stops. Otherwise `Workspace.apply` writes the planned files. `check`, `fmt`, `lint`, and `test` build a `Toolchain.Step` from the package and run it through the compiler. `verify` runs check, `fmt --check`, lint, and test in that order, and it stops at the first failing step. `doctor` observes the compiler version, the manifest, the framework dependency, and the source folder, then judges them with `Doctor.diagnose`. `explain <code>` maps the typed code through `Fault.lookup` and prints `Smf.Explain.text`, exiting with `EXIT_OK`; a word that names no code exits with `EXIT_USAGE`.
 
 ## Negative Logic (Prohibited Paths)
 
@@ -49,6 +49,8 @@ the smf command: scaffolds projects, generates framework pieces, and runs the pa
 - [[src/tools/Smf/Command]] — the commands and their help text.
 - [[src/tools/Smf/Constants]] — exit statuses, folder names, and package facts.
 - [[src/tools/Smf/Doctor]] — judges the toolchain and the package.
+- [[src/tools/Smf/Explain]] — the text `explain` prints for one code.
+- [[src/PuduLangSmf/Core/Fault]] — looks up the code the user typed.
 - [[src/tools/Smf/Names]] — turns typed names into spellings.
 - [[src/tools/Smf/Plan]] — decides what each draft does to the workspace.
 - [[src/tools/Smf/Project]] — the files `smf new` writes.
@@ -69,3 +71,4 @@ the smf command: scaffolds projects, generates framework pieces, and runs the pa
 [[src/tools/Smf/Plan]]
 [[src/tools/Smf/Blueprint]]
 [[src/tools/Smf/Constants]]
+[[src/tools/Smf/Explain]]

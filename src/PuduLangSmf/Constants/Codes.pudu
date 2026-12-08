@@ -1,4 +1,4 @@
-/** @Smf.Constants.Codes — stable diagnostic codes reported by template control flow */
+/** @Smf.Constants.Codes — stable diagnostic codes reported by template control flow and route validation; `Constants.ErrorCatalog` maps each to its numbered error */
 @since("0.1.1")
 module PuduLangSmf.Constants.Codes
 
@@ -9,3 +9,27 @@ export const FLOW_DUPLICATE_KEY: Str = "SMF_FLOW_DUPLICATE_KEY"
 /// A repeat block produced an empty track key.
 @since("0.1.1")
 export const FLOW_EMPTY_KEY: Str = "SMF_FLOW_EMPTY_KEY"
+
+/// A route path is neither `**` nor a safe in-app path.
+@since("0.1.2")
+export const ROUTE_PATH: Str = "SMF_ROUTE_PATH"
+
+/// A route pattern names an unknown parameter kind, an invalid parameter name, or a `**` before its last segment.
+@since("0.1.2")
+export const ROUTE_PARAM: Str = "SMF_ROUTE_PARAM"
+
+/// A redirect target is unsafe or points back at its own route.
+@since("0.1.2")
+export const ROUTE_REDIRECT: Str = "SMF_ROUTE_REDIRECT"
+
+/// Two sibling routes share one path pattern.
+@since("0.1.2")
+export const ROUTE_DUPLICATE: Str = "SMF_ROUTE_DUPLICATE"
+
+/// The eager route tree nests deeper than a navigation follows.
+@since("0.1.2")
+export const ROUTE_DEPTH: Str = "SMF_ROUTE_DEPTH"
+
+/// One parameter name is bound twice along a single route path, so the inner value would hide the outer one.
+@since("0.1.2")
+export const ROUTE_SHADOWED_PARAM: Str = "SMF_ROUTE_SHADOWED_PARAM"

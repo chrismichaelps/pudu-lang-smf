@@ -1,0 +1,62 @@
+/** @Smf.Web.RouteData — runs a route's text resolvers and typed loaders, concurrently when there are two or more, and reports the first failure in declaration order */
+@since("0.1.2")
+module PuduLangSmf.Web.RouteData
+
+import Std.Concurrent as Concurrent
+import Std.Result as Result
+import PuduLangSmf.Constants.Limits as Limits
+import PuduLangSmf.Core.Callback {Thunk}
+import PuduLangSmf.Di.Injector as Injector
+import PuduLangSmf.Web.Route as Route
+
+/// Runs `jobs` inline when there are fewer than two, otherwise one thread each; every value in order, or the first
+/// failure in declaration order. A worker thread that fails yields `Limits.RESOLVER_FAILED`.
+fn runAll[T](jobs: &Array[Thunk[Result[T, Str]]]) -> Result[Array[T], Str] {
+  let call = fn(job: Thunk[Result[T, Str]]) -> Result[T, Str] { job() }
+  let settled = if jobs.length() < 2 {
+    jobs.map(call)
+  } else {
+    match Concurrent.mapBounded(jobs, jobs.length(), call) {
+      case Ok(found) => found
+      case Err(_) => [Err(Limits.RESOLVER_FAILED)]
+    }
+  }
+  var values: Array[T] = []
+
+  for each in settled {
+    if let Err(reason) = each { return Err(reason) }
+    if let Ok(value) = each { values = values.push(value) }
+  }
+
+  Ok(values)
+}
+
+/// Runs every text resolver of `matched` against `ctx`.
+///
+/// @param matched route whose resolvers run
+/// @param ctx     navigation context the resolvers read
+/// @returns resolved values keyed by resolver name, or the first failure reason in declaration order
+@since("0.1.2")
+export fn resolveAll(matched: &Route.Route, ctx: &Route.RouteContext) -> Result[Route.Params, Str] {
+  let shared = *ctx
+  let jobs = matched.resolvers.map(|pair: (Str, Route.Resolver)| fn() -> Result[(Str, Str), Str] {
+      let load = pair[1]
+
+      Result.map(load(&shared), |value: Str| (pair[0], value))
+    })
+
+  Result.map(runAll(&jobs), |pairs: Array[(Str, Str)]| mapOf(pairs))
+}
+
+/// Runs every typed loader of `matched` against `ctx`.
+///
+/// @param matched route whose typed loaders run
+/// @param ctx     navigation context the loaders read
+/// @returns the providers binding each loaded value, or the first failure reason in declaration order
+@since("0.1.2")
+export fn provideAll(matched: &Route.Route, ctx: &Route.RouteContext) -> Result[Array[Injector.Provider], Str] {
+  let shared = *ctx
+  let jobs = matched.provides.map(|bind: Route.DataBinding| fn() -> Result[Injector.Provider, Str] { bind(&shared) })
+
+  runAll(&jobs)
+}

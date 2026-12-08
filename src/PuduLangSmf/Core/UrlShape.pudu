@@ -1,0 +1,273 @@
+/** @Smf.Core.UrlShape — pure URL shape checks: invisible characters, outbound host classes, and origins */
+@since("0.1.2")
+module PuduLangSmf.Core.UrlShape
+
+import Std.Option as Option
+import Std.Set as Set
+
+/// DNS names that always reach the local machine or a cloud metadata service.
+const LOCAL_NAMES: Set[Str] = setOf(["localhost", "metadata.google.internal", "metadata"])
+
+/// Name suffixes reserved for local or internal resolution.
+const LOCAL_SUFFIXES: Array[Str] = [".localhost", ".local", ".internal", ".home.arpa"]
+
+/// Custom element names the HTML grammar reserves for built-in SVG and MathML elements.
+@since("0.1.2")
+export const RESERVED_ELEMENT_NAMES: Set[Str] = setOf([
+    "annotation-xml",
+    "color-profile",
+    "font-face",
+    "font-face-src",
+    "font-face-uri",
+    "font-face-format",
+    "font-face-name",
+    "missing-glyph"
+  ])
+
+/// Whether `c` is a control character, a non-breaking or zero-width space, a line or paragraph separator, or a bidirectional override.
+fn hidden(c: Char) -> Bool {
+  (c < ' ')
+    || (c >= '\u{007F}' && c <= '\u{00A0}')
+    || c == '\u{00AD}'
+    || c == '\u{1680}'
+    || c == '\u{180E}'
+    || (c >= '\u{2000}' && c <= '\u{200F}')
+    || (c >= '\u{2028}' && c <= '\u{202F}')
+    || (c >= '\u{205F}' && c <= '\u{206F}')
+    || c == '\u{3000}'
+    || c == '\u{FEFF}'
+}
+
+/// Whether `raw` is exactly what a reader sees: no surrounding whitespace and no character in `hidden`.
+///
+/// Parsers disagree on which of these characters they strip or ignore, so a value holding one can be
+/// checked in one form and used in another.
+///
+/// @param raw candidate text
+/// @returns `true` when the text has no surrounding whitespace and no hidden character
+@since("0.1.2")
+export fn isPlain(raw: Str) -> Bool {
+  if raw != raw.trim() { return false }
+
+  for c in raw.chars() {
+    if hidden(c) { return false }
+  }
+
+  true
+}
+
+/// The text of `url` after `http://` or `https://`, lowercased, or `None` for any other form.
+fn afterScheme(url: Str) -> Option[Str] {
+  let lower = url.toLower()
+
+  if lower.startsWith("http://") { return Some(lower.drop(7)) }
+  if lower.startsWith("https://") { return Some(lower.drop(8)) }
+
+  None
+}
+
+/// The authority of an absolute HTTP URL: everything up to the first `/`, `?`, or `#`.
+fn authorityOf(rest: Str) -> Str {
+  var end = rest.length()
+
+  for mark in ["/", "?", "#"] {
+    let at = rest.indexOf(mark)
+
+    if at >= 0 && at < end { end = at }
+  }
+
+  rest.slice(0, end)
+}
+
+/// Whether `text` is a port: one to five digits no greater than 65535.
+fn isPort(text: Str) -> Bool {
+  if text.isEmpty() || text.length() > 5 { return false }
+
+  for c in text.chars() {
+    if c < '0' || c > '9' { return false }
+  }
+
+  match text.toInt() {
+    case Some(n) => n <= 65535
+    case None => false
+  }
+}
+
+/// The host of an authority with a well-formed optional port, or `None` when the port is malformed.
+fn hostOf(authority: Str) -> Option[Str] {
+  if authority.startsWith("[") {
+    let close = authority.indexOf("]")
+
+    if close < 0 { return None }
+
+    let tail = authority.slice(close + 1, authority.length())
+
+    if tail.isEmpty() || (tail.startsWith(":") && isPort(tail.drop(1))) { return Some(authority.slice(0, close + 1)) }
+
+    return None
+  }
+
+  let parts = authority.split(":")
+
+  if parts.length() == 1 { return Some(parts[0]) }
+  if parts.length() == 2 && isPort(parts[1]) { return Some(parts[0]) }
+
+  None
+}
+
+/// The four octets of a canonical dotted IPv4 address, or `None` for any other text.
+fn octets(host: Str) -> Option[Array[Int]] {
+  let parts = host.split(".")
+
+  if parts.length() != 4 { return None }
+
+  var out: Array[Int] = []
+
+  for part in parts {
+    let n = part.toInt() ?
+
+    if show(n) != part || n < 0 || n > 255 { return None }
+
+    out = out.push(n)
+  }
+
+  Some(out)
+}
+
+/// Whether a canonical IPv4 address routes only to this host, a private network, a link-local or shared range, or a broadcast or multicast group.
+fn privateV4(o: &Array[Int]) -> Bool {
+  o[0] == 0
+    || o[0] == 10
+    || o[0] == 127
+    || o[0] >= 224
+    || (o[0] == 169 && o[1] == 254)
+    || (o[0] == 172 && o[1] >= 16 && o[1] <= 31)
+    || (o[0] == 192 && o[1] == 168)
+    || (o[0] == 192 && o[1] == 0 && o[2] == 0)
+    || (o[0] == 100 && o[1] >= 64 && o[1] <= 127)
+    || (o[0] == 198 && (o[1] == 18 || o[1] == 19))
+}
+
+/// Whether a bracketed IPv6 literal is public: not unspecified, loopback, IPv4-mapped or embedded, unique-local, or link-local.
+fn publicV6(literal: Str) -> Bool {
+  let inner = literal.slice(1, literal.length() - 1)
+
+  if inner.isEmpty() || inner.contains(".") || inner.contains("%") { return false }
+  if inner == "::" || inner == "::1" || inner.startsWith("::ffff:") || inner.startsWith("64:ff9b:") { return false }
+  if inner.startsWith("fc") || inner.startsWith("fd") || inner.startsWith("fe8") || inner.startsWith("fe9") || inner.startsWith("fea") || inner.startsWith("feb") { return false }
+  if inner.startsWith("ff") { return false }
+
+  for c in inner.chars() {
+    if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || c == ':') { return false }
+  }
+
+  true
+}
+
+/// Whether one host label is a number a resolver reads: decimal digits, or `0x` and hex digits.
+fn numericLabel(text: Str) -> Bool {
+  let digits = if text.startsWith("0x") { text.drop(2) } else { text }
+  let hex = text.startsWith("0x")
+
+  if text.isEmpty() { return false }
+
+  for c in digits.chars() {
+    let ok = (c >= '0' && c <= '9') || (hex && c >= 'a' && c <= 'f')
+
+    if !ok { return false }
+  }
+
+  true
+}
+
+/// Whether a host ends in a numeric label, which makes resolvers read the whole host as an IPv4 address in one of its many spellings.
+fn endsInNumber(host: Str) -> Bool {
+  let labels = host.split(".")
+
+  numericLabel(labels[labels.length() - 1])
+}
+
+/// Whether one DNS label is letters, digits, and inner hyphens, at most 63 characters long.
+fn label(text: Str) -> Bool {
+  if text.isEmpty() || text.length() > 63 || text.startsWith("-") || text.endsWith("-") { return false }
+
+  for c in text.chars() {
+    if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') { return false }
+  }
+
+  true
+}
+
+/// Whether a DNS name is well formed and not reserved for local or internal resolution.
+fn publicName(host: Str) -> Bool {
+  if host.isEmpty() || host.length() > 253 || host in LOCAL_NAMES { return false }
+
+  for suffix in LOCAL_SUFFIXES {
+    if host.endsWith(suffix) { return false }
+  }
+
+  for part in host.split(".") {
+    if !label(part) { return false }
+  }
+
+  true
+}
+
+/// Whether an outbound HTTP target reaches a public host.
+///
+/// A path starting with `/` is relative and resolves against an address the application configured. An
+/// absolute target needs a well-formed port and a public host: a canonical public IPv4 address, a public
+/// IPv6 literal, or a DNS name outside the local and internal namespaces. Numeric host forms other than
+/// canonical dotted IPv4 are rejected because resolvers read them differently.
+///
+/// @param url outbound HTTP target
+/// @returns `true` when the target is relative or names a public host
+@since("0.1.2")
+export fn isPublicTarget(url: Str) -> Bool {
+  if url.startsWith("/") { return true }
+
+  let rest = Option.unwrapOr(afterScheme(url), "")
+  let host = Option.unwrapOr(hostOf(authorityOf(rest)), "")
+
+  if host.isEmpty() { return false }
+  if host.startsWith("[") { return publicV6(host) }
+
+  match octets(host) {
+    case Some(o) => !privateV4(&o)
+    case None => !endsInNumber(host) && publicName(host)
+  }
+}
+
+/// The lowercased `scheme://authority` of an absolute HTTP URL, or `None` for a relative or non-HTTP URL.
+///
+/// @param url URL to read
+/// @returns the origin the URL names
+@since("0.1.2")
+export fn originOf(url: Str) -> Option[Str] {
+  let rest = afterScheme(url) ?
+  let scheme = if url.toLower().startsWith("https://") { "https://" } else { "http://" }
+
+  Some(scheme + authorityOf(rest))
+}
+
+/// Whether `name` is a valid custom element name: lowercase, starting with a letter, holding a hyphen, and not reserved.
+///
+/// @param name element name candidate
+/// @returns `true` when the name can only ever name a custom element
+@since("0.1.2")
+export fn isCustomElementName(name: Str) -> Bool {
+  if name in RESERVED_ELEMENT_NAMES || !name.contains("-") { return false }
+
+  var first = true
+
+  for c in name.chars() {
+    let letter = c >= 'a' && c <= 'z'
+    let ok = if first { letter } else { letter || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_' }
+
+    if !ok { return false }
+
+    first = false
+  }
+
+  !name.endsWith("-")
+}

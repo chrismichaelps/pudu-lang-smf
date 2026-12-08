@@ -1,0 +1,40 @@
+/** @Smf.Web.NavFault — the numbered fault behind a navigation that did not commit */
+@since("0.1.2")
+module PuduLangSmf.Web.NavFault
+
+import PuduLangSmf.Constants.ErrorCatalog as Catalog
+import PuduLangSmf.Constants.Limits as Limits
+import PuduLangSmf.Core.Fault as Fault
+import PuduLangSmf.Web.Router as Router
+
+/// Rejection reason prefixes and the error each names; a reason matching none is a guard's refusal.
+const REJECTIONS: Array[(Str, Catalog.ErrorCode)] = [
+  (Limits.REJECT_UNSAFE_URL, Catalog.UnsafeNavigation),
+  (Limits.REJECT_REDIRECT_LOOP, Catalog.RedirectLoop),
+  (Limits.REJECT_NAVIGATION_FAILED, Catalog.NavigationFailed)
+]
+
+/// The fault behind a `GuardRejected` reason, with the rest of the reason as detail.
+fn rejection(reason: Str) -> Fault.Fault {
+  for entry in REJECTIONS {
+    if reason.startsWith(entry[0]) { return Fault.fault(entry[1], reason.slice(entry[0].length(), reason.length())) }
+  }
+
+  Fault.fault(Catalog.GuardRejected, reason)
+}
+
+/// Classifies a navigation outcome as a catalogued fault.
+///
+/// @param outcome result of `Router.navigate` or of a background navigation
+/// @returns the fault for a refused, unmatched, unresolved, or failed navigation; `None` when it committed, redirected, or was cancelled
+@since("0.1.2")
+export fn of(outcome: &Router.NavOutcome) -> Option[Fault.Fault] {
+  match *outcome {
+    case Router.Navigated(_) => None
+    case Router.Redirected(_) => None
+    case Router.Cancelled(_) => None
+    case Router.NotFound(path) => Some(Fault.fault(Catalog.RouteNotFound, path))
+    case Router.ResolveFailed(path, reason) => Some(Fault.fault(Catalog.ResolveFailed, path + ": " + reason))
+    case Router.GuardRejected(reason) => Some(rejection(reason))
+  }
+}

@@ -20,7 +20,7 @@ named callback fixtures for specs, so each rule predicate, guard, renderer, fact
 ```pudu
 export fn holds(fact: Bool) -> Bool
 export fn fails(fact: Bool) -> Bool
-export fn refuse(_ctx: &Route.RouteContext) -> Bool
+export fn refuse(_ctx: &Route.RouteContext) -> Route.Verdict
 export fn page(label: Str) -> Route.Renderer
 export fn view(label: Str) -> Component.Renderer
 export fn text(label: Str) -> Thunk[H.Node]
@@ -30,7 +30,7 @@ export fn bump(counter: Sync.Counter, amount: Int) -> Callback
 
 ## Algorithm
 
-Each fixture is a small named function. The predicates `holds` and `fails` return the fact or its negation, so they can be passed directly to `Security.check` or a `Predicate` slot. `refuse` is the guard that always rejects a route. `page` and `view` build a renderer that ignores its context and shows one paragraph; they are separate because `Route.Renderer` and `Component.Renderer` take different context types. `text` builds a node thunk and `constant` builds an injector factory that always yields the same string. `bump` captures a shared `Sync.Counter` handle, so the spec observes the same counter the callback increments. No fixture keeps state of its own.
+Each fixture is a small named function. The predicates `holds` and `fails` return the fact or its negation, so they can be passed directly to `Security.check` or a `Predicate` slot. `refuse` is the `Route.Guard` that always answers `Deny`, so a spec can make a route refuse entry or exit without any predicate. `page` and `view` build a renderer that ignores its context and shows one paragraph; they are separate because `Route.Renderer` and `Component.Renderer` take different context types. `text` builds a node thunk and `constant` builds an injector factory that always yields the same string. `bump` captures a shared `Sync.Counter` handle, so the spec observes the same counter the callback increments. No fixture keeps state of its own.
 
 ## Negative Logic (Prohibited Paths)
 

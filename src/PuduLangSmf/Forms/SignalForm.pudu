@@ -3,7 +3,10 @@
 @unstable("signal-forms")
 module PuduLangSmf.Forms.SignalForm
 
+import Std.List as List
+import Std.Result as Result
 import Std.Set as Set
+import Std.Sync as Sync
 import PuduLangSmf.Core.Callback {Transform}
 import PuduLangSmf.Signals.Computed as Computed
 import PuduLangSmf.Signals.Signal as Signal
@@ -41,7 +44,13 @@ export type FieldState = {
  *
  * @field model          writable signal holding the current form value
  * @field initial        model value captured at creation for `reset`
- * @field validation     lazily recomputed validation result
+ * @field validation     lazily recomputed result of the synchronous validator
+ * @field asyncFailures  failures from the latest applied async check
+ * @field serverFailures failures a submit's server reported, until their field is edited
+ * @field checking       async checks in flight
+ * @field generation     generation of the latest model edit or check; an older check's result is discarded
+ * @field submitted      whether a submit has been attempted since creation or reset
+ * @field submitting     whether a submit action is running
  * @field touchedFields  fields marked touched
  * @field dirtyFields    fields modified since creation or reset
  * @field disabledFields fields whose edits are blocked
@@ -55,6 +64,12 @@ export type SignalForm[T] = {
   model: Signal.WritableSignal[T],
   initial: T,
   validation: Computed.Computed[Validation.ValidationResult],
+  asyncFailures: Signal.WritableSignal[Array[Validation.Failure]],
+  serverFailures: Signal.WritableSignal[Array[Validation.Failure]],
+  checking: Signal.WritableSignal[Int],
+  generation: Sync.AtomicInt,
+  submitted: Signal.WritableSignal[Bool],
+  submitting: Signal.WritableSignal[Bool],
   touchedFields: Signal.WritableSignal[Set[Str]],
   dirtyFields: Signal.WritableSignal[Set[Str]],
   disabledFields: Signal.WritableSignal[Set[Str]],
@@ -102,6 +117,12 @@ export fn create[T](model: Signal.WritableSignal[T], validator: Validator.Valida
     model: model,
     initial: initial,
     validation: validation,
+    asyncFailures: Signal.create(&rt, []),
+    serverFailures: Signal.create(&rt, []),
+    checking: Signal.create(&rt, 0),
+    generation: Sync.atomicInt(0),
+    submitted: Signal.create(&rt, false),
+    submitting: Signal.create(&rt, false),
     touchedFields: Signal.create(&rt, setOf([])),
     dirtyFields: Signal.create(&rt, setOf([])),
     disabledFields: Signal.create(&rt, setOf([])),
@@ -110,7 +131,47 @@ export fn create[T](model: Signal.WritableSignal[T], validator: Validator.Valida
   }
 }
 
+/// Whether `failure` concerns `property` or a path nested under it.
+fn concerns(failure: &Validation.Failure, property: Str) -> Bool {
+  let name = failure.propertyName
+
+  name == property || name.startsWith(property + ".") || name.startsWith(property + "[")
+}
+
+/// Failures outside `property`.
+fn without(failures: Array[Validation.Failure], property: Str) -> Array[Validation.Failure] {
+  failures.filter(|f: Validation.Failure| !concerns(&f, property))
+}
+
+/// Starts a new generation, so every async check already in flight is discarded when it lands.
+///
+/// @param form form whose generation advances
+/// @returns the new generation
+@since("0.1.2")
+@unstable("signal-forms")
+export fn advance[T](form: &SignalForm[T]) -> Int { Result.unwrapOr(Sync.atomicIntFetchAdd(&form.generation, 1), 0) + 1 }
+
+/// Whether `stamp` is still the latest generation.
+///
+/// @param form  form whose generation is read
+/// @param stamp generation an async check started under
+/// @returns `true` when no edit or newer check has started since
+@since("0.1.2")
+@unstable("signal-forms")
+export fn isCurrent[T](form: &SignalForm[T], stamp: Int) -> Bool { Result.unwrapOr(Sync.atomicIntLoad(&form.generation), 0) == stamp }
+
+/// Every failure that counts: synchronous, async, and server failures, without those of disabled fields.
+fn counted[T](form: &SignalForm[T]) -> Array[Validation.Failure] {
+  let all = Computed.get(&form.validation).errors.concat(Signal.get(&form.asyncFailures)).concat(Signal.get(&form.serverFailures))
+  let disabled = Set.toArray(&Signal.get(&form.disabledFields))
+
+  all.filter(|f: Validation.Failure| !List.any(&disabled, |p: Str| concerns(&f, p)))
+}
+
 /// Updates the form's model signal and marks `property` dirty; no-op when `property` is disabled or readonly.
+///
+/// The edit starts a new generation, so an async check already in flight is discarded, and drops the async
+/// and server failures of `property`, which described the value just replaced.
 ///
 /// @param form      form whose model is updated
 /// @param property  field name being edited
@@ -122,8 +183,12 @@ export fn updateField[T](form: &SignalForm[T], property: Str, transform: Transfo
     return ()
   }
 
+  let _ = advance(form)
+
   Signal.update(&form.model, transform)
   Signal.update(&form.dirtyFields, |s: Set[Str]| s.insert(property))
+  Signal.update(&form.asyncFailures, |fs: Array[Validation.Failure]| without(fs, property))
+  Signal.update(&form.serverFailures, |fs: Array[Validation.Failure]| without(fs, property))
 }
 
 /// Marks a field as touched (e.g. after blur).
@@ -169,18 +234,23 @@ export fn setHidden[T](form: &SignalForm[T], property: Str, flag: Bool) -> () {
   Signal.update(&form.hiddenFields, |s: Set[Str]| if flag { s.insert(property) } else { s.remove(property) })
 }
 
-/// Resets the form model back to its initial value and clears dirty/touched flags.
+/// Resets the form model back to its initial value and clears dirty, touched, async, server, and submitted state; checks in flight are discarded.
 ///
 /// @param form form to reset
 @since("0.1.0")
 @unstable("signal-forms")
 export fn reset[T](form: &SignalForm[T]) -> () {
+  let _ = advance(form)
+
   Signal.set(&form.model, form.initial)
   Signal.set(&form.touchedFields, setOf([]))
   Signal.set(&form.dirtyFields, setOf([]))
+  Signal.set(&form.asyncFailures, [])
+  Signal.set(&form.serverFailures, [])
+  Signal.set(&form.submitted, false)
 }
 
-/// Reads the current `FieldState` for `property` with full reactive dependency tracking.
+/// Reads the current `FieldState` for `property` with full reactive dependency tracking; a disabled field reports no errors.
 ///
 /// @param form     form owning the field
 /// @param property field name to inspect
@@ -188,8 +258,7 @@ export fn reset[T](form: &SignalForm[T]) -> () {
 @since("0.1.0")
 @unstable("signal-forms")
 export fn field[T](form: &SignalForm[T], property: Str) -> FieldState {
-  let result = Computed.get(&form.validation)
-  let errs = Validation.forProperty(&result, property).map(|f: Validation.Failure| f.errorMessage)
+  let errs = counted(form).filter(|f: Validation.Failure| f.propertyName == property).map(|f: Validation.Failure| f.errorMessage)
   let touched = property in Signal.get(&form.touchedFields)
   let dirty = property in Signal.get(&form.dirtyFields)
   let disabled = property in Signal.get(&form.disabledFields)
@@ -209,20 +278,44 @@ export fn field[T](form: &SignalForm[T], property: Str) -> FieldState {
   }
 }
 
-/// Whether the entire form passes its `PuduLangValidator` schema.
+/// Whether the form has no synchronous, async, or server failure outside its disabled fields.
 ///
 /// @param form form whose validation result is read
 /// @returns `true` when no validation errors are present
 @since("0.1.0")
 @unstable("signal-forms")
-export fn isValid[T](form: &SignalForm[T]) -> Bool { Computed.get(&form.validation).isValid }
+export fn isValid[T](form: &SignalForm[T]) -> Bool { counted(form).isEmpty() }
 
-/// All validation error messages across the form.
+/// All counted failure messages across the form: synchronous, async, and server, without disabled fields.
 ///
 /// @param form form whose validation result is read
 /// @returns `"property: message"` strings for every validation failure
 @since("0.1.0")
 @unstable("signal-forms")
 export fn errors[T](form: &SignalForm[T]) -> Array[Str] {
-  Computed.get(&form.validation).errors.map(|f: Validation.Failure| f.propertyName + ": " + f.errorMessage)
+  counted(form).map(|f: Validation.Failure| f.propertyName + ": " + f.errorMessage)
 }
+
+/// Whether an async check is in flight.
+///
+/// @param form form whose checks are read
+/// @returns `true` while at least one check started by `FormFlow.checkAsync` has not landed
+@since("0.1.2")
+@unstable("signal-forms")
+export fn pending[T](form: &SignalForm[T]) -> Bool { Signal.get(&form.checking) > 0 }
+
+/// Whether a submit has been attempted since creation or the last reset.
+///
+/// @param form form whose submit state is read
+/// @returns `true` once `FormFlow.submit` has run
+@since("0.1.2")
+@unstable("signal-forms")
+export fn wasSubmitted[T](form: &SignalForm[T]) -> Bool { Signal.get(&form.submitted) }
+
+/// Whether a submit action is running.
+///
+/// @param form form whose submit state is read
+/// @returns `true` between a submit action's start and its result
+@since("0.1.2")
+@unstable("signal-forms")
+export fn isSubmitting[T](form: &SignalForm[T]) -> Bool { Signal.get(&form.submitting) }

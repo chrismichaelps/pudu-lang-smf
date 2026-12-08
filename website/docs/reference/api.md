@@ -25,14 +25,16 @@ The facade module `PuduLangSmf` re-exports the common entry points. It provides 
 | [PuduLangSmf.Core.Callback](xref:PuduLangSmf.Core.Callback) | Shared function types for hooks, derivations, comparators, and keys. |
 | [PuduLangSmf.Core.DestroyRef](xref:PuduLangSmf.Core.DestroyRef) | Scoped lifecycle teardown registry for injectors, effects, and resources. |
 | [PuduLangSmf.Core.Epoch](xref:PuduLangSmf.Core.Epoch) | Isolated reactive runtime with set-backed dependency deduplication. |
-| [PuduLangSmf.Core.Kind](xref:PuduLangSmf.Core.Kind) | Closed `Kind` sum types and the const factory tables that describe them. |
+| [PuduLangSmf.Core.Kind](xref:PuduLangSmf.Core.Kind) | Closed `Kind` sum types, the const factory tables that describe them, and `canonicalInt` for the one accepted integer form. |
 | [PuduLangSmf.Core.Schedule](xref:PuduLangSmf.Core.Schedule) | Runs a runtime's effects after signal writes, with batching, holds, and a pass limit. |
 | [PuduLangSmf.Core.Security](xref:PuduLangSmf.Core.Security) | Policy engine for URLs, route paths, HTTP targets, attributes, and identifiers. |
+| [PuduLangSmf.Core.UrlShape](xref:PuduLangSmf.Core.UrlShape) | Pure URL shape checks: hidden characters, public outbound hosts, origins, and custom element names. |
 
 ## Di
 
 | Module | Purpose |
 |---|---|
+| [PuduLangSmf.Di.Diagnostics](xref:PuduLangSmf.Di.Diagnostics) | Stable text for dependency resolution errors. |
 | [PuduLangSmf.Di.Injector](xref:PuduLangSmf.Di.Injector) | Typed hierarchical dependency injection with multi-providers and isolated runtimes. |
 | [PuduLangSmf.Di.Layer](xref:PuduLangSmf.Di.Layer) | Composable dependency graph layers for structured service wiring. |
 | [PuduLangSmf.Di.Token](xref:PuduLangSmf.Di.Token) | Typed injection tokens, multi-tokens, and resolution options. |
@@ -60,6 +62,7 @@ The facade module `PuduLangSmf` re-exports the common entry points. It provides 
 
 | Module | Purpose |
 |---|---|
+| [PuduLangSmf.Forms.FormFlow](xref:PuduLangSmf.Forms.FormFlow) | Async checks, server failures, and submission for a SignalForm. |
 | [PuduLangSmf.Forms.SignalForm](xref:PuduLangSmf.Forms.SignalForm) | Schema-driven reactive forms backed by PuduLangValidator. |
 
 ## Resource
@@ -82,8 +85,9 @@ The facade module `PuduLangSmf` re-exports the common entry points. It provides 
 | [PuduLangSmf.Web.Hydration](xref:PuduLangSmf.Web.Hydration) | Server-to-client JSON signal hydration and reactive DOM bindings. |
 | [PuduLangSmf.Web.InspectorLayout](xref:PuduLangSmf.Web.InspectorLayout) | Document layout for the reactive state and DI inspector. |
 | [PuduLangSmf.Web.InspectorStyles](xref:PuduLangSmf.Web.InspectorStyles) | Inspector stylesheet built with `Std.Web.Style`. |
-| [PuduLangSmf.Web.Route](xref:PuduLangSmf.Web.Route) | Declarative route definitions and nested navigation context. |
+| [PuduLangSmf.Web.Route](xref:PuduLangSmf.Web.Route) | Declarative route definitions, nested navigation context, and the `intParam` and `queryInt` typed readers. |
 | [PuduLangSmf.Web.RouteCheck](xref:PuduLangSmf.Web.RouteCheck) | Declarative validation of a route tree before a router mounts it. |
+| [PuduLangSmf.Web.RouteData](xref:PuduLangSmf.Web.RouteData) | Runs a route's text resolvers and typed loaders and reports the first failure. |
 | [PuduLangSmf.Web.RoutePath](xref:PuduLangSmf.Web.RoutePath) | URL splitting, route pattern segments, and route tree matching. |
 | [PuduLangSmf.Web.Router](xref:PuduLangSmf.Web.Router) | Signal-driven router with cancellable navigation and per-level DI. |
 | [PuduLangSmf.Web.Template](xref:PuduLangSmf.Web.Template) | Declarative HTML control flow and attribute helpers. |

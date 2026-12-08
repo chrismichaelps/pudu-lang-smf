@@ -9,7 +9,9 @@ import Std.Option as Option
 import Std.Result as Result
 import Std.Sync as Sync
 import PuduLangSmf.Core.Callback {Predicate, Thunk}
+import PuduLangSmf.Core.Kind as Kind
 import PuduLangSmf.Di.Injector as Injector
+import PuduLangSmf.Di.Token as Token
 
 /** @Smf.Web.Route.Params — string map of path parameters, query parameters, or resolved route data */
 @since("0.1.0")
@@ -18,12 +20,13 @@ export type Params = Map[Str, Str]
 /** @Smf.Web.Route.RouteContext — matched route parameters, query map, resolved data, route-scoped Injector, and stop token
  *
  * @field path     cleaned path that matched the route
- * @field params   path parameters extracted from the matched pattern
- * @field query    query-string parameters
+ * @field params   path parameters extracted from the matched pattern, percent-decoded
+ * @field query    query parameters, percent-decoded, first value per key
  * @field data     values produced by the route's resolvers
  * @field injector route-scoped injector owning route providers
  * @field stop     fires when the navigation is superseded or cancelled, or the active route is left
  * @field outlet   rendered content of the active child route; empty for leaf routes, guards, and resolvers
+ * @field destination URL the navigation is heading to while guards and resolvers run; empty once the route is active
  */
 
 @since("0.1.0")
@@ -34,12 +37,29 @@ export type RouteContext = {
   data: Params,
   injector: Injector.Injector,
   stop: Cancel.Token,
-  outlet: H.Node
+  outlet: H.Node,
+  destination: Str
 }
 
-/** @Smf.Web.Route.Resolver — loads one named value for `RouteContext.data` before the route activates */
+/** @Smf.Web.Route.Verdict — a guard's answer: let the navigation through, refuse it, or send it to another URL */
+@since("0.1.2")
+export type Verdict = Allow | Deny | RedirectTo(Str)
+
+/** @Smf.Web.Route.Guard — decides whether a navigation may enter or leave a route */
+@since("0.1.2")
+export type Guard = fn(&RouteContext) -> Verdict
+
+/** @Smf.Web.Route.Loader — loads one value for a route before it activates; `Err` stops the navigation with its reason */
+@since("0.1.2")
+export type Loader[T] = fn(&RouteContext) -> Result[T, Str]
+
+/** @Smf.Web.Route.Resolver — loads one named text value for `RouteContext.data` before the route activates */
 @since("0.1.0")
-export type Resolver = fn(&RouteContext) -> Str
+export type Resolver = Loader[Str]
+
+/** @Smf.Web.Route.DataBinding — loads one typed value and returns the provider binding it in the level's data injector */
+@since("0.1.2")
+export type DataBinding = fn(&RouteContext) -> Result[Injector.Provider, Str]
 
 /** @Smf.Web.Route.Renderer — renders a route body from its `RouteContext` */
 @since("0.1.0")
@@ -61,9 +81,10 @@ export type LazyChildren = { load: Thunk[Array[Route]], cache: Sync.Cell[Option[
  * @field title         document title used by `activeTitle`
  * @field redirectTo    optional target that replaces this route
  * @field providers     providers scoped to the route's child injector
- * @field canActivate   guards that must pass before entering the route
- * @field canDeactivate guards that must pass before leaving the route
+ * @field canActivate   guards run in order before entering the route; the first verdict other than `Allow` decides
+ * @field canDeactivate guards run in order before leaving the route; the first verdict other than `Allow` decides
  * @field resolvers     `(name, loader)` pairs populating `RouteContext.data`, run concurrently
+ * @field provides      typed loaders whose values are bound to their tokens in the level's data injector
  * @field render        renders the route body from its `RouteContext`; `outlet` holds the active child's content
  * @field children      nested routes matched against the URL segments after this route's own
  * @field loadChildren  nested routes built on first match instead of up front
@@ -75,9 +96,10 @@ export type Route = {
   title: Str,
   redirectTo: Option[Str],
   providers: Array[Injector.Provider],
-  canActivate: Array[Predicate[RouteContext]],
-  canDeactivate: Array[Predicate[RouteContext]],
+  canActivate: Array[Guard],
+  canDeactivate: Array[Guard],
   resolvers: Array[(Str, Resolver)],
+  provides: Array[DataBinding],
   render: Renderer,
   children: Array[Route],
   loadChildren: Option[LazyChildren]
@@ -99,6 +121,7 @@ export fn route(path: Str, title: Str, render: Renderer) -> Route {
     canActivate: [],
     canDeactivate: [],
     resolvers: [],
+    provides: [],
     render: render,
     children: [],
     loadChildren: None
@@ -170,6 +193,86 @@ export fn isParent(r: &Route) -> Bool { !r.children.isEmpty() || Option.isSome(&
 ///
 /// @param ctx  route context holding the bound parameters
 /// @param name parameter name
-/// @returns the integer value, or `None` when absent or not an integer
+/// @returns the integer value, or `None` when absent or not written in canonical decimal form
 @since("0.1.0")
-export fn intParam(ctx: &RouteContext, name: Str) -> Option[Int] { Map.getOr(&ctx.params, name, "").toInt() }
+export fn intParam(ctx: &RouteContext, name: Str) -> Option[Int] { Kind.canonicalInt(&Map.getOr(&ctx.params, name, "")) }
+
+/// Reads a query value as an integer under the same canonical decimal rule as `intParam`.
+///
+/// @param ctx  route context holding the decoded query
+/// @param name query key
+/// @returns the integer value, or `None` when absent or not written in canonical decimal form
+@since("0.1.2")
+export fn queryInt(ctx: &RouteContext, name: Str) -> Option[Int] { Kind.canonicalInt(&Map.getOr(&ctx.query, name, "")) }
+
+/// Reads a value only when it has the shape of `kind`, under the same rule a typed `:name<kind>` segment matches.
+fn shaped(values: &Params, name: Str, kind: Kind.ParamKind) -> Option[Str] {
+  let value = Map.get(values, name) ?
+  let accepts = Kind.paramSpec(kind).accepts
+
+  if accepts(&value) { Some(value) } else { None }
+}
+
+/// Reads a path parameter when it has the shape of `kind`.
+///
+/// @param ctx  route context holding the bound parameters
+/// @param name parameter name
+/// @param kind shape the value must have
+/// @returns the decoded value, or `None` when absent or not of that shape
+@since("0.1.2")
+export fn kindParam(ctx: &RouteContext, name: Str, kind: Kind.ParamKind) -> Option[Str] { shaped(&ctx.params, name, kind) }
+
+/// Reads a query value when it has the shape of `kind`.
+///
+/// @param ctx  route context holding the decoded query
+/// @param name query key
+/// @param kind shape the value must have
+/// @returns the decoded value, or `None` when absent or not of that shape
+@since("0.1.2")
+export fn kindQuery(ctx: &RouteContext, name: Str, kind: Kind.ParamKind) -> Option[Str] { shaped(&ctx.query, name, kind) }
+
+/// Query spellings read as yes-or-no answers; a key present with an empty value reads as yes.
+const FLAG_VALUES: Map[Str, Bool] = mapOf([("", true), ("1", true), ("true", true), ("0", false), ("false", false)])
+
+/// Reads a query value as a yes-or-no flag.
+///
+/// @param ctx  route context holding the decoded query
+/// @param name query key
+/// @returns `Some(true)` for `?name`, `?name=1`, or `?name=true`; `Some(false)` for `0` or `false`; `None` otherwise
+@since("0.1.2")
+export fn queryFlag(ctx: &RouteContext, name: Str) -> Option[Bool] {
+  let value = Map.get(&ctx.query, name) ?
+
+  FLAG_VALUES.get(value)
+}
+
+/// Adapts a yes-or-no check into a guard.
+///
+/// @param check test over the navigation's route context
+/// @returns a guard answering `Allow` when `check` holds and `Deny` otherwise
+@since("0.1.2")
+export fn allowIf(check: Predicate[RouteContext]) -> Guard {
+  fn(ctx: &RouteContext) -> Verdict { if check(ctx) { Allow } else { Deny } }
+}
+
+/// A guard that sends the navigation to `target` unless `check` holds, such as a sign-in page for a signed-out visitor.
+///
+/// @param check  test over the navigation's route context
+/// @param target URL the navigation continues to when `check` fails
+/// @returns a guard answering `Allow` when `check` holds and `RedirectTo(target)` otherwise
+@since("0.1.2")
+export fn redirectUnless(check: Predicate[RouteContext], target: Str) -> Guard {
+  fn(ctx: &RouteContext) -> Verdict { if check(ctx) { Allow } else { RedirectTo(target) } }
+}
+
+/// Binds the value `load` produces to `tok` in the level's data injector, read with `Injector.inject(&ctx.injector, tok)`.
+///
+/// @param tok  token the loaded value is bound to
+/// @param load loader producing the value, or the reason it could not
+/// @returns a typed data binding for a route's `provides` list
+@since("0.1.2")
+export fn resolveTo[T](tok: &Token.InjectionToken[T], load: Loader[T]) -> DataBinding {
+  let target = *tok
+
+  fn(ctx: &RouteContext) -> Result[Injector.Provider, Str] { Result.map(load(ctx), |value: T| Injector.useValue(&target, value)) }
+}

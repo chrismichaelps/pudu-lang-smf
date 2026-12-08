@@ -1,0 +1,383 @@
+/** @Test.RouteParamEdge.Suite — table-driven edge cases for typed path parameters, pattern parsing, URL shapes, query parsing, and the typed readers */
+module PuduLangSmf.RouteParamEdgeTest
+
+import Std.Html.Build as H
+import Std.Html as Html
+import Std.Io as Io
+import Std.Map as Map
+import Std.Test as Test
+import PuduLangSmf.Core.Kind as Kind
+import PuduLangSmf.Core.Security as Security
+import PuduLangSmf as Smf
+import PuduLangSmf.Testing.Fixtures as Fixtures
+import PuduLangSmf.Web.Route as Route
+import PuduLangSmf.Web.RoutePath as RoutePath
+import PuduLangSmf.Web.Router as Router
+import PuduLangValidator.Validator as Validator
+
+/// Marker for a query key the parsed map does not hold.
+const ABSENT: Str = "<absent>"
+
+/// URL and expected `leaf-pattern|value...` for an int parameter beside a text sibling.
+const INT_CASES: Array[(Str, Str)] = [
+  ("/users/7", "/users/:v<int>|7"),
+  ("/users/0", "/users/:v<int>|0"),
+  ("/users/-7", "/users/:v<int>|-7"),
+  ("/users/9223372036854775807", "/users/:v<int>|9223372036854775807"),
+  ("/users/-9223372036854775808", "/users/:v<int>|-9223372036854775808"),
+  ("/users/%37", "/users/:v<int>|7"),
+  ("/users/+7", "/users/:v|+7"),
+  ("/users/%2B7", "/users/:v|+7"),
+  ("/users/007", "/users/:v|007"),
+  ("/users/-0", "/users/:v|-0"),
+  ("/users/9223372036854775808", "/users/:v|9223372036854775808"),
+  ("/users/1.5", "/users/:v|1.5"),
+  ("/users/1e3", "/users/:v|1e3"),
+  ("/users/0x10", "/users/:v|0x10"),
+  ("/users/%207", "/users/:v| 7"),
+  ("/users/%D9%A3", "/users/:v|٣")
+]
+
+/// URL and expected match for a slug parameter beside a text sibling.
+const SLUG_CASES: Array[(Str, Str)] = [
+  ("/posts/hello-world", "/posts/:v<slug>|hello-world"),
+  ("/posts/a--b", "/posts/:v<slug>|a--b"),
+  ("/posts/123", "/posts/:v<slug>|123"),
+  ("/posts/Hello", "/posts/:v|Hello"),
+  ("/posts/-a", "/posts/:v|-a"),
+  ("/posts/a-", "/posts/:v|a-"),
+  ("/posts/a_b", "/posts/:v|a_b"),
+  ("/posts/a%20b", "/posts/:v|a b"),
+  ("/posts/caf%C3%A9", "/posts/:v|café")
+]
+
+/// URL and expected match among text, slug, int, static, and rest siblings declared loosest first.
+const RANK_CASES: Array[(Str, Str)] = [
+  ("/x/new", "/x/new||"),
+  ("/x/%6Eew", "/x/new||"),
+  ("/x/42", "/x/:v<int>|42|"),
+  ("/x/-1", "/x/:v<int>|-1|"),
+  ("/x/1-2", "/x/:v<slug>|1-2|"),
+  ("/x/hello", "/x/:v<slug>|hello|"),
+  ("/x/Hello", "/x/:v|Hello|"),
+  ("/x/a/b", "/x/**||a/b"),
+  ("/x", "/x/**||")
+]
+
+/// URL and expected match for the URL shapes a single typed route meets.
+const SHAPE_CASES: Array[(Str, Str)] = [
+  ("/users/7", "/users/:v<int>|7"),
+  ("/users//7", "/users/:v<int>|7"),
+  ("/users/7/", "/users/:v<int>|7"),
+  ("users/7", "/users/:v<int>|7"),
+  ("/users/7#top", "/users/:v<int>|7"),
+  ("/users/7#", "/users/:v<int>|7"),
+  ("/users/7?x=1#frag", "/users/:v<int>|7"),
+  ("/users/7#frag?x=1", "/users/:v<int>|7"),
+  ("/users", "none"),
+  ("/users/7/extra", "none"),
+  ("/users/%2F", "none"),
+  ("#/users/7", "none"),
+  ("", "none")
+]
+
+/// URL and expected match across several typed levels and a trailing rest segment.
+const COMBO_CASES: Array[(Str, Str)] = [
+  ("/orgs/acme/repos/12/files/a/b%2Fc", "/orgs/:o<slug>/repos/:v<int>/files/**|acme|12|a/b%2Fc"),
+  ("/orgs/acme/repos/12/files/a//b", "/orgs/:o<slug>/repos/:v<int>/files/**|acme|12|a/b"),
+  ("/orgs/acme/repos/12/files", "/orgs/:o<slug>/repos/:v<int>/files/**|acme|12|"),
+  ("/orgs/acme/repos/x/files/a", "none"),
+  ("/orgs/Acme/repos/12/files/a", "none"),
+  ("/orgs/acme/repos/012/files/a", "none")
+]
+
+/// URL and expected match where each level binds its own typed parameter.
+const NESTED_CASES: Array[(Str, Str)] = [
+  ("/orgs/acme/repos/7", "/repos/:v<int>|acme|7|"),
+  ("/orgs/acme/repos/7?o=evil", "/repos/:v<int>|acme|7|"),
+  ("/orgs/acme/repos/seven", "/repos/:v|acme|seven|"),
+  ("/orgs/acme", "none"),
+  ("/orgs/ACME/repos/7", "none")
+]
+
+/// Raw pattern segment and its expected parse.
+const PATTERN_CASES: Array[(Str, Str)] = [
+  ("users", "fixed:users"),
+  ("**", "rest"),
+  (":id", "param:id:text"),
+  (":user_id", "param:user_id:text"),
+  (":id2<int>", "param:id2:int"),
+  (":id<slug>", "param:id:slug"),
+  (":id<text>", "param:id:text"),
+  (":", "malformed"),
+  (":<int>", "malformed"),
+  (":id<>", "malformed"),
+  (":id<int", "malformed"),
+  (":id<int>>", "malformed"),
+  (":id<int>x", "malformed"),
+  (":id<<int>>", "malformed"),
+  (":id<INT>", "malformed"),
+  (":id<float>", "malformed"),
+  (":**", "malformed"),
+  ("::id", "malformed"),
+  (":2id", "malformed"),
+  (":a-b", "malformed"),
+  (":a b", "malformed")
+]
+
+/// URL, query key, and the expected value or `ABSENT`.
+const QUERY_CASES: Array[(Str, Str, Str)] = [
+  ("/p?a=1", "a", "1"),
+  ("/p?a=1&a=2", "a", "1"),
+  ("/p?t=abc==", "t", "abc=="),
+  ("/p?flag", "flag", ""),
+  ("/p?q=", "q", ""),
+  ("/p?=x", "", ABSENT),
+  ("/p?q=a%20b+c", "q", "a b c"),
+  ("/p?q=a?b", "q", "a?b"),
+  ("/p?q=1#frag", "q", "1"),
+  ("/p#x?q=1", "q", ABSENT),
+  ("/p?k%3D=v", "k=", "v"),
+  ("/p?q=%26", "q", "&"),
+  ("/p?q=%zz", "q", "%zz"),
+  ("/p?q=%", "q", "%"),
+  ("/p?q=%C3%A9", "q", "é"),
+  ("/p?Q=1", "q", ABSENT),
+  ("/p?a=1&&b=2", "b", "2"),
+  ("/p?a%20b=1", "a b", "1")
+]
+
+/// URL and the expected count of distinct query keys.
+const QUERY_SIZES: Array[(Str, Int)] = [("/p", 0), ("/p?", 0), ("/p?&&", 0), ("/p?=1&=2", 0), ("/p?a=1&a=2", 1), ("/p?a&b&c", 3)]
+
+/// URL and the clean path the split must leave.
+const CLEAN_PATHS: Array[(Str, Str)] = [("/p?x", "/p"), ("/p#y?x", "/p"), ("/p?x#y", "/p"), ("/p", "/p"), ("?x", ""), ("#y", "")]
+
+/// URL and the rendered readers: raw id, `intParam`, `queryInt`, and the `q` query value.
+const READER_CASES: Array[(Str, Str)] = [
+  ("/items/7?page=2&q=a+b", "raw:7 id:7 page:2 q:a b"),
+  ("/items/+7?page=02", "raw:+7 id:- page:- q:-"),
+  ("/items/007?page=+2", "raw:007 id:- page:- q:-"),
+  ("/items/abc?page=", "raw:abc id:- page:- q:-"),
+  ("/items/9223372036854775808?page=-3", "raw:9223372036854775808 id:- page:-3 q:-"),
+  ("/items/%2D4?page=%32", "raw:-4 id:-4 page:2 q:-"),
+  ("/items/a%2Fb?q=x%3Dy", "raw:a/b id:- page:- q:x=y"),
+  ("/items/7#frag?page=9", "raw:7 id:7 page:- q:-"),
+  ("/items/7?page=1&page=2", "raw:7 id:7 page:1 q:-")
+]
+
+/** @Test.RouteParamEdge.Facts — every table's mismatches, one list per area */
+type Facts = {
+  ints: Array[Str],
+  slugs: Array[Str],
+  ranks: Array[Str],
+  shapes: Array[Str],
+  combos: Array[Str],
+  nested: Array[Str],
+  patterns: Array[Str],
+  query: Array[Str],
+  readers: Array[Str]
+}
+
+/** @Test.RouteParamEdge.ShadowFacts — validity of route trees that bind one parameter name more than once */
+type ShadowFacts = { samePattern: Bool, acrossLevels: Bool, distinctLevels: Bool, siblings: Bool }
+
+/// Every area must match its table exactly.
+fn tableSchema() -> Validator.Validator[Facts] {
+  Security.schema([
+      Security.check("ints", |f: Facts| f.ints, |m: Array[Str]| m.isEmpty(), "IntParam", "An int parameter must accept only canonical decimal integers in range."),
+      Security.check("slugs", |f: Facts| f.slugs, |m: Array[Str]| m.isEmpty(), "SlugParam", "A slug parameter must accept only lowercase letters, digits, and inner hyphens."),
+      Security.check("ranks", |f: Facts| f.ranks, |m: Array[Str]| m.isEmpty(), "Specificity", "Static, int, slug, text, then rest must win in that order."),
+      Security.check("shapes", |f: Facts| f.shapes, |m: Array[Str]| m.isEmpty(), "UrlShape", "Empty segments, trailing slashes, and fragments must not change the match."),
+      Security.check("combos", |f: Facts| f.combos, |m: Array[Str]| m.isEmpty(), "Combination", "Several typed segments and a rest must bind together or not at all."),
+      Security.check("nested", |f: Facts| f.nested, |m: Array[Str]| m.isEmpty(), "Nested", "Each level must bind its own typed parameter."),
+      Security.check("patterns", |f: Facts| f.patterns, |m: Array[Str]| m.isEmpty(), "Pattern", "Pattern segments must parse into exactly one well-formed shape."),
+      Security.check("query", |f: Facts| f.query, |m: Array[Str]| m.isEmpty(), "Query", "Query parsing must decode, keep the first value, and ignore the fragment."),
+      Security.check("readers", |f: Facts| f.readers, |m: Array[Str]| m.isEmpty(), "Readers", "Typed readers must read canonical integers from decoded values.")
+    ])
+}
+
+/// A parameter name bound twice along one route path is rejected; distinct names and sibling reuse pass.
+fn shadowSchema() -> Validator.Validator[ShadowFacts] {
+  Security.schema([
+      Security.check("samePattern", |f: ShadowFacts| f.samePattern, Fixtures.fails, "SamePattern", "One pattern must not bind a name twice."),
+      Security.check("acrossLevels", |f: ShadowFacts| f.acrossLevels, Fixtures.fails, "AcrossLevels", "A child must not rebind a name its parent binds."),
+      Security.check("distinctLevels", |f: ShadowFacts| f.distinctLevels, Fixtures.holds, "DistinctLevels", "Distinct names across levels must pass."),
+      Security.check("siblings", |f: ShadowFacts| f.siblings, Fixtures.holds, "Siblings", "Siblings may reuse one name.")
+    ])
+}
+
+/// The leaf pattern and the listed parameters a URL binds, or `none`.
+fn pick(routes: &Array[Route.Route], keys: &Array[Str], url: Str) -> Str {
+  let split = RoutePath.splitQuery(url)
+
+  match RoutePath.matchTree(routes, split[0]) {
+    case Some(hits) => {
+      let leaf = hits[hits.length() - 1]
+      var out = leaf.route.path
+
+      for key in keys {
+        out = out + "|" + Map.getOr(&leaf.params, key, "")
+      }
+
+      out
+    }
+    case None => "none"
+  }
+}
+
+/// The cases whose match differs from the table.
+fn misses(routes: Array[Route.Route], keys: Array[Str], cases: &Array[(Str, Str)]) -> Array[Str] {
+  var out: Array[Str] = []
+
+  for c in cases {
+    let got = pick(&routes, &keys, c[0])
+
+    if got != c[1] { out = out.push(c[0] + " => " + got + " (want " + c[1] + ")") }
+  }
+
+  out
+}
+
+/// Names one parsed pattern segment.
+fn segmentLabel(segment: RoutePath.Segment) -> Str {
+  match segment {
+    case RoutePath.Fixed(text) => "fixed:" + text
+    case RoutePath.Param(name, kind) => "param:" + name + ":" + Kind.paramSpec(kind).label
+    case RoutePath.Rest => "rest"
+    case RoutePath.Malformed(_) => "malformed"
+  }
+}
+
+/// Pattern segments whose parse differs from the table.
+fn patternMisses() -> Array[Str] {
+  var out: Array[Str] = []
+
+  for c in PATTERN_CASES {
+    let got = segmentLabel(RoutePath.parseSegment(c[0]))
+
+    if got != c[1] { out = out.push(c[0] + " => " + got + " (want " + c[1] + ")") }
+  }
+
+  out
+}
+
+/// Query values, sizes, and clean paths that differ from their tables.
+fn queryMisses() -> Array[Str] {
+  var out: Array[Str] = []
+
+  for c in QUERY_CASES {
+    let got = match RoutePath.splitQuery(c[0])[1].get(c[1]) {
+      case Some(value) => value
+      case None => ABSENT
+    }
+
+    if got != c[2] { out = out.push(c[0] + " [" + c[1] + "] => " + got + " (want " + c[2] + ")") }
+  }
+
+  for c in QUERY_SIZES {
+    let got = RoutePath.splitQuery(c[0])[1].size()
+
+    if got != c[1] { out = out.push(c[0] + " size " + show(got) + " (want " + show(c[1]) + ")") }
+  }
+
+  for c in CLEAN_PATHS {
+    let got = RoutePath.splitQuery(c[0])[0]
+
+    if got != c[1] { out = out.push(c[0] + " path " + got + " (want " + c[1] + ")") }
+  }
+
+  out
+}
+
+/// Renders an optional integer, or `-` when absent.
+fn optional(value: Option[Int]) -> Str {
+  match value {
+    case Some(n) => show(n)
+    case None => "-"
+  }
+}
+
+/// Renders the raw parameter, both typed readers, and one query value.
+fn readerPage(ctx: &Route.RouteContext) -> H.Node {
+  let raw = Map.getOr(&ctx.params, "id", "")
+  let q = Map.getOr(&ctx.query, "q", "-")
+
+  H.p().says("raw:" + raw + " id:" + optional(Route.intParam(ctx, "id")) + " page:" + optional(Route.queryInt(ctx, "page")) + " q:" + q)
+}
+
+/// Navigations whose rendered readers differ from the table.
+fn readerMisses() -> Array[Str] {
+  let env = Smf.createEnvironment("param-readers", [])
+  let router = Smf.createRouter(&env, [Route.route("/", "Home", Fixtures.page("home")), Route.route("/items/:id", "Item", readerPage)], "/")
+  var out: Array[Str] = []
+
+  for c in READER_CASES {
+    let _ = Router.navigate(&router, c[0])
+    let html = Html.render(&Router.outlet(&router).html())
+
+    if !html.contains(c[1]) { out = out.push(c[0] + " => " + html + " (want " + c[1] + ")") }
+  }
+
+  out
+}
+
+/// Prints each mismatch so a failing table names its cases.
+fn report(area: Str, found: Array[Str]) -> Array[Str] {
+  for line in found {
+    let _ = Io.writeErrorLine(area + ": " + line)
+  }
+
+  found
+}
+
+/// Verifies every table against the matcher, the query split, and the typed readers.
+fn checkTables() -> Bool {
+  let text = |pattern: Str| Route.route(pattern, "T", Fixtures.page("t"))
+  let nested = [Route.Route{..text("/orgs/:o<slug>"), children: [text("/repos/:v"), text("/repos/:v<int>")]}]
+  let facts = Facts {
+    ints: report("int", misses([text("/users/:v"), text("/users/:v<int>")], ["v"], &INT_CASES)),
+    slugs: report("slug", misses([text("/posts/:v"), text("/posts/:v<slug>")], ["v"], &SLUG_CASES)),
+    ranks: report("rank", misses([text("/x/:v"), text("/x/**"), text("/x/:v<slug>"), text("/x/:v<int>"), text("/x/new")], ["v", "**"], &RANK_CASES)),
+    shapes: report("shape", misses([text("/users/:v<int>")], ["v"], &SHAPE_CASES)),
+    combos: report("combo", misses([text("/orgs/:o<slug>/repos/:v<int>/files/**")], ["o", "v", "**"], &COMBO_CASES)),
+    nested: report("nested", misses(nested, ["o", "v", "**"], &NESTED_CASES)),
+    patterns: report("pattern", patternMisses()),
+    query: report("query", queryMisses()),
+    readers: report("reader", readerMisses())
+  }
+
+  Validator.validate(&tableSchema(), facts).isValid
+}
+
+/// Verifies route validation rejects a parameter name bound twice along one path.
+fn checkShadowing() -> Bool {
+  let text = |pattern: Str| Route.route(pattern, "T", Fixtures.page("t"))
+  let samePattern = [text("/a/:id/:id")]
+  let acrossLevels = [Route.Route{..text("/orgs/:org"), children: [text("/repos/:org")]}]
+  let distinctLevels = [Route.Route{..text("/orgs/:org"), children: [text("/repos/:repo<int>")]}]
+  let siblings = [text("/a/:id"), text("/b/:id<int>")]
+  let facts = ShadowFacts {
+    samePattern: Smf.validateRoutes(&samePattern).isValid,
+    acrossLevels: Smf.validateRoutes(&acrossLevels).isValid,
+    distinctLevels: Smf.validateRoutes(&distinctLevels).isValid,
+    siblings: Smf.validateRoutes(&siblings).isValid
+  }
+
+  Validator.validate(&shadowSchema(), facts).isValid
+}
+
+/// Runs the route parameter edge-case suite.
+fn main() -> Int {
+  let checks = Test.suite("RouteParamEdge", &[
+      Test.that("Typed parameters, patterns, URL shapes, queries, and readers match their tables", checkTables()),
+      Test.that("A parameter name bound twice along one path is rejected", checkShadowing())
+    ])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}

@@ -141,7 +141,7 @@ fn checkRouter() -> Bool {
           H.article().says(uid + ":" + tab + ":" + bio + ":" + role)
         }),
       providers: [Injector.useValue(&roleTok, "member")],
-      resolvers: [("bio", fn(ctx: &Route.RouteContext) -> Str { "bio-" + Map.getOr(&ctx.params, "id", "") })]
+      resolvers: [("bio", fn(ctx: &Route.RouteContext) -> Result[Str, Str] { Ok("bio-" + Map.getOr(&ctx.params, "id", "")) })]
     },
     Route.Route {
       ..Route.route("/admin", "Admin", Fixtures.page("Secret")),
@@ -172,7 +172,7 @@ fn checkRouteInjectorLifecycle() -> Bool {
       providers: [Injector.useFactory(&svcTok, fn(_inj: &Injector.Injector) -> Str {
             "svc-" + show(Result.unwrapOr(Sync.increment(&builds, 1), 0))
           })],
-      canDeactivate: [fn(ctx: &Route.RouteContext) -> Bool { readSvc(ctx) == "svc-1" }]
+      canDeactivate: [Route.allowIf(fn(ctx: &Route.RouteContext) -> Bool { readSvc(ctx) == "svc-1" })]
     },
     Route.route("/b", "B", Fixtures.page("B"))
   ]

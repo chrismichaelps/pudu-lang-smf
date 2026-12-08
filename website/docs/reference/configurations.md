@@ -107,7 +107,7 @@ Keep `RANKS`, `ALLOWED`, and `PURE` in step when you add a folder, so that each 
 | Constant | Type | Value | Meaning |
 | --- | --- | --- | --- |
 | `DEFAULT_HISTORY_LIMIT` | `Int` | `64` | Capacity of a time-travel history buffer. |
-| `MAX_ALIAS_DEPTH` | `Int` | `16` | Deepest alias chain an injector resolves before it reports `AliasCycle`. |
+| `MAX_ALIAS_DEPTH` | `Int` | `16` | Deprecated since 0.1.2. Nothing reads it. Alias loops are reported as `Cycle(path)` instead. |
 | `MAX_QUERY_PAIRS` | `Int` | `64` | Most `key=value` query pairs read from one URL. |
 | `MAX_REDIRECTS` | `Int` | `10` | Most redirects one navigation follows before it is rejected as a loop. |
 | `MAX_ROUTE_DEPTH` | `Int` | `16` | Deepest eager route nesting. |
@@ -119,6 +119,7 @@ Keep `RANKS`, `ALLOWED`, and `PURE` in step when you add a folder, so that each 
 | `CANCEL_SUPERSEDED` | `Str` | `"superseded"` | Reason for work replaced by a newer load or navigation. |
 | `CANCEL_ABORTED` | `Str` | `"aborted"` | Reason for work stopped by an explicit abort. |
 | `CANCEL_DEACTIVATED` | `Str` | `"deactivated"` | Reason for a route's work when the route is left. |
+| `RESOLVER_FAILED` | `Str` | `"resolver-failed"` | Reason reported as `ResolveFailed(path, reason)` when a resolver thread fails before returning a `Result`. |
 | `INSPECTOR_TITLE` | `Str` | `"SMF Reactive State Inspector"` | Default title of the inspector workspace. |
 | `ATTR_STATE_SCRIPT` | `Str` | `"data-smf-state"` | Attribute on the hydration state script tag. |
 | `ATTR_BIND_TEXT` | `Str` | `"data-smf-text"` | Binds text content to a signal key. |

@@ -168,7 +168,13 @@ let remaining = DestroyRef.hookCount(&leafRef) // 0
 Hooks run in reverse registration order, so a teardown that depends on an earlier hook must register that hook later.
 
 > [!NOTE]
-> Destroying an injector runs its cleanup hooks, but it does not remove its bindings. Lookups still return values afterward, so do not rely on a lookup error to detect teardown. Check `DestroyRef.isDestroyed` if your code needs to know.
+> Destroying an injector runs its cleanup hooks, and lookups from it then return `Destroyed(name)`. Match on that variant, or check `DestroyRef.isDestroyed`, when code may run after teardown.
+
+## Destroyed injectors and teardown
+
+Resolving a token from an injector after `Injector.destroy` has run on it returns `Err(Destroyed(name))`, where `name` is the injector's name. The same applies to any injector below a destroyed one, since destruction cascades to children. `Injector.injectMulti` on a destroyed injector returns an empty array instead of an error.
+
+A factory's `Injector.destroyRef(view)` returns the teardown handle of the layer that holds the provider, not of the child that asked for the value. A cleanup that a root service registers from its factory therefore runs when the root is destroyed, not when the first child that requested the service is destroyed. Register teardown for a shared service in the layer that owns it.
 
 ## Reactive runtime sharing
 
@@ -187,7 +193,8 @@ A child shares its parent's reactive runtime, so signals and effects created in 
 | Error | Where it appears | Cause |
 | --- | --- | --- |
 | `NotFound(id)` | `inject`, `injectWith` | No visible layer binds the token, or a modifier stopped the walk before it. |
-| `AliasCycle(id)` | `inject`, `injectWith` | An alias chain loops or runs too deep. |
+| `Cycle(path)` | `inject`, `injectWith` | Resolution loops back on itself, through aliases or factories. |
+| `Destroyed(name)` | `inject`, `injectWith` | The lookup was made from an injector that was destroyed, or whose ancestor was. |
 
 ## Troubleshooting
 

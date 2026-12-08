@@ -12,7 +12,8 @@ description: Reference for Pudu SMF: the API, CLI commands, error codes, diagnos
 | --- | --- |
 | [API reference](api.md) | Every exported module, type, function, and attribute in `src`, with the generated module pages linked from it. |
 | [CLI and tooling](cli.md) | Each command that CI and local work run, what it checks, and how to read its exit status. |
-| [Error encyclopedia](errors.md) | Dependency injection and layer errors, validation codes, navigation outcomes, and runtime guards. |
+| [Error encyclopedia](errors.md) | Dependency injection and layer errors, validation codes, navigation outcomes, and runtime guards, each with its numbered code. |
+| [Error reference](../errors/index.md) | Every numbered `SMF` error code, grouped by area, with its cause, fix, and message text on its own page. |
 | [Extended diagnostics](diagnostics.md) | The layer gate, package layout and vault tests, and the compiler and lint checks. |
 | [Versioning and releases](releases.md) | The version scheme, lifecycle attributes, preview feature names, and stability commitments. |
 | [Version compatibility](versions.md) | The supported compiler range, the CI compiler pin, and the ecosystem package ranges. |
@@ -50,7 +51,7 @@ Every value on these pages comes from a file in the repository. The table names 
 
 | Item | Value | Source |
 | --- | --- | --- |
-| Package version | `0.1.0` | `pudu.toml` |
+| Package version | `0.1.2` | `pudu.toml` |
 | Compiler range | `>=0.1.4 <0.2.0` | `pudu.toml` |
 | CI compiler pin | `0.1.4` | `.github/workflows/ci.yml` |
 | Declared preview features | `inspector`, `time-travel`, `http-resource`, `signal-forms` | `pudu.toml` |

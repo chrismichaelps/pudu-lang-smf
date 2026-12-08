@@ -10,7 +10,7 @@ import PuduLangSmf.Web.BridgeDefer as BridgeDefer
 
 /// Builds the browser-side reactive hydration and DOM synchronization program.
 fn bridgeProgram() -> Js.Program {
-  let stateSel = "script[" + Limits.ATTR_STATE_SCRIPT + "=\"true\"]"
+  let stateSel = "script[type=\"application/json\"][" + Limits.ATTR_STATE_SCRIPT + "=\"true\"]"
   let textSel = "[" + Limits.ATTR_BIND_TEXT + "]"
   let valueSel = "[" + Limits.ATTR_BIND_VALUE + "]"
   let filterSel = "[" + Limits.ATTR_FILTER + "]"

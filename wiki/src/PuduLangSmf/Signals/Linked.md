@@ -33,7 +33,7 @@ export fn asReadonly[S, T](linked: &LinkedSignal[S, T]) -> Signal.Signal[T]
 
 ## Algorithm
 
-Implements `PuduLangSmf.Signals.Linked` within its assigned pure dependency layer, preserving typed contracts, lifecycle attributes, and zero upward dependencies.
+Implements `PuduLangSmf.Signals.Linked` within its assigned pure dependency layer, preserving typed contracts, lifecycle attributes, and zero upward dependencies. A read or write after the owning injector was destroyed raises `SMF0103` (`LinkedDisposed`) through `Fault.raise`.
 
 ## Negative Logic (Prohibited Paths)
 

@@ -10,7 +10,14 @@ description: How to move a project to a new SMF release, the changes recorded in
 
 Read the changelog entries for every release between your version and the target. The changes that break callers are listed in the table in [Changes recorded in the changelog](#changes-recorded-in-the-changelog) below. Check the compiler range in [Version compatibility](versions.md) before you change anything else.
 
-Every entry in the changelog is dated, and the package is still on the `0.1.x` line, so the changelog has one release line to read. Upgrading from `0.1.0` to `0.1.1` needs only the dependency bump in step 2.
+Every entry in the changelog is dated, and the package is still on the `0.1.x` line, so the changelog has one release line to read. Upgrading from `0.1.1` to `0.1.2` needs the dependency bump in step 2, plus the two notes below about messages. Upgrading from `0.1.0` to `0.1.1` needs only the dependency bump in step 2.
+
+Two changes in `0.1.2` affect text that code or tests may match:
+
+- `Diagnostics.describe(&err)` no longer renders the mnemonic `SMF_DI_*` codes. Each line now starts with a numbered code and a link, such as `SMF0200: Circular dependency in injection: a -> b -> a. See https://www.pudu-lang-smf.dev/errors/SMF0200`. The `SMF_DI_NOT_FOUND`, `SMF_DI_CYCLE`, and `SMF_DI_DESTROYED` constants and the `Codes.DI_*` names were removed before release, so update any match on them to the numbered codes.
+- Runtime messages from the router, signals, bindings, views, and HTTP resources now begin with a numbered code, and end with the address of its page. Code that matches the old wording, such as `Unsafe HTTP URL rejected:` or `Required input 'id' was read before being bound`, must match the new text or the code. Use `Fault.ofFailure(&failure)` or `Fault.lookup(text)` to classify a message by its code.
+
+Run `smf explain <code>` on any code that appears in your logs to read its cause and fix.
 
 ## 1. Check the compiler
 
@@ -28,7 +35,7 @@ Change the SMF constraint in `pudu.toml` to the new version, then fetch the depe
 
 ```toml
 [dependencies]
-"@chrismichaelps/pudu-lang-smf" = "^0.1.1"
+"@chrismichaelps/pudu-lang-smf" = "^0.1.2"
 ```
 
 ```bash
@@ -49,7 +56,7 @@ Search your code for the old names listed below. Each replacement is the one rec
 | `Router.matchPattern` and `Router.findRoute` | `RoutePath.segmentsOf`, `RoutePath.parseSegment`, `RoutePath.ordered`, and `RoutePath.matchTree` | Route definitions moved to `Web.Route`. |
 | Route validation inside `Web.Route` | `Smf.validateRoutes` | `Web.Route` no longer validates. |
 | Inline function types in signatures | Named aliases such as `Thunk[T]`, `Mapper[I, O]`, `Projection[S, R]`, and `Linked.Compute[S, T]` | Callback aliases replace inline function types. |
-| Router guards as plain function lists | `Array[Predicate[RouteContext]]` for guards and `Array[(Str, Resolver)]` for resolvers | Guard and resolver types are named. |
+| Router guards as plain function lists | `Array[Route.Guard]` for guards (0.1.2) and `Array[(Str, Resolver)]` for resolvers, where a resolver returns `Result[Str, Str]` (0.1.2) | Guard and resolver types are named. |
 | `linkedSignal` with a bare function | `Linked.Compute[S, T]` | The facade takes the named alias. |
 
 > [!NOTE]

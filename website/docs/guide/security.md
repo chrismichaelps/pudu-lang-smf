@@ -61,7 +61,7 @@ The outcome is `GuardRejected("unsafe-url://evil.example/login")`, so an attacke
 
 `Security.isSafeHttpUrl(url)` checks an outbound target against `HttpTargetContext`. It blocks protocol-relative URLs such as `//attacker.example/api`, which would otherwise move a request, and any URL with userinfo, which would hide the real host. It also blocks the metadata hosts used for server-side request forgery.
 
-`HttpResource.reload` calls this check before it dispatches a request. A rejected target returns `Err("Unsafe HTTP URL rejected: <url>")`, and no request is sent. A crafted URL therefore cannot send the request to another host.
+`HttpResource.reload` calls this check before it dispatches a request. A rejected target returns `Err("SMF0510: HTTP request URL rejected: <url>. See https://www.pudu-lang-smf.dev/errors/SMF0510")`, and no request is sent. A crafted URL therefore cannot send the request to another host.
 
 ```pudu
 let allowed = Security.isSafeHttpUrl("https://api.example.com/v1/orders")
@@ -91,7 +91,7 @@ The node is returned without an `href`. Because the rejection is silent, check t
 
 ## Component selectors
 
-`Security.isSafeComponentSelector(selector)` and `Security.sanitizeSelector(selector)` apply `SelectorContext` to a host tag. An unsafe selector becomes `"div"` when it goes through `sanitizeSelector`. This keeps a component from mounting as a `script`, `iframe`, `svg`, or `template` element.
+`Security.isSafeComponentSelector(selector)` and `Security.sanitizeSelector(selector)` apply `SelectorContext` to a host tag. An unsafe selector becomes `"smf-host"` when it goes through `sanitizeSelector`. That name is a valid custom element name, so the fallback passes the same policy as any other selector. This keeps a component from mounting as a `script`, `iframe`, `svg`, or `template` element.
 
 ## DOM identifiers
 
@@ -150,6 +150,25 @@ When you add a sink, add a context or reuse an existing one, and add it to the f
 - **Assuming a redirect is safe because the source is safe.** Every navigation hop is checked, but a route table should also be validated with `Smf.validateRoutes`, so the problem is found before the first request.
 - **Adding a sink without a context.** A new attribute that carries a URL or an identifier must use the matching policy, or it will bypass the checks.
 
+## Parser differentials and outbound hosts
+
+A value is only safe when the check and the consumer read the same string. Every context refuses a value with surrounding whitespace or a hidden character, such as a zero-width space, a byte-order mark, a bidirectional override, or a control character. The value is refused rather than trimmed, because parsers disagree about which of these characters they strip. A value that is checked in one form and used in another is the usual way a validator is bypassed.
+
+Route paths also refuse single and double dot segments, plain or encoded as `%2e`, when they are followed by `/`, `?`, `#`, or the end of the path. A path such as `/.//evil.test` therefore never reaches the router as a protocol-relative target.
+
+An outbound HTTP target must name a public host. A relative path such as `/api/orders` is always accepted, because it resolves against the base address the application configured. An absolute `http` or `https` URL must use a well-formed port (one to five digits, at most 65535) and a public host:
+
+- A dotted IPv4 address must be canonical, with no leading zeros. Loopback, private, link-local, shared, documentation, and multicast ranges are refused.
+- A bracketed IPv6 address must be a public literal. The unspecified, loopback, mapped, embedded, unique-local, link-local, and multicast forms are refused, as are addresses with a zone identifier.
+- A DNS name must use letters, digits, and inner hyphens. The names `localhost`, `metadata`, and `metadata.google.internal` are refused, and so are the suffixes `.localhost`, `.local`, `.internal`, and `.home.arpa`.
+- A host whose last label is numeric is never read as a name. Resolvers accept hexadecimal, octal, and single-integer spellings of an address, so such a host must be a canonical dotted quad. A host with a trailing dot is refused.
+
+Default headers, such as credentials, stay with the origin the client was configured for. When a client has default headers, `HttpResource` sends them only to a target whose origin matches the base address. An absolute target to another origin is refused with `SMF0511: Default headers would leave the origin: <url>`, and a client with no base address refuses every absolute target. A relative path resolves against the base address and is always allowed.
+
+Custom element names must contain a hyphen and must not be one of the reserved SVG or MathML names, so a component host can never mount as a built-in element. An attribute name that begins with `xmlns`, is `xml:base`, or begins with `data-smf-` is refused, so a bound attribute cannot forge a bridge sink, an action, or the state marker.
+
+The state script is read only from `<script type="application/json" data-smf-state="true">`. An element of another type that carries the marker is never parsed as state. The script body also escapes `&`, so it holds no character reference that a consumer could decode into different text.
+
 ## Functions and types
 
 | Name | Module | Purpose |
@@ -161,7 +180,7 @@ When you add a sink, add a context or reuse an existing one, and add it to the f
 | `Security.isSafeRoutePath` | `Core.Security` | Checks a route path or redirect target. |
 | `Security.isSafeHttpUrl` | `Core.Security` | Checks an outbound request target. |
 | `Security.isSafeComponentSelector` | `Core.Security` | Checks a component host tag. |
-| `Security.sanitizeSelector` | `Core.Security` | Returns the tag, or `"div"` when unsafe. |
+| `Security.sanitizeSelector` | `Core.Security` | Returns the tag, or `"smf-host"` when unsafe. |
 | `Security.isSafeHostAttr` | `Core.Security` | Checks an attribute name and its value together. |
 | `Security.schema` | `Core.Security` | Builds a validator from a list of rules. |
 | `Security.check` | `Core.Security` | Builds one coded rule from a selector and predicate. |

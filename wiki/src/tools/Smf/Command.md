@@ -18,7 +18,7 @@ the commands smf accepts, their names, usage, and the help text built from them
 ### Signatures
 
 ```pudu
-export type Command = New | Generate | Check | Format | Lint | Test | Verify | Version | Doctor | Help
+export type Command = New | Generate | Check | Format | Lint | Test | Verify | Version | Doctor | Explain | Help
 export type CommandSpec = { label: Str, aliases: Array[Str], usage: Str, summary: Str }
 export const COMMANDS: Map[Command, CommandSpec]
 export const COMMAND_ORDER: Array[Command]
@@ -30,7 +30,7 @@ export fn overview() -> Str
 
 ## Algorithm
 
-`Command` is a closed sum of the ten commands: New, Generate, Check, Format, Lint, Test, Verify, Version, Doctor, and Help. `COMMANDS` gives each a `CommandSpec` with its label, aliases, usage text, and summary. `COMMAND_ORDER` fixes the order help lists them. `resolve` maps a typed label or alias to its command.
+`Command` is a closed sum of the eleven commands: New, Generate, Check, Format, Lint, Test, Verify, Version, Doctor, Explain, and Help. `explain` takes one error code, with the alias `e`, and its help line describes the code. `COMMANDS` gives each a `CommandSpec` with its label, aliases, usage text, and summary. `COMMAND_ORDER` fixes the order help lists them. `resolve` maps a typed label or alias to its command.
 
 `usage` builds the usage line of one command from the program name, its label, and its usage text. `overview` builds the full help text: every command label padded to a fixed column with its summary, followed by the schematics with their aliases. `commandSpec` falls back to the help spec for a command with no row.
 
@@ -52,6 +52,7 @@ export fn overview() -> Str
 
 - [[src/tools/Smf]] — dispatches each command and prints its help.
 - [[src/tools/Smf/Blueprint]] — lists the schematics in the overview.
+- [[src/tools/Smf/Explain]] — the text the `explain` command prints.
 - [[src/tools/_MOC]] — the command line and repository tools catalogue.
 
 ## Referenced by

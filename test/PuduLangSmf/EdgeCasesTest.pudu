@@ -174,7 +174,7 @@ fn checkRouterGuardsAndRedirectLoops() -> Bool {
   let editorRoute = Route.Route {
     ..Route.route("/editor", "Editor", Fixtures.page("Editor")),
     canDeactivate: [Fixtures.refuse],
-    resolvers: [("draft", fn(_ctx: &Route.RouteContext) -> Str { "loaded" })]
+    resolvers: [("draft", fn(_ctx: &Route.RouteContext) -> Result[Str, Str] { Ok("loaded") })]
   }
   let adminRoute = Route.Route {
     ..Route.route("/admin", "Admin", Fixtures.page("Admin")),

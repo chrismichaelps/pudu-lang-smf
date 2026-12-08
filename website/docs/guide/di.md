@@ -87,7 +87,7 @@ Creating an environment builds one layer from its provider list. Each provider i
 
 When you call `Injector.inject`, the runtime does the following:
 
-1. It checks the recursion depth against the alias limit, so a cycle returns an error instead of looping.
+1. It records the tokens it is resolving, so a loop returns `Cycle(path)` instead of recursing.
 2. It searches the layers from the requester toward the root for a binding with the token's id.
 3. When a binding is found, the runtime creates a fresh request key and runs the binding against the view of the layer that holds it. A factory therefore sees its own layer and its ancestors.
 4. The binding writes its value into the token's hand-off under the request key. The runtime takes the value back out under the same key and returns it. Each lookup has its own key, so two lookups in flight do not mix values.
@@ -171,11 +171,11 @@ Injector.destroy(&rootEnv)
 
 ## Behaviour details
 
-- `injectOptional` returns `None` for any error. That includes `NotFound` and `AliasCycle`, so it cannot tell a broken alias from a missing binding.
-- `injectWith` with `optional` turns only `NotFound` into `Ok(None)`. An `AliasCycle` is still returned as an error.
+- `injectOptional` returns `None` for any error. That includes `NotFound`, `Cycle`, and `Destroyed`, so it cannot tell a loop or a torn-down injector from a missing binding. A cycle still fails the enclosing top-level request, so an `injectOptional` call inside a factory does not rescue the outer result.
+- `injectWith` with `optional` turns only `NotFound` into `Ok(None)`. A `Cycle` or `Destroyed` error is still returned as an error.
 - `injectMulti` ignores the `self`, `skipSelf`, and `host` modifiers. It always collects from every layer, root first.
 - A token with a default factory resolves to that factory's value when nothing binds it. A binding in any visible layer overrides the default.
-- Destroying an injector does not remove its bindings. Lookups after destruction still return values.
+- Resolving from a destroyed injector returns `Destroyed(name)`, and `injectMulti` returns an empty array.
 
 ## Errors
 
@@ -184,7 +184,10 @@ Resolution returns `DiError` values. Two cases exist.
 | Error | Meaning | Typical cause |
 | --- | --- | --- |
 | `NotFound(id)` | No layer binds the token, and it has no default factory, or a `self`/`host` restriction stopped the search. | A missing provider, or a provider bound in a child that the caller cannot see. |
-| `AliasCycle(id)` | An alias chain loops back on itself, or runs deeper than the alias limit. | Two `useExisting` providers that point at each other. |
+| `Cycle(path)` | Resolution loops back on itself. The path lists the tokens in order, such as `["a", "b", "a"]`. Reported for alias loops and for factories that inject a token leading back to themselves. The whole top-level request fails, and no value built during it is cached. | Two `useExisting` providers that point at each other, or a factory that injects its own token through a chain. |
+| `Destroyed(name)` | A lookup was made from an injector after `Injector.destroy` ran on it or on an ancestor. The name is the injector's name. | Stop resolving from torn-down injectors, or check `DestroyRef.isDestroyed` before reuse. |
+
+Use `Diagnostics.describe(&err)`, from `PuduLangSmf.Di.Diagnostics`, to render an error as text. Each line starts with the numbered code of its error and links to that code's page in the [error reference](../errors/index.md). `NotFound` renders as `SMF0201: No provider found: <id>`, `Cycle` as `SMF0200: Circular dependency in injection: a -> b -> a. See https://www.pudu-lang-smf.dev/errors/SMF0200`, and `Destroyed` as `SMF0202: Injector already destroyed: <injector name>`.
 
 Layer construction reports its own errors. See [Service layers](layers.md#errors).
 
@@ -204,10 +207,10 @@ Layer construction reports its own errors. See [Service layers](layers.md#errors
 - **Expecting a factory to see the caller's bindings.** A factory sees the layer that holds it. Bind the dependency in the same layer, or in an ancestor.
 - **Reusing a token id.** Bindings are matched by the token `id` string. Give every token a unique id.
 - **Using `injectOptional` to hide bugs.** It returns `None` for cycles as well as for missing values. Use `inject` or `injectWith` when the difference matters.
-- **Holding a value past teardown.** Destroying an injector runs cleanup hooks, but bindings stay in place. Do not cache a scoped resource after its cleanup has run.
+- **Holding a value past teardown.** Destroying an injector runs cleanup hooks, and later lookups from it return `Destroyed(name)`. Do not cache a scoped resource after its cleanup has run.
 
 > [!WARNING]
-> Destroying an injector does not clear its bindings. A lookup after destroy still returns a value, so check for teardown in your own code rather than relying on a `NotFound` error.
+> A lookup from a destroyed injector returns `Destroyed(name)`, not a value. Match on that variant when code may run after teardown.
 
 ## Next steps
 

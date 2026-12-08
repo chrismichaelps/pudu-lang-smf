@@ -5,11 +5,13 @@ import Std.Args as Args
 import Std.Env as Env
 import Std.Io as Io
 import PuduLangSmf.Core.Callback {Projection}
+import PuduLangSmf.Core.Fault as Fault
 import PuduLangSmf.Core.Version as Version
 import Smf.Blueprint as Blueprint
 import Smf.Command as Command
 import Smf.Constants as Constants
 import Smf.Doctor as Doctor
+import Smf.Explain as Explain
 import Smf.Names as Names
 import Smf.Plan as Plan
 import Smf.Project as Project
@@ -237,6 +239,20 @@ fn doctor(given: &Array[Str]) -> Int {
   if Doctor.failed(&findings) { Constants.EXIT_FAILURE } else { Constants.EXIT_OK }
 }
 
+/// `smf explain <code>`: the cause, fix, and reference page of a numbered or legacy error code.
+fn explain(given: &Array[Str]) -> Int {
+  if given.length() != 1 { return misuse(Command.Explain, "explain takes one error code") }
+
+  match Fault.lookup(given[0]) {
+    case Some(code) => {
+      say(Explain.text(code))
+
+      Constants.EXIT_OK
+    }
+    case None => refuse("unknown error code '{given[0]}'", Constants.EXIT_USAGE)
+  }
+}
+
 /// `smf help [<command>]`.
 fn help(given: &Array[Str]) -> Int {
   if given.length() == 0 {
@@ -266,6 +282,7 @@ const HANDLERS: Map[Command.Command, Handler] = mapOf([
     (Command.Verify, verify),
     (Command.Version, version),
     (Command.Doctor, doctor),
+    (Command.Explain, explain),
     (Command.Help, help)
   ])
 

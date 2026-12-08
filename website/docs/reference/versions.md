@@ -10,8 +10,9 @@ description: The Pudu compiler range SMF supports, the CI compiler pin, and the 
 
 | SMF version | Pudu compiler | Status |
 | --- | --- | --- |
-| `0.1.1` | `>=0.1.4 <0.2.0` | Current |
-| `0.1.0` | `>=0.1.4 <0.2.0` | Previous pre-release |
+| `0.1.2` | `>=0.1.4 <0.2.0` | Current |
+| `0.1.1` | `>=0.1.4 <0.2.0` | Previous pre-release |
+| `0.1.0` | `>=0.1.4 <0.2.0` | Earlier pre-release |
 
 The range is declared in `pudu.toml` under the `language` key. It is the range the package supports.
 
@@ -104,7 +105,7 @@ Declare the ecosystem packages you use in your own `pudu.toml` only when your co
 
 ```toml
 [dependencies]
-"@chrismichaelps/pudu-lang-smf" = "^0.1.1"
+"@chrismichaelps/pudu-lang-smf" = "^0.1.2"
 "@chrismichaelps/pudu-lang-validator" = "^0.1.1"
 ```
 
