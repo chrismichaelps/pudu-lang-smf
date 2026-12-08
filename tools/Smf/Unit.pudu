@@ -1,0 +1,45 @@
+/** @Tools.Smf.Unit — where one generated piece of code lives: its module, its test module, its names, and its selector */
+module Smf.Unit
+
+import Std.List as List
+import Smf.Names as Names
+
+/** @Tools.Smf.Unit.Unit — the identity a template renders from
+ *
+ * @field moduleName module name of the generated source, such as `Shop.Components.UserCard`
+ * @field testModule module name of its test suite
+ * @field names      the piece's name in every spelling
+ * @field selector   element selector, for pieces that mount under one
+ */
+
+export type Unit = { moduleName: Str, testModule: Str, names: Names.Names, selector: Str }
+
+/// Joins the non-empty parts of a module name with dots.
+///
+/// @param parts package prefix, folder, and leaf
+/// @returns the dotted module name
+export fn dotted(parts: Array[Str]) -> Str { parts.filter(|p: Str| !p.isEmpty()).join(".") }
+
+/// Path of a module's file under `folder`.
+///
+/// @param folder source or test folder
+/// @param dottedName dotted module name
+/// @returns the relative file path
+export fn pathOf(folder: Str, dottedName: Str) -> Str { folder + "/" + dottedName.replace(".", "/") + ".pudu" }
+
+/// The text of a file made of `rows`, one per line, ending with a newline.
+///
+/// @param rows file lines in order
+/// @returns the joined file text
+export fn file(rows: Array[Str]) -> Str { rows.join("\n") + "\n" }
+
+/// Import rows in the formatter's canonical order: standard modules first, then the rest, each group sorted.
+///
+/// @param rows import rows, in any order
+/// @returns the rows, ordered
+export fn imports(rows: Array[Str]) -> Array[Str] {
+  let standard = rows.filter(|row: Str| row.startsWith("import Std."))
+  let rest = rows.filter(|row: Str| !row.startsWith("import Std."))
+
+  List.sorted(&standard).concat(List.sorted(&rest))
+}

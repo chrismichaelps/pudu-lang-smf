@@ -1,0 +1,116 @@
+/** @Test.Flow.Suite — guarded branches, keyed repeats, and keyed choices render the shown block only, with slot context and key diagnostics */
+module PuduLangSmf.FlowTest
+
+import Std.Html.Build as H
+import Std.Html as Html
+import Std.Io as Io
+import Std.Result as Result
+import Std.Sync as Sync
+import Std.Test as Test
+import PuduLangSmf.Constants.Codes as Codes
+import PuduLangSmf.Core.Callback {Thunk}
+import PuduLangSmf.Web.Flow {Branching, Repeating, Choosing}
+import PuduLangSmf.Web.Flow as Flow
+import PuduLangValidator.Result as Validation
+
+/// Markup of a node.
+fn markup(node: H.Node) -> Str { Html.render(&node.html()) }
+
+/// A render producing a paragraph of `text`.
+fn para(text: Str) -> Thunk[H.Node] { || H.p().says(text) }
+
+/// A render that counts its runs on `runs` before producing a paragraph of `text`.
+fn counted(runs: Sync.Counter, text: Str) -> Thunk[H.Node] {
+    || {
+    let _ = Sync.increment(&runs, 1)
+
+    H.p().says(text)
+  }
+}
+
+/// A guarded block over `level` with three branches and a fallback.
+fn graded(level: Int) -> Str {
+  markup(Flow.guard(level > 90, para("high")).orGuard(level > 50, para("mid")).orGuard(level > 10, para("low")).otherwise(para("none")))
+}
+
+/// A list item showing an item with its slot context.
+fn slotted(item: &Str, slot: &Flow.Slot) -> H.Node {
+  let flags = [("first", slot.first), ("last", slot.last), ("even", slot.even), ("odd", slot.odd)].filter(|f: (Str, Bool)| f[1]).map(|f: (Str, Bool)| f[0])
+
+  H.li().says(*item + " " + show(slot.index) + "/" + show(slot.count) + " " + flags.join(","))
+}
+
+/// A repeat over `items` keyed by the item itself, closed with an empty block.
+fn listed(items: Array[Str]) -> Str {
+  markup(H.ul().holding([Flow.repeat(&items, |s: &Str| *s, slotted).orEmpty(para("nothing"))]))
+}
+
+/// A choice over `status` with a shared case and a fallback.
+fn status(key: Str) -> Str {
+  markup(Flow.choose(key).on("ok", para("ready")).onAny(["fail", "error"], para("broken")).on("ok", para("shadowed")).fallback(para("unknown")))
+}
+
+/// The codes a key validation reports, in rule order.
+fn codesOf(keys: Array[Str]) -> Array[Str] {
+  let result = Flow.validateKeys(&keys)
+
+  result.errors.map(|e: Validation.Failure| e.errorCode)
+}
+
+/// How often each branch of a guarded block ran when the second guard held.
+fn branchRuns() -> (Int, Int, Int) {
+  let first = Sync.counter(0)
+  let second = Sync.counter(0)
+  let fallback = Sync.counter(0)
+  let _ = Flow.guard(false, counted(first, "a")).orGuard(true, counted(second, "b")).otherwise(counted(fallback, "c"))
+
+  (Result.unwrapOr(Sync.count(&first), -1), Result.unwrapOr(Sync.count(&second), -1), Result.unwrapOr(Sync.count(&fallback), -1))
+}
+
+/// How often the empty block ran for a filled repeat and for an empty one.
+fn emptyRuns() -> (Int, Int) {
+  let filled = Sync.counter(0)
+  let bare = Sync.counter(0)
+  let _ = Flow.repeat(&["x"], |s: &Str| *s, slotted).orEmpty(counted(filled, "none"))
+  let _ = Flow.repeat(&[], |s: &Str| *s, slotted).orEmpty(counted(bare, "none"))
+
+  (Result.unwrapOr(Sync.count(&filled), -1), Result.unwrapOr(Sync.count(&bare), -1))
+}
+
+/// Runs the control-flow suite.
+fn main() -> Int {
+  let checks = Test.suite("Flow", &[
+      Test.equals("first held guard wins", &graded(95), &"<p>high</p>"),
+      Test.equals("later guard shows when earlier ones fail", &graded(60), &"<p>mid</p>"),
+      Test.equals("third guard", &graded(20), &"<p>low</p>"),
+      Test.equals("fallback when no guard holds", &graded(0), &"<p>none</p>"),
+      Test.equals("an earlier held guard shadows a later one", &markup(Flow.guard(true, para("a")).orGuard(true, para("b")).end()), &"<p>a</p>"),
+      Test.equals("end without a held guard shows nothing", &markup(Flow.guard(false, para("a")).end()), &""),
+      Test.equals("guardSome renders from the held value", &markup(Flow.guardSome(Some(7), |n: Int| H.span().says(show(n * 6))).otherwise(para("none"))), &"<span>42</span>"),
+      Test.equals("guardSome falls back when absent", &markup(Flow.guardSome(None, |n: Int| H.span().says(show(n))).otherwise(para("none"))), &"<p>none</p>"),
+      Test.equals("only the shown branch runs", &branchRuns(), &(0, 1, 0)),
+      Test.equals("slot context and track keys", &listed(["a", "b", "c"]), &"<ul><li data-smf-key=\"a\">a 0/3 first,even</li><li data-smf-key=\"b\">b 1/3 odd</li><li data-smf-key=\"c\">c 2/3 last,even</li></ul>"),
+      Test.equals("a single item is first and last", &listed(["solo"]), &"<ul><li data-smf-key=\"solo\">solo 0/1 first,last,even</li></ul>"),
+      Test.equals("empty block replaces no items", &listed([]), &"<ul><p>nothing</p></ul>"),
+      Test.equals("empty block runs only for no items", &emptyRuns(), &(0, 1)),
+      Test.equals("end shows nothing for no items", &markup(Flow.repeat(&[], |s: &Str| *s, slotted).end()), &""),
+      Test.equals("repeat records keys in item order", &Flow.repeat(&["b", "a"], |s: &Str| *s, slotted).keys, &["b", "a"]),
+      Test.equals("track keys are escaped attribute values", &markup(Flow.repeat(&["\"><x"], |s: &Str| *s, |_s: &Str, _slot: &Flow.Slot| H.li()).end()), &"<li data-smf-key=\"&quot;&gt;&lt;x\"></li>"),
+      Test.equals("slot parity", &(Flow.slotAt(4, 6).even, Flow.slotAt(5, 6).odd, Flow.slotAt(5, 6).last), &(true, true, true)),
+      Test.equals("case match", &status("ok"), &"<p>ready</p>"),
+      Test.equals("shared case matches each of its values", &(status("fail"), status("error")), &("<p>broken</p>", "<p>broken</p>")),
+      Test.equals("fallback when no case matches", &status("idle"), &"<p>unknown</p>"),
+      Test.equals("end without a match shows nothing", &markup(Flow.choose("x").on("y", para("y")).end()), &""),
+      Test.equals("unique keys validate", &codesOf(["a", "b"]), &[]),
+      Test.equals("duplicate keys are reported once each", &Flow.keyReport(&["a", "b", "a", "a", "b", "c"]).duplicates, &["a", "b"]),
+      Test.equals("empty keys are counted", &Flow.keyReport(&["", "a", ""]).empties, &2),
+      Test.equals("key diagnostics carry stable codes", &codesOf(["a", "a", ""]), &[Codes.FLOW_DUPLICATE_KEY, Codes.FLOW_EMPTY_KEY])
+    ])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}

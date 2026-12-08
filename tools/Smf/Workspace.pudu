@@ -1,0 +1,139 @@
+/** @Tools.Smf.Workspace — the package the command runs in: found by its manifest, read for its source folder, root module, and dependencies, and written to by applied plans */
+module Smf.Workspace
+
+import Std.Fs as Fs
+import Std.Io as Io
+import Std.Toml.Read as TomlRead
+import Std.Toml as Toml
+import PuduLangSmf.Core.Callback {Predicate}
+import Smf.Blueprint as Blueprint
+import Smf.Constants as Constants
+import Smf.Plan as Plan
+
+/** @Tools.Smf.Workspace.Workspace — one package, as its manifest describes it
+ *
+ * @field root         folder holding the manifest
+ * @field name         package name
+ * @field source       source folder, relative to `root`
+ * @field prefix       root module every package module starts with; empty when the manifest names none
+ * @field dependencies dependency names declared in the manifest
+ */
+
+export type Workspace = { root: Str, name: Str, source: Str, prefix: Str, dependencies: Array[Str] }
+
+/// A text value of the manifest, or `fallback` when absent.
+fn text(doc: &Toml.Toml, dotted: Str, fallback: Str) -> Str {
+  match Toml.path(doc, dotted) {
+    case Some(found) => match Toml.asText(&found) {
+      case Some(value) => value
+      case None => fallback
+    }
+    case None => fallback
+  }
+}
+
+/// The manifest text at `path` parsed as TOML.
+fn parsedAt(path: Str, source: Str) -> Result[Toml.Toml, Str] {
+  match TomlRead.read(source) {
+    case Ok(doc) => Ok(doc)
+    case Err(_) => Err("{path} is not valid TOML")
+  }
+}
+
+/// Reads the package whose manifest sits in `root`.
+///
+/// @param root folder holding the manifest
+/// @returns the package, or why its manifest could not be read
+export fn read(root: Str) -> Result[Workspace, Str] {
+  let path = Io.join(root, Constants.MANIFEST)
+  let source = Io.read(path) ?
+  let doc = parsedAt(path, source) ?
+  let dependencies = match Toml.field(&doc, "dependencies") {
+    case Some(table) => Toml.keys(&table)
+    case None => []
+  }
+
+  Ok(Workspace{root: root, name: text(&doc, "package.name", ""), source: text(&doc, "package.source", Constants.DEFAULT_SOURCE), prefix: text(&doc, "package.root", ""), dependencies: dependencies})
+}
+
+/// Finds the package holding the current folder, climbing toward the filesystem root.
+///
+/// @returns the nearest package, or why none was found
+export fn locate() -> Result[Workspace, Str] {
+  var root = "."
+  var depth = 0
+
+  while depth < Constants.MAX_MANIFEST_DEPTH {
+    if Io.exists(Io.join(root, Constants.MANIFEST)) { return read(root) }
+
+    root = Io.join(root, "..")
+    depth = depth + 1
+  }
+
+  Err("no {Constants.MANIFEST} in this folder or any folder above it")
+}
+
+/// Whether the package is the framework itself or declares it as a dependency.
+///
+/// @param ws package to inspect
+/// @returns `true` when generated code can import the framework
+export fn usesFramework(ws: &Workspace) -> Bool { ws.name == Constants.PACKAGE || ws.dependencies.contains(Constants.PACKAGE) }
+
+/// Where generated pieces land in the package.
+///
+/// @param ws             package receiving the pieces
+/// @param selectorPrefix prefix of generated component selectors
+/// @returns the generation target
+export fn target(ws: &Workspace, selectorPrefix: Str) -> Blueprint.Target {
+  let vault = Io.exists(Io.join(ws.root, Io.join(Constants.VAULT_FOLDER, ws.source)))
+
+  Blueprint.Target{prefix: ws.prefix, source: ws.source, selectorPrefix: selectorPrefix, vault: vault}
+}
+
+/// Whether a path relative to `root` exists.
+///
+/// @param root folder the paths are relative to
+/// @returns the existence test a plan consults
+export fn existsIn(root: Str) -> Predicate[Str] { |path: &Str| Io.exists(Io.join(root, *path)) }
+
+/// Writes every writing change under `root`, creating folders as needed.
+///
+/// @param root    folder the change paths are relative to
+/// @param changes planned changes; kept files are not touched
+/// @returns the number of files written, or the first write that failed
+export fn apply(root: Str, changes: &Array[Plan.FileChange]) -> Result[Int, Str] {
+  let writes = Plan.writing(changes)
+
+  for change in writes {
+    let path = Io.join(root, change.path)
+    let _ = Io.makeDirectory(Io.directoryOf(path)) ?
+    let _ = Io.write(path, change.content) ?
+  }
+
+  Ok(writes.length())
+}
+
+/// The code folders of the package that exist, as paths from the current folder.
+///
+/// @param ws package to inspect
+/// @returns the existing folders among `Constants.CODE_FOLDERS`
+export fn folders(ws: &Workspace) -> Array[Str] { Constants.CODE_FOLDERS.map(|f: Str| Io.join(ws.root, f)).filter(|p: Str| Io.exists(p)) }
+
+/// Every Pudu source file in the package's code folders, in walk order.
+///
+/// @param ws package to inspect
+/// @returns the source file paths, or the first folder that could not be walked
+export fn sourceFiles(ws: &Workspace) -> Result[Array[Str], Str] {
+  var files: Array[Str] = []
+
+  for folder in folders(ws) {
+    match Fs.walkDir(folder, -1) {
+      case Ok(entries) => {
+        files = files.concat(entries.filter(|e: Fs.WalkEntry| !e.isDirectory && e.path.endsWith(Constants.SOURCE_EXTENSION)).map(|e: Fs.WalkEntry| e.path))
+      }
+      case Err(_) => { return Err("{folder} could not be read") }
+    }
+  }
+
+  Ok(files)
+}

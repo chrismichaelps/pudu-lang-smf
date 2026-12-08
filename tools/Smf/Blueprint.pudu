@@ -1,0 +1,127 @@
+/** @Tools.Smf.Blueprint — the pieces `smf generate` can create, where each lands in a workspace, and the drafts it writes */
+module Smf.Blueprint
+
+import Std.List as List
+import Std.Option as Option
+import PuduLangSmf.Core.Callback {Projection}
+import Smf.Constants as Constants
+import Smf.Names as Names
+import Smf.Plan {Draft}
+import Smf.Sources as Sources
+import Smf.Unit {Unit, dotted, file, pathOf}
+
+/** @Tools.Smf.Blueprint.Schematic — a kind of piece the generator creates */
+export type Schematic = Component | Directive | Pipe | Service | Store | Resource
+
+/** @Tools.Smf.Blueprint.Render — renders one file of a piece from its unit */
+export type Render = Projection[Unit, Str]
+
+/** @Tools.Smf.Blueprint.SchematicSpec — factory descriptor for a Schematic
+ *
+ * @field label   name typed after `smf generate`
+ * @field aliases short names accepted in place of the label
+ * @field folder  folder under the package root the piece's module lands in
+ * @field summary one-line description shown in help
+ * @field source  renders the piece's module
+ * @field test    renders the piece's test suite
+ */
+
+export type SchematicSpec = { label: Str, aliases: Array[Str], folder: Str, summary: Str, source: Render, test: Render }
+
+/** @Tools.Smf.Blueprint.Target — where generated pieces land in one workspace
+ *
+ * @field prefix         the package's root module, prepended to every generated module; empty when the manifest names none
+ * @field source         the package's source folder
+ * @field selectorPrefix prefix of generated component selectors
+ * @field vault          whether the package mirrors its source folder in a documentation vault
+ */
+
+export type Target = { prefix: Str, source: Str, selectorPrefix: Str, vault: Bool }
+
+/// Factory table describing every `Schematic`.
+export const SCHEMATICS: Map[Schematic, SchematicSpec] = mapOf([
+    (Component, SchematicSpec{label: "component", aliases: ["c"], folder: "Components", summary: "a component with its selector, view, and spec", source: Sources.componentSource, test: Sources.componentTest}),
+    (Directive, SchematicSpec{label: "directive", aliases: ["d"], folder: "Directives", summary: "a directive that enhances its host node", source: Sources.directiveSource, test: Sources.directiveTest}),
+    (Pipe, SchematicSpec{label: "pipe", aliases: ["p"], folder: "Pipes", summary: "a memoized pure transform", source: Sources.pipeSource, test: Sources.pipeTest}),
+    (Service, SchematicSpec{label: "service", aliases: ["s"], folder: "Services", summary: "an injectable service with its token and provider", source: Sources.serviceSource, test: Sources.serviceTest}),
+    (Store, SchematicSpec{label: "store", aliases: ["st"], folder: "Stores", summary: "a signal store with its state and one action", source: Sources.storeSource, test: Sources.storeTest}),
+    (Resource, SchematicSpec{label: "resource", aliases: ["r"], folder: "Resources", summary: "an async resource loaded from a loader", source: Sources.resourceSource, test: Sources.resourceTest})
+  ])
+
+/// Every `Schematic`, in the order help lists them.
+export const SCHEMATIC_ORDER: Array[Schematic] = [Component, Directive, Pipe, Service, Store, Resource]
+
+/// Returns the factory descriptor for a `Schematic`.
+///
+/// @param schematic schematic to describe
+/// @returns the schematic's names, folder, and renderers
+export fn schematicSpec(schematic: Schematic) -> SchematicSpec {
+  Option.unwrapOr(SCHEMATICS.get(schematic), SchematicSpec{label: "component", aliases: ["c"], folder: "Components", summary: "", source: Sources.componentSource, test: Sources.componentTest})
+}
+
+/// The schematic a typed word names, by label or alias.
+///
+/// @param word word typed after `smf generate`
+/// @returns the named schematic, or `None` for an unknown word
+export fn resolve(word: Str) -> Option[Schematic] {
+  for schematic in SCHEMATIC_ORDER {
+    let spec = schematicSpec(schematic)
+
+    if spec.label == word || spec.aliases.contains(word) { return Some(schematic) }
+  }
+
+  None
+}
+
+/// The unit a named piece of `schematic` becomes in `target`.
+///
+/// @param schematic kind of piece
+/// @param target    where pieces land
+/// @param names     the piece's name in every spelling
+/// @returns the piece's module, test module, names, and selector
+export fn unitOf(schematic: Schematic, target: &Target, names: &Names.Names) -> Unit {
+  let name = dotted([target.prefix, schematicSpec(schematic).folder, names.pascal])
+
+  Unit{moduleName: name, testModule: name + "Test", names: *names, selector: target.selectorPrefix + "-" + names.kebab}
+}
+
+/// The signature row of one exported line: a function without its body, a constant without its value, a type whole.
+fn signature(row: Str) -> Str {
+  let cut = if row.startsWith("export fn ") { " \{ " } else if row.startsWith("export const ") { " = " } else { "\n" }
+
+  Option.unwrapOr(List.first(&row.split(cut)), row)
+}
+
+/// The vault page mirroring a generated module: its purpose, its exported signatures, and a resolved Grill Log.
+///
+/// @param unit    the generated piece
+/// @param path    the module's path relative to the workspace root
+/// @param source  the module's text
+/// @param summary what the schematic creates
+/// @returns the page draft under the vault folder
+export fn mirrorPage(unit: &Unit, path: Str, source: Str, summary: Str) -> Draft {
+  let signatures = source.split("\n").filter(|row: Str| row.startsWith("export ")).map(signature)
+  let head = ["---", "type: module", "path: \"@root/{path}\"", "fidelity: Active", "tags: [module]", "aliases: [{unit.moduleName}]", "---", "", "# {unit.moduleName}", "", "## Purpose", "", "{summary}, created by `smf generate`.", "", "## Interface", "", "### Signatures", "", "```pudu"]
+  let tail = ["```", "", "## Grill Log", "", "- **Q:** Why does this module exist?", "  - **A:** `smf generate` created it as {summary}. Record the piece's own decisions here as it grows."]
+
+  Draft{path: Constants.VAULT_FOLDER + "/" + path.replace(Constants.SOURCE_EXTENSION, ".md"), content: file(head.concat(signatures).concat(tail))}
+}
+
+/// The files generating a named piece writes: its module, then its test suite unless tests are skipped.
+///
+/// @param schematic kind of piece
+/// @param target    where pieces land
+/// @param names     the piece's name in every spelling
+/// @param withTests whether to write the test suite
+/// @returns the drafts, paths relative to the workspace root
+export fn drafts(schematic: Schematic, target: &Target, names: &Names.Names, withTests: Bool) -> Array[Draft] {
+  let spec = schematicSpec(schematic)
+  let unit = unitOf(schematic, target, names)
+  let renderSource = spec.source
+  let source = Draft{path: pathOf(target.source, unit.moduleName), content: renderSource(&unit)}
+  let pages = if target.vault { [mirrorPage(&unit, source.path, source.content, spec.summary)] } else { [] }
+  let renderTest = spec.test
+  let tests = if withTests { [Draft{path: pathOf(Constants.TEST_FOLDER, unit.testModule), content: renderTest(&unit)}] } else { [] }
+
+  [source].concat(tests).concat(pages)
+}

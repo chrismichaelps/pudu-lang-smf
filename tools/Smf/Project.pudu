@@ -1,0 +1,170 @@
+/** @Tools.Smf.Project — the files `smf new` writes: a package that depends on the framework, boots an application, and mounts a first component */
+module Smf.Project
+
+import Smf.Blueprint as Blueprint
+import Smf.Constants as Constants
+import Smf.Names as Names
+import Smf.Plan {Draft}
+import Smf.Unit {file, imports}
+
+/// Name of the component every new project starts with.
+const FIRST_COMPONENT: Str = "welcome"
+
+/// The project's manifest, declaring the framework as a dependency.
+fn manifest(names: &Names.Names) -> Str {
+  file([
+      "[package]",
+      "name = \"{names.kebab}\"",
+      "version = \"0.1.0\"",
+      "description = \"\"",
+      "license = \"\"",
+      "keywords = []",
+      "language = \"{Constants.LANGUAGE_RANGE}\"",
+      "source = \"{Constants.DEFAULT_SOURCE}\"",
+      "",
+      "[dependencies]",
+      "\"{Constants.PACKAGE}\" = \"{Constants.PACKAGE_REQUIREMENT}\""
+    ])
+}
+
+/// The application's configuration module.
+fn config(names: &Names.Names) -> Str {
+  let head = ["/** @App.Config — the application's providers and startup work */", "module App.Config", ""]
+  let uses = imports(["import PuduLangSmf.App.Application \{Configuring\}", "import PuduLangSmf.App.Application as Application"])
+
+  file(head.concat(uses).concat([
+        "",
+        "/// Startup work that must succeed before the application is usable.",
+        "fn ready() -> Result[(), Str] \{ Ok(()) \}",
+        "",
+        "/// The configuration `Main` boots.",
+        "export fn appConfig() -> Application.AppConfig \{ Application.config(\"{names.kebab}\").initializer(ready) \}"
+      ]))
+}
+
+/// The program entry: boots the application, mounts the first component, prints it, and tears down.
+fn entry(welcome: Str) -> Str {
+  let head = ["/** @Main — boots the application with its root component and prints the settled page */", "module Main", ""]
+  let uses = imports([
+      "import Std.Io as Io",
+      "import App.Config as Config",
+      "import PuduLangSmf.App.ErrorHandler as ErrorHandler",
+      "import PuduLangSmf.Web.View as View",
+      "import {welcome} as Welcome"
+    ])
+
+  file(head.concat(uses).concat([
+        "",
+        "/// Longest wait for pending work before the page is printed.",
+        "const SETTLE_MILLIS: Int = 2000",
+        "",
+        "/// Prints why the boot failed.",
+        "fn reported(reports: &Array[ErrorHandler.ErrorReport]) -> Int \{",
+        "  for report in reports \{",
+        "    let _ = Io.writeErrorLine(\"\{report.source\}: \{report.message\}\")",
+        "  \}",
+        "",
+        "  1",
+        "\}",
+        "",
+        "/// Boots, renders the settled page, and tears down.",
+        "export fn main() -> Int \{",
+        "  match View.bootstrap(&Config.appConfig(), &Welcome.spec()) \{",
+        "    case Err(reports) => reported(&reports)",
+        "    case Ok(view) => \{",
+        "      let page = View.renderToString(&view, SETTLE_MILLIS)",
+        "",
+        "      View.destroy(&view)",
+        "",
+        "      match page \{",
+        "        case Ok(html) => \{",
+        "          let _ = Io.writeLine(html)",
+        "",
+        "          0",
+        "        \}",
+        "        case Err(reason) => \{",
+        "          let _ = Io.writeErrorLine(reason)",
+        "",
+        "          1",
+        "        \}",
+        "      \}",
+        "    \}",
+        "  \}",
+        "\}"
+      ]))
+}
+
+/// A suite checking that the configuration boots.
+fn configTest() -> Str {
+  file([
+      "/** @Test.Config.Suite — the application configuration boots */",
+      "module App.ConfigTest",
+      "",
+      "import Std.Io as Io",
+      "import Std.Test as Test",
+      "import App.Config as Config",
+      "import PuduLangSmf.App.Application as Application",
+      "",
+      "/// Whether the configuration boots and tears down.",
+      "fn boots() -> Bool \{",
+      "  match Application.bootstrap(&Config.appConfig()) \{",
+      "    case Ok(app) => \{",
+      "      Application.destroy(&app)",
+      "",
+      "      true",
+      "    \}",
+      "    case Err(_) => false",
+      "  \}",
+      "\}",
+      "",
+      "/// Runs the suite.",
+      "fn main() -> Int \{",
+      "  let checks = Test.suite(\"Config\", &[Test.that(\"boots\", boots())])",
+      "  let ran = Test.run(&checks)",
+      "",
+      "  for failure in Test.failuresOf(&ran) \{",
+      "    let _reported = Io.writeErrorLine(failure)",
+      "  \}",
+      "",
+      "  Test.report(&ran)",
+      "\}"
+    ])
+}
+
+/// The project's readme.
+fn readme(names: &Names.Names) -> Str {
+  file([
+      "# {names.kebab}",
+      "",
+      "```bash",
+      "pudu install",
+      "pudu run src/Main.pudu",
+      "pudu test test",
+      "```"
+    ])
+}
+
+/// Files kept out of version control.
+const IGNORED: Array[Str] = [".pudu/", "deps/", "*.o", ".DS_Store"]
+
+/// Every file of a new project named `names`, paths relative to the project folder.
+///
+/// @param names project name in every spelling
+/// @returns the drafts, starting with the manifest
+export fn drafts(names: &Names.Names) -> Array[Draft] {
+  let target = Blueprint.Target{prefix: "", source: Constants.DEFAULT_SOURCE, selectorPrefix: Constants.DEFAULT_PREFIX, vault: false}
+  let welcomeNames = match Names.parse(FIRST_COMPONENT) {
+    case Ok(found) => found
+    case Err(_) => *names
+  }
+  let welcome = Blueprint.unitOf(Blueprint.Component, &target, &welcomeNames)
+
+  [
+    Draft{path: Constants.MANIFEST, content: manifest(names)},
+    Draft{path: "README.md", content: readme(names)},
+    Draft{path: ".gitignore", content: file(IGNORED)},
+    Draft{path: Constants.DEFAULT_SOURCE + "/Main.pudu", content: entry(welcome.moduleName)},
+    Draft{path: Constants.DEFAULT_SOURCE + "/App/Config.pudu", content: config(names)},
+    Draft{path: Constants.TEST_FOLDER + "/App/ConfigTest.pudu", content: configTest()}
+  ].concat(Blueprint.drafts(Blueprint.Component, &target, &welcomeNames, true))
+}

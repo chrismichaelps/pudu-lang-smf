@@ -1,0 +1,122 @@
+/** @Smf.Web.View — a root component mounted into an application, re-rendered by ticks only when the signals it read changed */
+@since("0.1.1")
+module PuduLangSmf.Web.View
+
+import Std.Html.Build as H
+import Std.Html as Html
+import Std.Result as Result
+import Std.Sync as Sync
+import PuduLangSmf.App.Application as Application
+import PuduLangSmf.App.ErrorHandler as ErrorHandler
+import PuduLangSmf.Constants.Limits as Limits
+import PuduLangSmf.Signals.Computed as Computed
+import PuduLangSmf.Web.Component as Component
+
+/** @Smf.Web.View.ViewRef — a booted application and its live root component
+ *
+ * @field app     the application the view renders into
+ * @field spec    the root component's definition
+ * @field context the root component's context, created once at bootstrap
+ * @field page    the root's host element, recomputed only after a signal its template read changes
+ * @field shown   version of `page` the last tick rendered; `-1` before the first tick
+ */
+
+@since("0.1.1")
+export type ViewRef = {
+  app: Application.ApplicationRef,
+  spec: Component.Spec,
+  context: Component.Context,
+  page: Computed.Computed[H.Node],
+  shown: Sync.AtomicInt
+}
+
+/** @Smf.Web.View.TickReport — what one tick did
+ *
+ * @field rendered whether the root rendered a changed page
+ * @field hooks    number of after-render callbacks the tick ran
+ */
+
+@since("0.1.1")
+export type TickReport = { rendered: Bool, hooks: Int }
+
+/// The report of a tick that did nothing.
+const IDLE: TickReport = TickReport{rendered: false, hooks: 0}
+
+/// Boots `setup` and mounts `root` into it: the root's host injector sits under the application injector and its context carries the application's services.
+///
+/// Nothing is rendered until the first `tick`.
+///
+/// @param setup providers, initializers, and error sink of the application
+/// @param root  the root component
+/// @returns the live view, or the error reports of a failed boot
+@since("0.1.1")
+export fn bootstrap(setup: &Application.AppConfig, root: &Component.Spec) -> Result[ViewRef, Array[ErrorHandler.ErrorReport]] {
+  let app = Application.bootstrap(setup) ?
+  let context = Component.attach(&app.services, &app.injector, root, mapOf([]))
+  let spec = *root
+  let page = Computed.create(&app.injector.rt, || Component.renderHost(&spec, &context))
+
+  Ok(ViewRef{app: app, spec: spec, context: context, page: page, shown: Sync.atomicInt(-1)})
+}
+
+/// Runs one change-detection pass: renders the root when a signal its template read changed, runs `afterRender` after such a render, then drains the after-render hooks.
+///
+/// @param view view to tick; a torn-down view does nothing
+/// @returns whether the root rendered and how many hooks ran
+@since("0.1.1")
+export fn tick(view: &ViewRef) -> TickReport {
+  if Application.isDestroyed(&view.app) { return IDLE }
+
+  let current = Computed.version(&view.page)
+  let previous = Result.unwrapOr(Sync.atomicIntSwap(&view.shown, current), current)
+  let rendered = current != previous
+
+  if rendered {
+    let afterFn = view.spec.afterRender
+
+    afterFn(&view.context)
+  }
+
+  TickReport{rendered: rendered, hooks: Application.tick(&view.app)}
+}
+
+/// The HTML text of the root's latest page.
+///
+/// @param view view to render
+/// @returns the page's HTML text
+@since("0.1.1")
+export fn html(view: &ViewRef) -> Str { Html.render(&Computed.peek(&view.page).html()) }
+
+/// Whether a signal the root read changed since the last tick rendered.
+fn dirty(view: &ViewRef) -> Bool { Computed.version(&view.page) != Result.unwrapOr(Sync.atomicIntLoad(&view.shown), -1) }
+
+/// Settles the view, then renders it: ticks, waits for pending work, and repeats until a tick renders nothing new and the page is still clean after the wait.
+///
+/// Hooks that run on every tick do not keep the view from settling; a hook that changes what the root reads does, until the change is rendered.
+///
+/// Work started by initializers, components, or hooks, such as tracked resource loads, finishes before the page is captured.
+///
+/// @param view   view to render
+/// @param millis longest wait for pending work after each tick
+/// @returns the settled page's HTML text, or why the view did not settle
+@since("0.1.1")
+export fn renderToString(view: &ViewRef, millis: Int) -> Result[Str, Str] {
+  var pass = 0
+
+  while pass < Limits.MAX_SETTLE_PASSES {
+    let report = tick(view)
+
+    if !Application.waitStable(&view.app, millis) { return Err("pending work did not finish within {millis} ms") }
+    if !report.rendered && !dirty(view) { return Ok(html(view)) }
+
+    pass = pass + 1
+  }
+
+  Err("the view kept changing after {Limits.MAX_SETTLE_PASSES} passes")
+}
+
+/// Tears the view down with its application: the root's teardown hooks run with every other teardown hook of the application.
+///
+/// @param view view to destroy; destroying twice is a no-op
+@since("0.1.1")
+export fn destroy(view: &ViewRef) -> () { Application.destroy(&view.app) }

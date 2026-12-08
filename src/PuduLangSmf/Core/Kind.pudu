@@ -105,3 +105,22 @@ export const PARAM_KINDS: Map[Str, ParamKind] = mapOf([("text", TextParam), ("sl
 export fn paramSpec(kind: ParamKind) -> ParamSpec {
   Option.unwrapOr(PARAM_SPECS.get(kind), ParamSpec{label: "text", rank: 1, accepts: anyText})
 }
+
+/** @Smf.Core.Kind.RenderPhase — the four ordered phases an after-render hook runs in: reads before writes, the combined phase, then reads after writes */
+@since("0.1.1")
+export type RenderPhase = EarlyRead | Write | MixedReadWrite | Read
+
+/// Every `RenderPhase` in the order a render flush runs them.
+@since("0.1.1")
+export const RENDER_PHASES: Array[RenderPhase] = [EarlyRead, Write, MixedReadWrite, Read]
+
+/// Diagnostic name of each `RenderPhase`.
+@since("0.1.1")
+export const PHASE_LABELS: Map[RenderPhase, Str] = mapOf([(EarlyRead, "earlyRead"), (Write, "write"), (MixedReadWrite, "mixedReadWrite"), (Read, "read")])
+
+/// Returns the diagnostic name of a `RenderPhase`.
+///
+/// @param phase render phase to name
+/// @returns the phase's name as written in a render spec
+@since("0.1.1")
+export fn phaseLabel(phase: RenderPhase) -> Str { Option.unwrapOr(PHASE_LABELS.get(phase), "mixedReadWrite") }

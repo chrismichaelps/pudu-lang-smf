@@ -43,6 +43,14 @@ jobs:
         run: pudu run tools/Layers.pudu
       - name: Dependency layers suite
         run: pudu test tools/LayersTest.pudu
+      - name: Command line suite
+        run: pudu test tools/SmfTest.pudu
+      - name: Command line smoke
+        run: |
+          set -euo pipefail
+          pudu run tools/Smf.pudu help > /dev/null
+          pudu run tools/Smf.pudu version
+          pudu run tools/Smf.pudu generate component smoke-card --dry-run
       - name: Test
         run: pudu test test
       - name: Examples

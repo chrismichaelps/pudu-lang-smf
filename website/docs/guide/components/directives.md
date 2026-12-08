@@ -97,24 +97,24 @@ Use a directive when the same transform should appear on many components. Use `T
 
 ## Structural rendering
 
-Directives change nodes. They do not decide whether a node appears at all. For structure, call the `Web.Template` helpers inside the template.
+Directives change nodes. They do not decide whether a node appears at all. For structure, use the `Web.Flow` blocks inside the template.
 
-| Helper | Purpose |
+| Block | Purpose |
 | --- | --- |
-| `Template.when(condition, thenNode, elseNode)` | Chooses one of two nodes |
-| `Template.showIf(condition, node)` | Renders the node only when the condition is true |
-| `Template.each(items, keyOf, renderItem, emptyNode)` | Renders a keyed list, with an empty node for no items |
-| `Template.switchOn(key, branches, fallback)` | Picks a branch by string key, with a fallback |
+| `Flow.guard(condition, render).otherwise(render)` | Chooses between two branches, and renders only the branch shown |
+| `Flow.guard(condition, render).end()` | Renders the node only when the condition is true |
+| `Flow.repeat(items, keyOf, render).orEmpty(render)` | Renders a keyed list, with a replacement for no items |
+| `Flow.choose(key).on(value, render).fallback(render)` | Picks a case by string key, with a fallback |
 
 ```pudu
-let notice = Template.when(
-  isSignedIn,
-  H.p().says("Welcome back"),
-  H.p().says("Sign in to continue")
-)
+import PuduLangSmf.Web.Flow as Flow
+import PuduLangSmf.Web.Flow {Branching}
+
+let notice = Flow.guard(isSignedIn, || H.p().says("Welcome back"))
+  .otherwise(|| H.p().says("Sign in to continue"))
 ```
 
-Because the helpers return plain nodes, you can pass the result of `Template.when` straight into `Directive.compose`. A conditional node and a directive list compose without any special case.
+Because the blocks close into plain nodes, you can pass the result of a Flow block straight into `Directive.compose`. A conditional node and a directive list compose without any special case.
 
 ```pudu
 let dirs = [Directive.toggleClass("notice", true)]
@@ -147,26 +147,27 @@ Each component calls `sharedDirectives` with its own flag and composes the resul
 
 The `name` field is set from the argument to `define`, `hostAttr`, or `toggleClass`. For the two built-in directives the name includes the attribute or class, so a directive list can be read in a log or a test failure without looking up the enhancer.
 
-The example below combines the structural helpers from the Routing and Template test. A keyed list is built with `Template.each`, an empty list falls back to a single node, a branch is chosen with `Template.switchOn`, and the result is passed through two directives.
+The example below combines the structural helpers from the Routing and Flow test. A keyed list is built with `Flow.repeat`, an empty list falls back to a single node, a branch is chosen with `Flow.choose`, and the result is passed through two directives.
 
 ```pudu
 import PuduLangSmf as Smf
 import PuduLangSmf.Web.Component as Component
 import PuduLangSmf.Web.Directive as Directive
-import PuduLangSmf.Web.Template as Template
+import PuduLangSmf.Web.Flow as Flow
+import PuduLangSmf.Web.Flow {Branching, Repeating, Choosing}
 import Std.Html.Build as H
 import Std.Map as Map
 
 let items = ["alpha", "beta"]
-let branches: Map[Str, Thunk[H.Node]] = mapOf([
-  ("ok", fn() -> H.Node { H.p().says("Ready") }),
-  ("err", fn() -> H.Node { H.p().says("Failed") })
-])
 
 let spec = Component.define("smf-host", fn(ctx: &Component.Context) -> H.Node {
-  let rows = Template.each(&items, |s: &Str| *s, |s: &Str, idx: Int| H.li().says(*s), H.li().says("Empty"))
-  let status = Template.switchOn("ok", &branches, fn() -> H.Node { H.p().says("Unknown") })
-  let body = H.div().holding([Template.when(true, status, H.nothing())].concat(rows))
+  let rows = Flow.repeat(&items, |s: &Str| *s, |s: &Str, slot: &Flow.Slot| H.li().says(*s))
+    .orEmpty(|| H.li().says("Empty"))
+  let status = Flow.choose("ok")
+    .on("ok", || H.p().says("Ready"))
+    .on("err", || H.p().says("Failed"))
+    .fallback(|| H.p().says("Unknown"))
+  let body = H.div().holding([status, rows])
 
   Directive.compose(body, ctx, &[
     Directive.hostAttr("data-dir", "applied"),
@@ -179,7 +180,7 @@ let mounted = Smf.mountComponent(&env, &spec, Map.empty())
 let html = Component.html(&mounted)
 ```
 
-The wrapper `div` carries `data-dir="applied"` and the `active` class. Inside it, the `Ready` paragraph comes first, followed by the two list items. Passing an empty item array to `Template.each` returns the `Empty` placeholder instead of an empty list, which is the behaviour the Template test checks.
+The wrapper `div` carries `data-dir="applied"` and the `active` class. Inside it, the `Ready` paragraph comes first, followed by the two list items. Passing an empty item array to a `Flow.repeat` block with `orEmpty` shows the `Empty` placeholder instead of an empty list, which is the behaviour the Flow test checks.
 
 ## Behaviour details
 
@@ -187,7 +188,7 @@ The wrapper `div` carries `data-dir="applied"` and the `active` class. Inside it
 - `Directive.hostAttr` with an unsafe name, such as an inline event handler, returns the node unchanged, so the rest of the list still runs.
 - `Directive.toggleClass` with `false` leaves the node exactly as it was, so a directive built from a flag costs nothing when it is off.
 - A directive cannot remove an attribute or a node. It can only add to the node it receives, so use the template helpers for anything that must disappear.
-- `Template.each` with an empty input returns a one-element list containing the empty node. Concatenate that list into the parent, as the example does, so the placeholder is rendered.
+- `Flow.repeat` with an empty input and an `orEmpty` replacement shows the replacement in place of the items. The block closes into one node, so it sits in the parent's children list as a single entry.
 
 ## Troubleshooting
 
@@ -196,7 +197,7 @@ The wrapper `div` carries `data-dir="applied"` and the `active` class. Inside it
 | An attribute from `hostAttr` is missing | The name or value failed `Security.isSafeHostAttr` | Use a name and value that pass the same policy as `Spec.hostAttrs` |
 | A class from `toggleClass` is not applied | The flag passed was `false` | Check the boolean source, or use a constant `true` while debugging |
 | Two directives write the same attribute and the wrong value wins | The directive that should win is earlier in the list | Move the winning directive to the end of the array |
-| A node that should be hidden still appears | Directives only add to a node and cannot hide it | Use `Template.when` or `Template.showIf` for structure |
+| A node that should be hidden still appears | Directives only add to a node and cannot hide it | Use a `Flow.guard` block for structure |
 | The list shows only the placeholder | The item array was empty when the template ran | Check the source of the array, and confirm it is populated before mount |
 | The enhancer does not compile | The enhancer type does not match `fn(H.Node, &Component.Context) -> H.Node` | Accept the node and the context, even when the context is unused |
 
@@ -206,7 +207,7 @@ The wrapper `div` carries `data-dir="applied"` and the `active` class. Inside it
 | --- | --- | --- |
 | Expecting `compose` to reorder attributes | Later directives overwrite earlier values for the same attribute | Order the list so the intended value comes last |
 | Calling `hostAttr` with a value that fails the safety check | The attribute is silently dropped | Check the attribute and value against `Security.isSafeHostAttr` |
-| Using a directive for structure | Directives cannot hide a node | Use `Template.when` or `Template.showIf` |
+| Using a directive for structure | Directives cannot hide a node | Use a `Flow.guard` block |
 | Forgetting the context argument | The enhancer signature does not match | Accept `&Component.Context` even when unused, named with a leading underscore |
 
 ## Functions used in this guide
@@ -218,10 +219,10 @@ The wrapper `div` carries `data-dir="applied"` and the `active` class. Inside it
 | `Directive.hostAttr(name, value)` | Attaches a safe attribute, dropping unsafe ones |
 | `Directive.toggleClass(className, active)` | Adds a class when the flag is true |
 | `Template.attrIf(node, condition, name, value)` | Adds an attribute only when the condition is true |
-| `Template.when(condition, thenNode, elseNode)` | Chooses between two nodes |
-| `Template.showIf(condition, node)` | Renders a node only when the condition is true |
-| `Template.each(items, keyOf, renderItem, emptyNode)` | Renders a keyed list |
-| `Template.switchOn(key, branches, fallback)` | Picks a branch by key |
+| `Flow.guard(condition, render).otherwise(render)` | Chooses between two branches |
+| `Flow.guard(condition, render).end()` | Renders a node only when the condition is true |
+| `Flow.repeat(items, keyOf, render).orEmpty(render)` | Renders a keyed list |
+| `Flow.choose(key).on(value, render).fallback(render)` | Picks a case by key |
 
 ## Next steps
 

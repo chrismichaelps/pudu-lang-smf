@@ -144,6 +144,20 @@ Read the resource with the same functions in reactive and non-reactive code. Eac
 
 Show a spinner from `isLoading` and a value from `value`. That way a `Reloading` resource keeps its content on screen while a refresh runs.
 
+## Counting loads as pending work
+
+A resource can report its loads to an application, so the application does not count as stable while a load is in flight. Wrap the resource with `Resource.trackedBy` and pass an opener, such as `PendingTasks.opener` over the component's services:
+
+```pudu
+import PuduLangSmf.App.PendingTasks as PendingTasks
+
+let tracked = Resource.trackedBy(&users, PendingTasks.opener(&ctx.services.tasks))
+```
+
+Each load opens one pending task. A load that supersedes an earlier one keeps exactly one task open, so the count does not dip between the two. The task closes when the active load resolves or fails, when `Resource.abort` stops it, or when `Resource.setLocal` replaces it. A stale result, from a load that has been superseded, closes nothing. A resource that is not tracked opens no work at all.
+
+This is what lets `View.renderToString` wait for data before it captures the page. See [Application Lifecycle](application.md) for how pending work and stability fit together.
+
 ## HTTP resources
 
 `PuduLangSmf.Resource.HttpResource` connects a resource to a `GET` request against a reactive URL. It is gated behind the `http-resource` feature, so enable it in `pudu.toml` before use:

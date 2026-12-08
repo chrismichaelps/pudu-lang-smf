@@ -10,12 +10,12 @@ For the notes of each pre-release and release, see the [Release notes](../../rel
 
 ## Current version
 
-The package version is `0.1.0`, declared in `pudu.toml`. It requires Pudu `>=0.1.4 <0.2.0`. The changelog at `wiki/CHANGELOG.md` records changes by date. Every recorded entry so far belongs to the `0.1.0` line, so there is no earlier release to upgrade from.
+The package version is `0.1.1`, declared in `pudu.toml`. It requires Pudu `>=0.1.4 <0.2.0`. There is one earlier pre-release, `0.1.0`, and the [Release notes](../../release-notes/index.md) describe both. The changelog at `wiki/CHANGELOG.md` records changes by date.
 
 ```toml
 [package]
 name = "@chrismichaelps/pudu-lang-smf"
-version = "0.1.0"
+version = "0.1.1"
 language = ">=0.1.4 <0.2.0"
 ```
 
@@ -54,7 +54,7 @@ Every exported module, type, and function carries lifecycle metadata. The attrib
 | `@unstable("feature")` | A preview API. A caller must list `feature` under `[unstable] features` in `pudu.toml`. |
 | `@deprecated("since", "replacement")` | The API still works but is scheduled for removal. The attribute names the replacement. |
 
-The package's own sources do not use `@deprecated` in `0.1.0`, so no current API is deprecated.
+In `0.1.1`, four eager `Template` helpers carry `@deprecated("0.1.1", ...)`: `when`, `showIf`, `each`, and `switchOn`. Each still works, and its attribute names the `Web.Flow` block that replaces it.
 
 Each attribute sits directly above the declaration it describes. The examples below are taken from the sources.
 
@@ -70,7 +70,7 @@ export fn form[T](modelSignal: Signal.WritableSignal[T], validator: Validator.Va
 
 ## Preview features
 
-Four feature names gate preview APIs in version `0.1.0`:
+Four feature names gate preview APIs in version `0.1.1`:
 
 | Feature | Gated APIs |
 | --- | --- |
@@ -139,7 +139,7 @@ The gated name is listed in the table above, but the project's `pudu.toml` does 
 
 ### A feature name is rejected
 
-Only the four names in the preview table exist in `0.1.0`. A name that is not in that table is not a feature of this release, so check the spelling against the table.
+Only the four names in the preview table exist in `0.1.1`. A name that is not in that table is not a feature of this release, so check the spelling against the table.
 
 ### A stable API changed in a patch release
 

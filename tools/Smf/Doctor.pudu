@@ -1,0 +1,98 @@
+/** @Tools.Smf.Doctor — judges what was observed about the toolchain and the package into findings, each passing, warning, or failing */
+module Smf.Doctor
+
+import Std.Option as Option
+import PuduLangSmf.Core.Version as Version
+import Smf.Constants as Constants
+
+/** @Tools.Smf.Doctor.Severity — how much a finding matters */
+export type Severity = Pass | Warn | Fail
+
+/** @Tools.Smf.Doctor.SeveritySpec — factory descriptor for a Severity
+ *
+ * @field label   tag printed before the finding
+ * @field failing whether the finding makes the doctor exit with a failure
+ */
+
+export type SeveritySpec = { label: Str, failing: Bool }
+
+/** @Tools.Smf.Doctor.Finding — one judged observation
+ *
+ * @field severity how much it matters
+ * @field message  what was found, and what to do about it when it is not a pass
+ */
+
+export type Finding = { severity: Severity, message: Str }
+
+/** @Tools.Smf.Doctor.Facts — what was observed before judging
+ *
+ * @field compiler     the compiler version reported on the path, or `None` when no compiler answered
+ * @field manifest     whether a package manifest was found
+ * @field framework    whether the package is the framework itself or declares it as a dependency
+ * @field sourceFolder whether the manifest's source folder exists
+ */
+
+export type Facts = { compiler: Option[Version.Version], manifest: Bool, framework: Bool, sourceFolder: Bool }
+
+/// Factory table describing every `Severity`.
+export const SEVERITIES: Map[Severity, SeveritySpec] = mapOf([
+    (Pass, SeveritySpec{label: "ok  ", failing: false}),
+    (Warn, SeveritySpec{label: "warn", failing: false}),
+    (Fail, SeveritySpec{label: "fail", failing: true})
+  ])
+
+/// Returns the factory descriptor for a `Severity`.
+///
+/// @param severity severity to describe
+/// @returns the severity's tag and whether it fails the doctor
+export fn severitySpec(severity: Severity) -> SeveritySpec { Option.unwrapOr(SEVERITIES.get(severity), SeveritySpec{label: "fail", failing: true}) }
+
+/// The finding about the compiler on the path.
+fn compilerFinding(compiler: &Option[Version.Version]) -> Finding {
+  match (*compiler, Version.parse(Constants.LANGUAGE_LOWEST), Version.parse(Constants.LANGUAGE_BELOW)) {
+    case (None, _, _) => Finding{severity: Fail, message: "no pudu compiler answered on the path; install one in the range {Constants.LANGUAGE_RANGE}"}
+    case (Some(found), Some(lowest), Some(below)) => if Version.within(&found, &lowest, &below) {
+      Finding{severity: Pass, message: "pudu {found.full} is in the supported range {Constants.LANGUAGE_RANGE}"}
+    } else {
+      Finding{severity: Fail, message: "pudu {found.full} is outside the supported range {Constants.LANGUAGE_RANGE}"}
+    }
+    case (Some(found), _, _) => Finding{severity: Warn, message: "pudu {found.full} could not be compared with {Constants.LANGUAGE_RANGE}"}
+  }
+}
+
+/// Judges the observed facts, one finding per fact, in a fixed order.
+///
+/// @param facts what was observed
+/// @returns the compiler, manifest, framework, and source folder findings; facts that depend on a manifest are judged only when one was found
+export fn diagnose(facts: &Facts) -> Array[Finding] {
+  let compiler = compilerFinding(&facts.compiler)
+
+  if !facts.manifest {
+    return [compiler, Finding{severity: Warn, message: "no {Constants.MANIFEST} in this folder or above; run smf commands inside a package, or create one with smf new"}]
+  }
+
+  let framework = if facts.framework {
+    Finding{severity: Pass, message: "the package depends on {Constants.PACKAGE}"}
+  } else {
+    Finding{severity: Fail, message: "the manifest does not declare {Constants.PACKAGE}; add it under [dependencies] and run pudu install"}
+  }
+  let source = if facts.sourceFolder {
+    Finding{severity: Pass, message: "the source folder exists"}
+  } else {
+    Finding{severity: Fail, message: "the manifest's source folder is missing"}
+  }
+
+  [compiler, Finding{severity: Pass, message: "found {Constants.MANIFEST}"}, framework, source]
+}
+
+/// Whether any finding fails the doctor.
+///
+/// @param findings judged findings
+/// @returns `true` when at least one finding is failing
+export fn failed(findings: &Array[Finding]) -> Bool { findings.filter(|f: Finding| severitySpec(f.severity).failing).length() > 0 }
+
+/// The printed line of one finding.
+///
+/// @param finding judged finding
+/// @returns the severity tag and message
+export fn line(finding: &Finding) -> Str { "[{severitySpec(finding.severity).label}] {finding.message}" }

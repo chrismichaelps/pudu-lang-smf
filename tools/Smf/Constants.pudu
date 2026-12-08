@@ -1,0 +1,56 @@
+/** @Tools.Smf.Constants — exit statuses, folder names, and package facts the smf command reads */
+module Smf.Constants
+
+/// Exit status of a command that did what it was asked.
+export const EXIT_OK: Int = 0
+
+/// Exit status of a command whose work failed: a check, a write, or a probe.
+export const EXIT_FAILURE: Int = 1
+
+/// Exit status of a command line that could not be understood.
+export const EXIT_USAGE: Int = 2
+
+/// Name the command is invoked by in help and messages.
+export const PROGRAM: Str = "smf"
+
+/// Manifest file that marks a package root.
+export const MANIFEST: Str = "pudu.toml"
+
+/// Source folder used when the manifest names none.
+export const DEFAULT_SOURCE: Str = "src"
+
+/// Folder generated test suites are written under.
+export const TEST_FOLDER: Str = "test"
+
+/// Folder of a package's mirrored documentation vault; a vault that mirrors the source folder receives a page for every generated module.
+export const VAULT_FOLDER: Str = "wiki"
+
+/// Folders the check, format, and lint commands read, when they exist.
+export const CODE_FOLDERS: Array[Str] = ["src", "test", "tools", "examples", "bench"]
+
+/// Extension of Pudu source files.
+export const SOURCE_EXTENSION: Str = ".pudu"
+
+/// Package name of this framework, as a dependency key in a manifest.
+export const PACKAGE: Str = "@chrismichaelps/pudu-lang-smf"
+
+/// Dependency requirement a new project declares on this framework.
+export const PACKAGE_REQUIREMENT: Str = "^0.1.1"
+
+/// Compiler range a new project declares, matching this framework's own.
+export const LANGUAGE_RANGE: Str = ">=0.1.4 <0.2.0"
+
+/// Oldest compiler the framework supports.
+export const LANGUAGE_LOWEST: Str = "0.1.4"
+
+/// First compiler release the framework no longer supports.
+export const LANGUAGE_BELOW: Str = "0.2.0"
+
+/// Selector prefix of generated components when none is given.
+export const DEFAULT_PREFIX: Str = "app"
+
+/// How many parent folders the manifest search climbs before giving up.
+export const MAX_MANIFEST_DEPTH: Int = 16
+
+/// Program the toolchain commands run.
+export const COMPILER: Str = "pudu"

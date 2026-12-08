@@ -22,6 +22,9 @@ import PuduLangValidator.Validator as Validator
 /** @Test.Signals.DiamondFacts — diamond reads before, at, and after an equal write, plus the derivation count */
 type DiamondFacts = { first: Int, cached: Int, afterEqualWrite: Int, afterChange: Int, evaluations: Int }
 
+/** @Test.Signals.MidDeriveFacts — reads of a computed whose dependency is written after the derive read it, before the derive returned */
+type MidDeriveFacts = { first: Int, next: Int, settled: Int, derivations: Int }
+
 /** @Test.Signals.LinkedFacts — linked value from its source, after a local write, and after the source changes */
 type LinkedFacts = { first: Str, manual: Str, reset: Str }
 
@@ -227,10 +230,45 @@ fn checkConcurrentUpdates() -> Bool {
   Validator.validate(&schema, facts).isValid
 }
 
+/// A computed whose first derive writes its own dependency after reading it, standing in for a write from another thread.
+fn midDeriveFacts() -> MidDeriveFacts {
+  let env = Injector.createEnvironment("mid-derive", [])
+  let source = Signal.create(&env.rt, 1)
+  let derivations = Sync.counter(0)
+  let comp = Computed.create(&env.rt, || {
+      let seen = Signal.get(&source)
+      let runs = Result.unwrapOr(Sync.increment(&derivations, 1), 0)
+
+      if runs == 1 { Signal.set(&source, 2) }
+
+      seen * 10
+    })
+  let first = Computed.get(&comp)
+  let next = Computed.get(&comp)
+
+  MidDeriveFacts{first, next, settled: Computed.get(&comp), derivations: Result.unwrapOr(Sync.count(&derivations), -1)}
+}
+
+/// A write landing during a derive is not mistaken for one the derive saw.
+fn midDeriveSchema() -> Validator.Validator[MidDeriveFacts] {
+  Security.schema([
+      Security.check("first", |f: MidDeriveFacts| f.first, |n: Int| n == 10, "FirstDerive", "The first read returns what the derive saw."),
+      Security.check("next", |f: MidDeriveFacts| f.next, |n: Int| n == 20, "RecomputesAfterMidWrite", "A dependency written during the derive must make the next read recompute."),
+      Security.check("settled", |f: MidDeriveFacts| f.settled, |n: Int| n == 20, "CachedOnceClean", "Once clean, the value must be served from the cache."),
+      Security.check("derivations", |f: MidDeriveFacts| f.derivations, |n: Int| n == 2, "TwoDerivations", "The computed must derive exactly twice.")
+    ])
+}
+
 /// Runs the signals test suite.
 fn main() -> Int {
   let checks = Test.suite("Signals", &[
       Test.that("lazy diamond computed tracks dependencies automatically and short-circuits equal writes", checkComputedDiamond()),
+      Test.that("a dependency written during a derive makes the next read recompute", {
+          let schema = midDeriveSchema()
+          let facts = midDeriveFacts()
+
+          Validator.validate(&schema, facts).isValid
+        }),
       Test.that("LinkedSignal supports local writes and resets when source signal changes", checkLinkedSignal()),
       Test.that("Effect tracks dependencies, honors untracked, runs cleanups, and cascades on Injector.destroy", checkEffectAndDestroy()),
       Test.that("component InputSignal, OutputEmitter, and two-way ModelSignal work reactively", checkBindings()),

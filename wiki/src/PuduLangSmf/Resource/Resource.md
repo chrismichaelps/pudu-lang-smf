@@ -23,6 +23,7 @@ export type ResourceRef[T]
 export type Loader[T] = fn(Cancel.Token) -> Result[T, Str]
 export type Pending = { generation: Int, stop: Cancel.Token, done: Future.Future[()] }
 export fn create[T](rt: &Epoch.Runtime, name: Str) -> ResourceRef[T]
+export fn trackedBy[T](res: &ResourceRef[T], opener: Opener) -> ResourceRef[T]
 export fn beginLoad[T](res: &ResourceRef[T]) -> Int
 export fn resolve[T](res: &ResourceRef[T], tokenGen: Int, data: T) -> Bool
 export fn fail[T](res: &ResourceRef[T], tokenGen: Int, message: Str) -> Bool
@@ -42,6 +43,8 @@ export fn isLoading[T](res: &ResourceRef[T]) -> Bool
 ## Algorithm
 
 Every load begins with `beginLoad`, which advances an atomic generation counter and returns the new generation. `fetch` starts a load on its own thread through `Background.run`. It creates a stop token, installs it as `inflight` (firing the previous load's token with `Limits.CANCEL_SUPERSEDED`), and returns a `Pending` handle carrying the generation, the token, and the settle future. The loader receives the token and should return early once it fires.
+
+Pending work is counted through the resource's `opener`. A resource made by `create` holds the no-op opener, so it counts nothing. `trackedBy` returns the same resource with a given opener, sharing its state, so a caller can count the loads of one resource as pending work of an application. `beginLoad` opens one unit of work for the load it starts and keeps its closer in `busy`. A superseding load opens its own work first and closes the work of the load it replaces afterwards, so the open count never dips between the two loads. The work closes when a load commits: `resolve` and `fail` close it only when they accept the result, so a stale result closes nothing. `abort` and `setLocal` close the work of the load in progress as well, so an aborted or replaced load never holds the count open.
 
 When the loader returns, the thread checks the token first. A stopped load discards its outcome. Otherwise it commits through `resolve` or `fail`, which accept the result only when its generation is still current. `wait` blocks on the handle's future and reports whether the thread finished without failing. `abort` fires the in-flight token with `Limits.CANCEL_ABORTED` and settles `Loading` to `Idle`, or `Reloading` back to `Resolved`, under a fresh generation so late results cannot land.
 
@@ -63,6 +66,10 @@ When the loader returns, the thread checks the token first. A stopped load disca
   **A:** A loader that ignores its token still returns a value. The token check is the first gate, so a stopped load never reaches the commit path, and the generation check covers loads that were superseded without a token fire.
 - **Q:** Why does `abort` take a fresh generation?
   **A:** A load aborted just before it returned would otherwise commit under the generation that was current when it started. A new generation makes that late commit stale.
+- **Q:** Why does a tracked resource take an Opener instead of the App layer's pending tasks?
+  **A:** Resource sits below the App layer and cannot import `PendingTasks`. The `Opener` role in Core is a thunk that opens work and returns its closer, so the application passes `PendingTasks.opener` in, and the resource counts its loads without knowing where they are counted.
+- **Q:** Why does a superseding load open its work before closing the old one?
+  **A:** Closing first would drop the count to zero for an instant between the two loads, and a waiter on stability could wake in that gap and capture a page that is about to change.
 - **Q:** Why does `fetch` return a handle instead of blocking?
   **A:** A handle lets the caller keep rendering, cancel the load, or wait for it when needed. `load` remains the blocking form for callers that do not need cancellation.
 
@@ -82,3 +89,4 @@ When the loader returns, the thread checks the token first. A stopped load disca
 [[src/PuduLangSmf/Resource/HttpResource]]
 [[src/PuduLangSmf/Resource/_MOC]]
 [[src/PuduLangSmf]]
+[[src/examples/AppLifecycle]]

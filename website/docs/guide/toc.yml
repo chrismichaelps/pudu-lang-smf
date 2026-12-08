@@ -68,6 +68,8 @@
           href: store.md
     - name: Resources & HTTP
       href: resources.md
+    - name: Application Lifecycle
+      href: application.md
     - name: Rendering & Hydration
       href: rendering.md
     - name: Testing with TestBed

@@ -1,0 +1,122 @@
+/** @Examples.AppLifecycle — a storefront booted as a live view: initializers, a tracked background load, phased render hooks, signal-driven re-renders, server rendering, and teardown */
+module AppLifecycle
+
+import Std.Html.Build as H
+import Std.Io as Io
+import Std.Option as Option
+import Std.Result as Result
+import Std.Sync as Sync
+import PuduLangSmf.App.Application as Application
+import PuduLangSmf.App.Application {Configuring}
+import PuduLangSmf.App.ErrorHandler as ErrorHandler
+import PuduLangSmf.App.PendingTasks as PendingTasks
+import PuduLangSmf.App.RenderHooks {Phasing}
+import PuduLangSmf.App.RenderHooks as RenderHooks
+import PuduLangSmf.Core.Callback {Callback}
+import PuduLangSmf.Di.Injector as Injector
+import PuduLangSmf.Di.Token as Token
+import PuduLangSmf.Resource.Resource as Resource
+import PuduLangSmf.Signals.Signal as Signal
+import PuduLangSmf.Web.Component as Component
+import PuduLangSmf.Web.View as View
+
+/// Longest wait for pending work before the page is captured.
+const SETTLE_MILLIS: Int = 2000
+
+/// An ordered log of lifecycle events.
+type Log = Sync.Cell[Array[Str]]
+
+/// The cart size the storefront shows.
+type Cart = Signal.WritableSignal[Int]
+
+/// The catalogue the storefront loads, once its load has started.
+type Shelf = Sync.Cell[Option[Resource.ResourceRef[Str]]]
+
+/// A callback appending `event` to `log`.
+fn record(log: Log, event: Str) -> Callback {
+    || {
+    let _ = Sync.set(&log, Result.unwrapOr(Sync.get(&log), []).push(event))
+  }
+}
+
+/// The events recorded so far.
+fn events(log: &Log) -> Array[Str] { Result.unwrapOr(Sync.get(log), []) }
+
+/// The cart bound in `inj`, or an empty detached one when it is unbound.
+fn cartIn(inj: &Injector.Injector, tok: &Token.InjectionToken[Cart]) -> Cart {
+  match Injector.inject(inj, tok) {
+    case Ok(cart) => cart
+    case Err(_) => Signal.create(&inj.rt, 0)
+  }
+}
+
+/// The catalogue text, or `loading` until the load resolves.
+fn shelfText(shelf: &Shelf) -> Str {
+  match Result.unwrapOr(Sync.get(shelf), None) {
+    case Some(res) => Option.unwrapOr(Resource.value(&res), "loading")
+    case None => "loading"
+  }
+}
+
+/// The storefront root: starts its catalogue load as tracked work, measures and places its cards in render phases, and shows the cart.
+fn storefront(log: Log, cart: Token.InjectionToken[Cart], endpoint: Token.InjectionToken[Str]) -> Component.Spec {
+  let shelf: Shelf = Sync.cell(None)
+  let base = Component.define("shop-front", |ctx: &Component.Context| {
+      let items = cartIn(&ctx.injector, &cart)
+
+      H.main().holding([H.p().says(shelfText(&shelf)), H.p().says("cart {Signal.get(&items)}")])
+    })
+
+  Component.Spec{..base, onInit: |ctx: &Component.Context| {
+      let url = Result.unwrapOr(Injector.inject(&ctx.injector, &endpoint), "")
+      let plain: Resource.ResourceRef[Str] = Resource.create(&ctx.injector.rt, "catalogue")
+      let res = Resource.trackedBy(&plain, PendingTasks.opener(&ctx.services.tasks))
+      let _ = Sync.set(&shelf, Some(res))
+      let _pending = Resource.fetch(&res, |_stop| Ok("24 products from {url}"))
+      let _ = RenderHooks.afterNextRender(&ctx.services.hooks, RenderHooks.phases().earlyRead(record(log, "measure layout")).write(record(log, "place cards")))
+      let _ = RenderHooks.afterEveryRender(&ctx.services.hooks, RenderHooks.single(record(log, "render pass")))
+      let _reviews: Option[Int] = ErrorHandler.guard(&ctx.services.errors, "reviews", || Err("service offline"))
+    } }
+}
+
+/// Boots the storefront, captures its settled page, re-renders after a cart change, and tears it down.
+fn main() -> Int {
+  let log: Log = Sync.cell([])
+  let cart = Token.create[Cart]("shop.cart", "Cart")
+  let endpoint = Token.create[Str]("shop.endpoint", "Catalogue endpoint")
+  let setup = Application.config("storefront").provide(Injector.useValue(&endpoint, "shop.pudu.local")).provide(Injector.useFactory(&cart, |inj: &Injector.Injector| Signal.create(&inj.rt, 0))).initializer(|| {
+      record(log, "config ready")()
+
+      Ok(())
+    }).onError(|r: ErrorHandler.ErrorReport| record(log, "reported {r.source}: {r.message}")())
+
+  match View.bootstrap(&setup, &storefront(log, cart, endpoint)) {
+    case Err(reports) => {
+      for report in reports {
+        let _ = Io.writeErrorLine("{report.source}: {report.message}")
+      }
+
+      1
+    }
+    case Ok(view) => {
+      let first = View.renderToString(&view, SETTLE_MILLIS)
+      let quiet = View.tick(&view)
+
+      Signal.set(&cartIn(&view.app.injector, &cart), 3)
+
+      let changed = View.tick(&view)
+
+      for event in events(&log) {
+        let _ = Io.writeLine(event)
+      }
+
+      let _ = Io.writeLine(Result.unwrapOr(first, "not settled"))
+      let _ = Io.writeLine("quiet tick rendered {quiet.rendered}, cart tick rendered {changed.rendered}: {View.html(&view)}")
+      let _ = Io.writeLine("{Application.ticks(&view.app)} ticks, {ErrorHandler.count(&view.app.services.errors)} error, stable {Application.isStable(&view.app)}")
+
+      View.destroy(&view)
+
+      if Application.isDestroyed(&view.app) { 0 } else { 1 }
+    }
+  }
+}
