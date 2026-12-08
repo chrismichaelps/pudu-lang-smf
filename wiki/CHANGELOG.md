@@ -7,11 +7,11 @@ tags: [changelog]
 
 ## 2026-12-08 — Dependency Resolution Integrity
 
-- `Di.Injector` tracks the resolution path: a factory or alias that reaches a token already being built answers `DiError.Cycle` with the full path instead of recursing; `Cycle` replaces `AliasCycle`.
+- `Di.Injector` tracks the resolution path: a factory or alias that reaches a token already being built answers `DiError.Cycle` with the full path instead of recursing, and a cycle fails the whole top-level request. The factory that closes it receives `Cycle`, no factory in the request memoizes its value, and the caller receives `Cycle` with the full path; `Cycle` replaces `AliasCycle`.
 - A destroyed injector answers `DiError.Destroyed` and builds nothing; `injectMulti` on it returns an empty array.
 - Each injector layer owns its teardown handle, so cleanup a factory registers through its view runs when the layer holding the provider is destroyed, not when the requester is.
 - Factory memos and scoped defaults are first-writer-wins under a lock, so concurrent first resolutions share one value.
-- `Injector.describe` renders a `DiError` with the new codes `SMF_DI_NOT_FOUND`, `SMF_DI_CYCLE`, and `SMF_DI_DESTROYED` in `Constants.Codes`.
+- `Di.Diagnostics.describe` renders a `DiError` with the new codes `SMF_DI_NOT_FOUND`, `SMF_DI_CYCLE`, and `SMF_DI_DESTROYED` in `Constants.Codes`.
 - `Limits.MAX_ALIAS_DEPTH` is deprecated; nothing reads it.
 
 ## 2026-12-07 — v0.1.1 Pre-release

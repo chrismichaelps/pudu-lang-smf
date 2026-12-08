@@ -171,7 +171,7 @@ Injector.destroy(&rootEnv)
 
 ## Behaviour details
 
-- `injectOptional` returns `None` for any error. That includes `NotFound`, `Cycle`, and `Destroyed`, so it cannot tell a loop or a torn-down injector from a missing binding.
+- `injectOptional` returns `None` for any error. That includes `NotFound`, `Cycle`, and `Destroyed`, so it cannot tell a loop or a torn-down injector from a missing binding. A cycle still fails the enclosing top-level request, so an `injectOptional` call inside a factory does not rescue the outer result.
 - `injectWith` with `optional` turns only `NotFound` into `Ok(None)`. A `Cycle` or `Destroyed` error is still returned as an error.
 - `injectMulti` ignores the `self`, `skipSelf`, and `host` modifiers. It always collects from every layer, root first.
 - A token with a default factory resolves to that factory's value when nothing binds it. A binding in any visible layer overrides the default.
@@ -184,10 +184,10 @@ Resolution returns `DiError` values. Two cases exist.
 | Error | Meaning | Typical cause |
 | --- | --- | --- |
 | `NotFound(id)` | No layer binds the token, and it has no default factory, or a `self`/`host` restriction stopped the search. | A missing provider, or a provider bound in a child that the caller cannot see. |
-| `Cycle(path)` | Resolution loops back on itself. The path lists the tokens in order, such as `["a", "b", "a"]`. Reported for alias loops and for factories that inject a token leading back to themselves. | Two `useExisting` providers that point at each other, or a factory that injects its own token through a chain. |
+| `Cycle(path)` | Resolution loops back on itself. The path lists the tokens in order, such as `["a", "b", "a"]`. Reported for alias loops and for factories that inject a token leading back to themselves. The whole top-level request fails, and no value built during it is cached. | Two `useExisting` providers that point at each other, or a factory that injects its own token through a chain. |
 | `Destroyed(name)` | A lookup was made from an injector after `Injector.destroy` ran on it or on an ancestor. The name is the injector's name. | Stop resolving from torn-down injectors, or check `DestroyRef.isDestroyed` before reuse. |
 
-Use `Injector.describe(&err)` to render an error as text. It returns `SMF_DI_NOT_FOUND: <id>`, `SMF_DI_CYCLE: a -> b -> a`, or `SMF_DI_DESTROYED: <injector name>`. The codes are the constants `Codes.DI_NOT_FOUND`, `Codes.DI_CYCLE`, and `Codes.DI_DESTROYED` in `PuduLangSmf.Constants.Codes`.
+Use `Diagnostics.describe(&err)`, from `PuduLangSmf.Di.Diagnostics`, to render an error as text. It returns `SMF_DI_NOT_FOUND: <id>`, `SMF_DI_CYCLE: a -> b -> a`, or `SMF_DI_DESTROYED: <injector name>`. The codes are the constants `Codes.DI_NOT_FOUND`, `Codes.DI_CYCLE`, and `Codes.DI_DESTROYED` in `PuduLangSmf.Constants.Codes`.
 
 Layer construction reports its own errors. See [Service layers](layers.md#errors).
 

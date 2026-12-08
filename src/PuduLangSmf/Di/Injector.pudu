@@ -6,7 +6,6 @@ import Std.Map as Map
 import Std.Option as Option
 import Std.Result as Result
 import Std.Sync as Sync
-import PuduLangSmf.Constants.Codes as Codes
 import PuduLangSmf.Core.Callback {Thunk}
 import PuduLangSmf.Core.DestroyRef as DestroyRef
 import PuduLangSmf.Core.Epoch as Epoch
@@ -67,6 +66,7 @@ type Layer = {
  * @field layers        ancestor chain ordered from local to root
  * @field destroyHandle teardown registry of the local layer, cascading to children and effects
  * @field path          tokens being built by the enclosing resolutions, outermost first
+ * @field fault         first cycle found by the current top-level request; once set, no factory in it stores a value
  */
 
 @since("0.1.0")
@@ -75,7 +75,8 @@ export type Injector = {
   rt: Epoch.Runtime,
   layers: Array[Layer],
   destroyHandle: DestroyRef.DestroyRef,
-  path: Array[Str]
+  path: Array[Str],
+  fault: Sync.Cell[Option[DiError]]
 }
 
 /// A fresh key owned by one in-flight resolution, unique across live runtimes.
@@ -89,6 +90,9 @@ fn viewFrom(inj: &Injector, idx: Int, id: Str) -> Injector {
   Injector{..*inj, name: bound.name, layers: inj.layers.slice(idx, inj.layers.length()), destroyHandle: bound.owner, path: inj.path.push(id)}
 }
 
+/// The injector a public request runs against: a top-level request gets its own fault slot, a nested one shares its caller's.
+fn request(inj: &Injector) -> Injector { if inj.path.isEmpty() { Injector{..*inj, fault: Sync.cell(None)} } else { *inj } }
+
 /// Stores `built` unless another resolver stored first, and returns the value every resolver shares.
 fn settle[T](memo: &Sync.Cell[Option[T]], lock: &Sync.Mutex, built: T) -> T {
   Result.unwrapOr(Sync.withLock(lock, fn() -> T {
@@ -99,7 +103,8 @@ fn settle[T](memo: &Sync.Cell[Option[T]], lock: &Sync.Mutex, built: T) -> T {
       }), built)
 }
 
-/// A binding that builds its value with `make` and serves the first stored value afterwards.
+/// A binding that builds its value with `make` and serves the first stored value afterwards; a value built
+/// while its request holds a fault is discarded and the fault is returned instead.
 fn memoBinding[T](slots: Token.Slots[T], make: Factory[T]) -> Binding {
   let memo: Sync.Cell[Option[T]] = Sync.cell(None)
   let lock = Sync.mutex()
@@ -108,7 +113,13 @@ fn memoBinding[T](slots: Token.Slots[T], make: Factory[T]) -> Binding {
     deliver: fn(view: &Injector, key: Str) -> Result[(), DiError] {
       let value = match Result.unwrapOr(Sync.get(&memo), None) {
         case Some(held) => held
-        case None => settle(&memo, &lock, make(view))
+        case None => {
+          let built = make(view)
+
+          if let Some(err) = Result.unwrapOr(Sync.get(&view.fault), None) { return Err(err) }
+
+          settle(&memo, &lock, built)
+        }
       }
 
       Token.put(&slots, key, value)
@@ -256,7 +267,8 @@ export fn createEnvironment(name: Str, providers: Array[Provider]) -> Injector {
     rt: Epoch.create(),
     layers: [buildLayer(name, true, true, owner, providers)],
     destroyHandle: owner,
-    path: []
+    path: [],
+    fault: Sync.cell(None)
   }
 }
 
@@ -269,7 +281,7 @@ fn attach(parent: &Injector, name: Str, isHost: Bool, providers: Array[Provider]
   let hookId = DestroyRef.register(&parent.destroyHandle, fn() -> () { DestroyRef.destroy(&childCopy) })
 
   DestroyRef.onDestroy(&childRef, fn() -> () { DestroyRef.unregister(&parentRef, hookId) })
-  Injector{name: name, rt: parent.rt, layers: [buildLayer(name, isHost, false, childRef, providers)].concat(parent.layers), destroyHandle: childRef, path: []}
+  Injector{name: name, rt: parent.rt, layers: [buildLayer(name, isHost, false, childRef, providers)].concat(parent.layers), destroyHandle: childRef, path: [], fault: Sync.cell(None)}
 }
 
 /// Creates a child injector inheriting its parent's reactive runtime and ancestor layers.
@@ -382,7 +394,12 @@ fn resolveDefault[T](inj: &Injector, tok: &Token.InjectionToken[T], make: Thunk[
 /// injector or a token already on the resolution path fails before any provider runs.
 fn resolveAt[T](inj: &Injector, tok: &Token.InjectionToken[T], opts: Token.InjectOptions) -> Result[T, DiError] {
   if DestroyRef.isDestroyed(&inj.destroyHandle) { return Err(Destroyed(inj.name)) }
-  if inj.path.contains(tok.id) { return Err(Cycle(inj.path.push(tok.id))) }
+  if inj.path.contains(tok.id) {
+    let found = Cycle(inj.path.push(tok.id))
+    let _ = Sync.set(&inj.fault, Some(found))
+
+    return Err(found)
+  }
 
   match findSingle(inj, tok.id, opts) {
     case Some(found) => deliverFrom(inj, tok, found[0], found[1])
@@ -401,7 +418,7 @@ fn resolveAt[T](inj: &Injector, tok: &Token.InjectionToken[T], opts: Token.Injec
 /// @returns the resolved value, `Ok(None)` for an unbound optional token, or a `DiError`
 @since("0.1.0")
 export fn injectWith[T](inj: &Injector, tok: &Token.InjectionToken[T], opts: Token.InjectOptions) -> Result[Option[T], DiError] {
-  match resolveAt(inj, tok, opts) {
+  match resolveAt(&request(inj), tok, opts) {
     case Ok(found) => Ok(Some(found))
     case Err(NotFound(id)) => if opts.optional { Ok(None) } else { Err(NotFound(id)) }
     case Err(other) => Err(other)
@@ -415,7 +432,7 @@ export fn injectWith[T](inj: &Injector, tok: &Token.InjectionToken[T], opts: Tok
 /// @returns the resolved value, or `DiError` when unbound or cyclic
 @since("0.1.0")
 export fn inject[T](inj: &Injector, tok: &Token.InjectionToken[T]) -> Result[T, DiError] {
-  resolveAt(inj, tok, Token.defaultOptions())
+  resolveAt(&request(inj), tok, Token.defaultOptions())
 }
 
 /// Resolves an optional token `tok` in `inj`, returning `None` when unbound.
@@ -425,10 +442,7 @@ export fn inject[T](inj: &Injector, tok: &Token.InjectionToken[T]) -> Result[T, 
 /// @returns the resolved value, or `None` when it cannot be resolved
 @since("0.1.0")
 export fn injectOptional[T](inj: &Injector, tok: &Token.InjectionToken[T]) -> Option[T] {
-  match resolveAt(inj, tok, Token.defaultOptions()) {
-    case Ok(found) => Some(found)
-    case Err(_) => None
-  }
+  Result.ok(resolveAt(&request(inj), tok, Token.defaultOptions()))
 }
 
 /// Collects all multi-provider values registered for `tok` from root down to local injector.
@@ -482,16 +496,3 @@ export fn destroyRef(inj: &Injector) -> DestroyRef.DestroyRef { inj.destroyHandl
 /// @param inj injector to tear down
 @since("0.1.0")
 export fn destroy(inj: &Injector) -> () { DestroyRef.destroy(&inj.destroyHandle) }
-
-/// Renders `err` as its stable diagnostic code followed by the token, path, or injector it names.
-///
-/// @param err resolution error to render
-/// @returns text such as `SMF_DI_CYCLE: a -> b -> a`
-@since("0.1.2")
-export fn describe(err: &DiError) -> Str {
-  match *err {
-    case NotFound(id) => Codes.DI_NOT_FOUND + ": " + id
-    case Cycle(path) => Codes.DI_CYCLE + ": " + path.join(" -> ")
-    case Destroyed(name) => Codes.DI_DESTROYED + ": " + name
-  }
-}

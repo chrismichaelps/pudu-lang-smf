@@ -138,19 +138,21 @@ let result = Injector.inject(&env, &aTok)
 
 ## Cycles
 
-`Injector.Cycle(path)` reports a loop in resolution. It covers alias loops and factory loops, where a factory injects a token that leads back to itself. The path lists the tokens in the order they were resolved and ends with the token that closes the loop. Nothing recurses forever: the error goes to the factory or lookup that closes the cycle, and that caller decides what to do.
+`Injector.Cycle(path)` reports a loop in resolution. It covers alias loops and factory loops, where a factory injects a token that leads back to itself. The path lists the tokens in the order they were resolved and ends with the token that closes the loop. Nothing recurses forever. A cycle fails the whole top-level request: the factory that closes the loop receives `Err(Cycle(path))`, every factory in that request discards the value it built, and the caller receives `Err(Cycle(path))` with the full path. A fallback built inside a cycle never reaches the caller and is never cached, so a later request retries.
 
 ```pudu
+import PuduLangSmf.Di.Diagnostics as Diagnostics
+
 let result = Injector.inject(&env, &aTok)
 
 match result {
   case Ok(value) => value
   case Err(Injector.Cycle(path)) => "loop of " + show(path.len()) + " tokens"
-  case Err(other) => Injector.describe(&other)
+  case Err(other) => Diagnostics.describe(&other)
 }
 ```
 
-For a readable message, `Injector.describe(&err)` renders the same loop as `SMF_DI_CYCLE: cycle.a -> cycle.b -> cycle.a`.
+For a readable message, `Diagnostics.describe(&err)` renders the same loop as `SMF_DI_CYCLE: cycle.a -> cycle.b -> cycle.a`.
 
 ## Collections with `useMultiValue` and `useMultiFactory`
 
@@ -212,7 +214,7 @@ A factory returns a plain value, not a `Result`. If a factory needs a dependency
 |---|---|---|
 | A factory returns a stale value | The memo is per layer, so the first lookup's result is kept | Use `Kind.Transient` on a `withFactory` token, or `useMultiFactory`, when each read must build a value |
 | An alias returns `NotFound` for the target | The target token has no binding in any visible layer | Bind the target in the same layer or an ancestor |
-| The error reports a cycle | Two aliases point at each other, or a factory injects a token that leads back to itself | Point one alias at a value binding, or have the factory handle the `Cycle` error |
+| The error reports a cycle | Two aliases point at each other, or a factory injects a token that leads back to itself | Point one alias at a value binding, or remove the loop. A factory cannot keep a fallback during a cycle, because the whole request fails |
 | A multi token has entries in the wrong order | Entries are collected root first, then down the chain | Put shared entries in the root, and feature entries in children |
 | `useMultiValue` does not type-check | The token is a single-value `InjectionToken`, not a `MultiToken` | Declare the token with `Token.multi` |
 

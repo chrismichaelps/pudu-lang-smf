@@ -27,7 +27,7 @@ export const DI_DESTROYED: Str
 
 ## Algorithm
 
-Implements `PuduLangSmf.Constants.Codes` within its assigned pure dependency layer, preserving typed contracts and zero upward dependencies. `FLOW_DUPLICATE_KEY` (`"SMF_FLOW_DUPLICATE_KEY"`) names a repeat block whose two items produced the same track key. `FLOW_EMPTY_KEY` (`"SMF_FLOW_EMPTY_KEY"`) names a repeat block that produced an empty track key. `Web.Flow.validateKeys` attaches these codes to its failures, so a caller matches a code string instead of a message. `DI_NOT_FOUND` (`"SMF_DI_NOT_FOUND"`), `DI_CYCLE` (`"SMF_DI_CYCLE"`), and `DI_DESTROYED` (`"SMF_DI_DESTROYED"`) name the three `Di.Injector.DiError` cases; `Injector.describe` prefixes its text with them.
+Implements `PuduLangSmf.Constants.Codes` within its assigned pure dependency layer, preserving typed contracts and zero upward dependencies. `FLOW_DUPLICATE_KEY` (`"SMF_FLOW_DUPLICATE_KEY"`) names a repeat block whose two items produced the same track key. `FLOW_EMPTY_KEY` (`"SMF_FLOW_EMPTY_KEY"`) names a repeat block that produced an empty track key. `Web.Flow.validateKeys` attaches these codes to its failures, so a caller matches a code string instead of a message. `DI_NOT_FOUND` (`"SMF_DI_NOT_FOUND"`), `DI_CYCLE` (`"SMF_DI_CYCLE"`), and `DI_DESTROYED` (`"SMF_DI_DESTROYED"`) name the three `Di.Injector.DiError` cases; `Diagnostics.describe` prefixes its text with them.
 
 ## Negative Logic (Prohibited Paths)
 
@@ -50,3 +50,4 @@ Implements `PuduLangSmf.Constants.Codes` within its assigned pure dependency lay
 [[src/PuduLangSmf/Constants/_MOC]]
 [[src/PuduLangSmf/Web/Flow]]
 [[src/PuduLangSmf/Di/Injector]]
+[[src/PuduLangSmf/Di/Diagnostics]]

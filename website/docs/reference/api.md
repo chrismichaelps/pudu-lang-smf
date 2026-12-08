@@ -33,6 +33,7 @@ The facade module `PuduLangSmf` re-exports the common entry points. It provides 
 
 | Module | Purpose |
 |---|---|
+| [PuduLangSmf.Di.Diagnostics](xref:PuduLangSmf.Di.Diagnostics) | Stable text for dependency resolution errors. |
 | [PuduLangSmf.Di.Injector](xref:PuduLangSmf.Di.Injector) | Typed hierarchical dependency injection with multi-providers and isolated runtimes. |
 | [PuduLangSmf.Di.Layer](xref:PuduLangSmf.Di.Layer) | Composable dependency graph layers for structured service wiring. |
 | [PuduLangSmf.Di.Token](xref:PuduLangSmf.Di.Token) | Typed injection tokens, multi-tokens, and resolution options. |

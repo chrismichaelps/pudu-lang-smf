@@ -10,10 +10,10 @@ description: Every structured error variant, validation code, and runtime guard 
 | Variant | Cause | Fix |
 | --- | --- | --- |
 | `NotFound(tokenId)` | No provider for the token exists in the injector or any ancestor. | Add a provider to the environment or to an ancestor layer, or read the token with `Injector.injectOptional` when absence is expected. |
-| `Cycle(path)` | Resolution loops back on itself. The path lists the tokens in order, such as `["a", "b", "a"]`. This covers `Injector.useExisting` alias loops and factories that inject a token leading back to themselves. | Point each alias at a token that has a value or factory provider, or have the factory handle the error. |
+| `Cycle(path)` | Resolution loops back on itself. The path lists the tokens in order, such as `["a", "b", "a"]`. This covers `Injector.useExisting` alias loops and factories that inject a token leading back to themselves. The whole top-level request fails, and no factory in it keeps the value it built. | Point each alias at a token that has a value or factory provider, and break any factory loop. A fallback inside the loop never reaches the caller. |
 | `Destroyed(injectorName)` | A lookup was made from an injector after `Injector.destroy` ran on it or on an ancestor. | Stop resolving from torn-down injectors, or check `DestroyRef.isDestroyed` before reuse. |
 
-`Injector.describe(&err)` renders a `DiError` as text. The codes below are constants in `PuduLangSmf.Constants.Codes`.
+`Diagnostics.describe(&err)`, from `PuduLangSmf.Di.Diagnostics`, renders a `DiError` as text. The codes below are constants in `PuduLangSmf.Constants.Codes`.
 
 | Code | Variant | Rendered text |
 | --- | --- | --- |

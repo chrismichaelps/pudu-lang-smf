@@ -1,4 +1,4 @@
-/** @Test.DiIntegrity.Suite — verifies resolution cycles with their path, destroyed injectors, layer-owned teardown, shared first values, and error text */
+/** @Test.DiIntegrity.Suite — verifies resolution cycles fail whole requests with their path, destroyed injectors, layer-owned teardown, shared first values, and error text */
 module PuduLangSmf.DiIntegrityTest
 
 import Std.Concurrent as Concurrent
@@ -9,13 +9,14 @@ import Std.Sync as Sync
 import Std.Test as Test
 import PuduLangSmf.Core.DestroyRef as DestroyRef
 import PuduLangSmf.Core.Security as Security
+import PuduLangSmf.Di.Diagnostics as Diagnostics
 import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Di.Token as Token
 import PuduLangSmf.Testing.Fixtures as Fixtures
 import PuduLangValidator.Validator as Validator
 
-/** @Test.DiIntegrity.CycleFacts — what a factory cycle reports to the factory that closes it and to the outer caller */
-type CycleFacts = { inner: Str, selfInner: Str, outer: Option[Str], diamond: Option[Str] }
+/** @Test.DiIntegrity.CycleFacts — what a factory cycle reports inside and outside, and what it leaves cached */
+type CycleFacts = { inner: Str, outer: Str, selfOuter: Str, retried: Int, diamond: Option[Str] }
 
 /** @Test.DiIntegrity.DestroyedFacts — what a destroyed injector and its live parent answer */
 type DestroyedFacts = { child: Str, multi: Array[Int], parent: Option[Int] }
@@ -29,12 +30,13 @@ type SharedFacts = { ran: Bool, observed: Array[Int], stored: Option[Int] }
 /** @Test.DiIntegrity.TextFacts — rendered errors and re-entrant multi collection */
 type TextFacts = { missing: Str, nested: Array[Int] }
 
-/// A factory cycle reports the full path to the factory that closes it; a diamond is not a cycle.
+/// A factory cycle fails the whole request with its full path and caches nothing; a diamond is not a cycle.
 fn cycleSchema() -> Validator.Validator[CycleFacts] {
   Security.schema([
       Security.check("inner", |f: CycleFacts| f.inner, |v: Str| v == "SMF_DI_CYCLE: di.a -> di.b -> di.a", "CyclePath", "A factory cycle must report every hop."),
-      Security.check("selfInner", |f: CycleFacts| f.selfInner, |v: Str| v == "SMF_DI_CYCLE: di.self -> di.self", "SelfCycle", "A factory that injects itself must report a two-hop path."),
-      Security.check("outer", |f: CycleFacts| f.outer, |v: Option[Str]| v == Some("a(b(cycle))"), "OuterResolves", "The outer request must finish with the factory's own fallback."),
+      Security.check("outer", |f: CycleFacts| f.outer, |v: Str| v == "SMF_DI_CYCLE: di.a -> di.b -> di.a", "OuterFails", "A fallback built inside a cycle must not reach the outer caller."),
+      Security.check("selfOuter", |f: CycleFacts| f.selfOuter, |v: Str| v == "SMF_DI_CYCLE: di.self -> di.self", "SelfCycle", "A factory that injects itself must fail with a two-hop path."),
+      Security.check("retried", |f: CycleFacts| f.retried, |n: Int| n == 2, "NothingCached", "A value built inside a cycle must not be memoized."),
       Security.check("diamond", |f: CycleFacts| f.diamond, |v: Option[Str]| v == Some("d+d"), "DiamondResolves", "A shared dependency reached twice must not be reported as a cycle.")
     ])
 }
@@ -77,7 +79,7 @@ fn textSchema() -> Validator.Validator[TextFacts] {
 fn rendered(found: Result[Str, Injector.DiError]) -> Str {
   match found {
     case Ok(value) => value
-    case Err(err) => Injector.describe(&err)
+    case Err(err) => Diagnostics.describe(&err)
   }
 }
 
@@ -87,32 +89,31 @@ fn checkCycles() -> Bool {
   let bTok = Token.create[Str]("di.b", "B")
   let selfTok = Token.create[Str]("di.self", "Self")
   let seen: Sync.Cell[Str] = Sync.cell("")
-  let selfSeen: Sync.Cell[Str] = Sync.cell("")
+  let bBuilds = Sync.counter(0)
   let env = Injector.createEnvironment("cycles", [
       Injector.useFactory(&aTok, fn(inj: &Injector.Injector) -> Str { "a(" + Result.unwrapOr(Injector.inject(inj, &bTok), "?") + ")" }),
       Injector.useFactory(&bTok, fn(inj: &Injector.Injector) -> Str {
+          let _ = Sync.increment(&bBuilds, 1)
+
           match Injector.inject(inj, &aTok) {
             case Ok(value) => "b(" + value + ")"
             case Err(err) => {
-              let _ = Sync.set(&seen, Injector.describe(&err))
+              let _ = Sync.set(&seen, Diagnostics.describe(&err))
 
               "b(cycle)"
             }
           }
         }),
-      Injector.useFactory(&selfTok, fn(inj: &Injector.Injector) -> Str {
-          let _ = Sync.set(&selfSeen, rendered(Injector.inject(inj, &selfTok)))
-
-          "self"
-        })
+      Injector.useFactory(&selfTok, fn(inj: &Injector.Injector) -> Str { Result.unwrapOr(Injector.inject(inj, &selfTok), "self") })
     ])
-  let outer = Injector.injectOptional(&env, &aTok)
-  let _ = Injector.inject(&env, &selfTok)
+  let outer = rendered(Injector.inject(&env, &aTok))
+  let _ = Injector.inject(&env, &aTok)
 
   let facts = CycleFacts {
     inner: Result.unwrapOr(Sync.get(&seen), ""),
-    selfInner: Result.unwrapOr(Sync.get(&selfSeen), ""),
     outer: outer,
+    selfOuter: rendered(Injector.inject(&env, &selfTok)),
+    retried: Result.unwrapOr(Sync.count(&bBuilds), -1),
     diamond: diamondValue()
   }
   let schema = cycleSchema()
@@ -226,7 +227,7 @@ fn checkText() -> Bool {
 /// Runs the dependency resolution integrity suite.
 fn main() -> Int {
   let checks = Test.suite("DiIntegrity", &[
-      Test.that("factory cycles report their path and diamonds resolve", checkCycles()),
+      Test.that("factory cycles fail the whole request with their path and diamonds resolve", checkCycles()),
       Test.that("a destroyed injector refuses resolution and collection", checkDestroyed()),
       Test.that("factory cleanup follows the layer that holds the provider", checkTeardownOwner()),
       Test.that("concurrent first resolutions share the first stored value", checkSharedFirstValue()),
