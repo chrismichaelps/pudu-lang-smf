@@ -6,6 +6,8 @@ import Std.Html.Build as H
 import Std.Html as Html
 import Std.Map as Map
 import Std.Web.Style as S
+import PuduLangSmf.App.RenderHooks as RenderHooks
+import PuduLangSmf.App.Services as Services
 import PuduLangSmf.Constants.Limits as Limits
 import PuduLangSmf.Core.Callback {Callback, CallbackOf}
 import PuduLangSmf.Core.DestroyRef as DestroyRef
@@ -19,13 +21,15 @@ import PuduLangValidator.Validator as Validator
  * @field injector   the component's host injector
  * @field destroyRef teardown registry that fires when the component is destroyed
  * @field slots      projected content, keyed by slot name
+ * @field services   pending tasks, render hooks, and error handler of the application rendering the component
  */
 
 @since("0.1.0")
 export type Context = {
   injector: Injector.Injector,
   destroyRef: DestroyRef.DestroyRef,
-  slots: Map[Str, H.Node]
+  slots: Map[Str, H.Node],
+  services: Services.Services
 }
 
 /** @Smf.Web.Component.Spec — declarative component definition with providers, host bindings, styles, and lifecycle hooks
@@ -111,24 +115,39 @@ export fn project(ctx: &Context, slotName: Str, fallback: H.Node) -> H.Node {
   }
 }
 
-/// Mounts `spec` inside `parent` with projected `slots`, running `onInit` -> `template` -> `afterRender` and wiring `onDestroy`.
+/// Creates the component's host injector under `parent`, wires `onDestroy`, and runs `onInit`; nothing is rendered yet.
 ///
-/// @param parent injector the component's host injector is created under
-/// @param spec   component definition to mount
-/// @param slots  projected content, keyed by slot name
-/// @returns the mounted `ComponentRef`
-@since("0.1.0")
-export fn mount(parent: &Injector.Injector, spec: &Spec, slots: Map[Str, H.Node]) -> ComponentRef {
+/// @param services services of the application the component renders into
+/// @param parent   injector the component's host injector is created under
+/// @param spec     component definition to attach
+/// @param slots    projected content, keyed by slot name
+/// @returns the context every render of the component reads
+@since("0.1.1")
+export fn attach(services: &Services.Services, parent: &Injector.Injector, spec: &Spec, slots: Map[Str, H.Node]) -> Context {
   let hostInj = Injector.createHost(parent, spec.selector, spec.providers)
   let dRef = Injector.destroyRef(&hostInj)
 
   DestroyRef.onDestroy(&dRef, spec.onDestroy)
-  let ctx = Context{injector: hostInj, destroyRef: dRef, slots: slots}
+
+  let ctx = Context{injector: hostInj, destroyRef: dRef, slots: slots, services: *services}
   let initFn = spec.onInit
 
   initFn(&ctx)
+
+  ctx
+}
+
+/// Renders the host element of an attached component: sanitized selector, safe host attributes, styles, and the template body.
+///
+/// Signals the template reads are read here, so rendering inside a computed tracks them.
+///
+/// @param spec component definition to render
+/// @param ctx  context returned by `attach`
+/// @returns the host element
+@since("0.1.1")
+export fn renderHost(spec: &Spec, ctx: &Context) -> H.Node {
   let renderFn = spec.template
-  let body = renderFn(&ctx)
+  let body = renderFn(ctx)
   let styleTag = match spec.styles {
     case Some(sh) => H.style().raw(S.render(&sh))
     case None => H.nothing()
@@ -142,11 +161,41 @@ export fn mount(parent: &Injector.Injector, spec: &Spec, slots: Map[Str, H.Node]
     }
   }
 
-  let rendered = host.holding([styleTag, body])
+  host.holding([styleTag, body])
+}
+
+/// Mounts `spec` into an application's services: attaches, renders once, and runs `afterRender`; the application's ticks drain the hooks it registers.
+///
+/// @param services services of the application the component renders into
+/// @param parent   injector the component's host injector is created under
+/// @param spec     component definition to mount
+/// @param slots    projected content, keyed by slot name
+/// @returns the mounted `ComponentRef`
+@since("0.1.1")
+export fn mountWith(services: &Services.Services, parent: &Injector.Injector, spec: &Spec, slots: Map[Str, H.Node]) -> ComponentRef {
+  let ctx = attach(services, parent, spec, slots)
+  let rendered = renderHost(spec, &ctx)
   let afterFn = spec.afterRender
 
   afterFn(&ctx)
-  ComponentRef{selector: spec.selector, injector: hostInj, destroyHandle: dRef, node: rendered}
+  ComponentRef{selector: spec.selector, injector: ctx.injector, destroyHandle: ctx.destroyRef, node: rendered}
+}
+
+/// Mounts `spec` inside `parent` outside any application, running `onInit` -> `template` -> `afterRender` and wiring `onDestroy`.
+///
+/// The component gets services of its own; the render hooks it registers are drained once, right after this single render.
+///
+/// @param parent injector the component's host injector is created under
+/// @param spec   component definition to mount
+/// @param slots  projected content, keyed by slot name
+/// @returns the mounted `ComponentRef`
+@since("0.1.0")
+export fn mount(parent: &Injector.Injector, spec: &Spec, slots: Map[Str, H.Node]) -> ComponentRef {
+  let services = Services.detached(&Injector.runtime(parent))
+  let mounted = mountWith(&services, parent, spec, slots)
+  let _ = RenderHooks.flush(&services.hooks)
+
+  mounted
 }
 
 /// Checks that every host attribute in `attrs` passes `Security.isSafeHostAttr`.

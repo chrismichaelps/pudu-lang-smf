@@ -5,6 +5,22 @@ tags: [changelog]
 
 # Changelog
 
+## 2026-12-07 — Live Views and Connected Application Services
+
+- Fixed a race in `Signals.Computed`: a dependency written while a computed was deriving is now stamped unseen, so the next read recomputes instead of serving the stale value; covered by a new `SignalsTest` check.
+- `PuduLangSmf.App.Services`: one record of pending tasks, render hooks, and error handler, shared by the application and every component context. `detached` gives a component mounted outside an application its own working services.
+- `PuduLangSmf.App.PendingTasks`: `whenStable` and `waitStable` over a promise fulfilled when the last task closes, and `opener` for lower layers that count work.
+- `PuduLangSmf.App.Application`: `ApplicationRef` holds `services`, and `waitStable` blocks until the application has no pending task.
+- `PuduLangSmf.Core.Callback.Opener`: a thunk that opens one unit of outstanding work and returns its closer.
+- `PuduLangSmf.Resource.Resource.trackedBy`: counts each load of a resource as pending work; a superseding load opens its work before the old one closes.
+- `PuduLangSmf.Web.Component`: `attach`, `renderHost`, and `mountWith`, with `Context.services`; `mount` drains its detached hooks once.
+- `PuduLangSmf.Web.View`: `bootstrap`, `tick` returning a `TickReport`, `html`, `renderToString` settling by tick, wait, and repeat, and `destroy`.
+- `PuduLangSmf.Constants.Limits.MAX_SETTLE_PASSES`: bounds the passes `View.renderToString` runs.
+- The smf starter boots with `View`: `Main` prints the settled page and exits 1 with the reason when the view does not settle.
+- `Smf.Unit.imports`: the formatter's canonical import order, shared by `Sources` and `Project`.
+- `examples/AppLifecycle` rewritten as a storefront booted with `View.bootstrap`.
+- `ViewTest` and a new `AppTest` stability check cover settling, quiet ticks, and services.
+
 ## 2026-12-07 — Application Lifecycle and the smf Command Line
 
 - App layer (rank 5, pure): `PuduLangSmf.App.Application` with a config trait chain (`provide`, `initializer`, `onError`, `merge`), a bootstrap that runs initializers as pending work, `tick`, and `destroy`.

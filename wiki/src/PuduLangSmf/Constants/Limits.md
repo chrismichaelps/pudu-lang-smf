@@ -49,6 +49,7 @@ export const RANK_REST: Int
 export const MAX_ROUTE_DEPTH: Int
 export const MAX_EFFECT_PASSES: Int
 export const MAX_ERROR_REPORTS: Int
+export const MAX_SETTLE_PASSES: Int
 ```
 
 ## Algorithm
@@ -58,6 +59,8 @@ Implements `PuduLangSmf.Constants.Limits` within its assigned pure dependency la
 Route pattern constants sit here so the parser, the ranking, and the validator agree. `REST_SEGMENT` (`"**"`) is both the trailing pattern segment and the parameter key that holds the remaining URL segments. The ranks order segments from most to least specific: `RANK_STATIC` (4) for static text, which sits above every typed parameter kind; `RANK_END` (-1) where a pattern has no more segments, so an exact end outranks a trailing `**`; and `RANK_REST` (-2) for the trailing `**` itself. `MAX_ROUTE_DEPTH` (16) bounds nesting: matching returns no match below it, and `Web.RouteCheck` rejects an eager tree that exceeds it.
 
 `MAX_ERROR_REPORTS` (256) bounds the reports an `ErrorHandler` keeps; the oldest are dropped first.
+
+`MAX_SETTLE_PASSES` (8) bounds how many tick-and-wait passes `View.renderToString` runs. Each pass renders the view once and waits for its pending work. A view that is still changing after the last pass is reported with that bound in its message.
 
 `MAX_EFFECT_PASSES` (100) bounds how many passes `Core.Schedule` runs for one settle. A pass runs every watched effect; the bound stops an effect that writes a signal it reads from looping forever, and the drain resumes on the next write.
 
@@ -81,6 +84,8 @@ Route pattern constants sit here so the parser, the ranking, and the validator a
   **A:** A pattern that ends exactly at a URL is more specific than one that swallows the rest of it. Ranking the trailing `**` at -2 and the exact end at -1 makes an exact route win over a catch-all at the same position, whatever the declaration order. _Rejected:_ giving the catch-all no rank, which would make ties depend on declaration order.
 - **Q:** Why is the effect pass bound 100?
   **A:** An effect that writes a signal it also reads re-dirties the schedule on every pass. A hundred passes is far beyond any chain of effects that settle in a few steps, and the bound keeps such a loop from stalling the write that triggered it. _Rejected:_ no bound, which makes a self-writing effect hang the caller.
+- **Q:** Why is the settle pass bound 8?
+  **A:** A page settles in a few passes: one renders the first page, one renders what the loads changed, and one confirms that nothing changed. Eight allows a page with several dependent loads and stops a view that never settles. _Rejected:_ no bound, which lets a view that keeps changing hang its caller.
 - **Q:** Why is the route depth bound 16?
   **A:** Route trees come from application code, but the matcher walks them once per navigation. Sixteen levels is far beyond a real layout and keeps a mistaken recursive table from stalling a navigation. Validation reports a deeper eager tree before it mounts.
 
@@ -94,6 +99,7 @@ Route pattern constants sit here so the parser, the ranking, and the validator a
 - [[src/PuduLangSmf/Core/Schedule]] — uses `MAX_EFFECT_PASSES`.
 - [[src/PuduLangSmf/Web/Flow]] — uses `ATTR_KEY` to tag each repeat item.
 - [[src/PuduLangSmf/App/ErrorHandler]] — bounds the retained reports with `MAX_ERROR_REPORTS`.
+- [[src/PuduLangSmf/Web/View]] — bounds its settle passes with `MAX_SETTLE_PASSES`.
 
 ## Referenced by
 
@@ -106,3 +112,4 @@ Route pattern constants sit here so the parser, the ranking, and the validator a
 [[src/PuduLangSmf/Web/Router]]
 [[src/PuduLangSmf/Web/RouteCheck]]
 [[src/PuduLangSmf/App/ErrorHandler]]
+[[src/PuduLangSmf/Web/View]]

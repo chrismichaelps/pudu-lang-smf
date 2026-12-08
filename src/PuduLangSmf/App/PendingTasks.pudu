@@ -2,14 +2,21 @@
 @since("0.1.1")
 module PuduLangSmf.App.PendingTasks
 
+import Std.Concurrent.Future as Future
 import Std.Result as Result
 import Std.Sync as Sync
-import PuduLangSmf.Core.Callback {Callback, Thunk}
+import PuduLangSmf.Core.Callback {Callback, Opener, Thunk}
 import PuduLangSmf.Core.Epoch as Epoch
 import PuduLangSmf.Signals.Signal as Signal
 
-/** @Smf.App.PendingTasks.TaskState — the IDs of tasks still open and the next ID to hand out */
-type TaskState = { nextId: Int, open: Array[Int] }
+/** @Smf.App.PendingTasks.TaskState — the IDs of tasks still open, the next ID to hand out, and the promise the next stable moment fulfils
+ *
+ * @field nextId ID the next task receives
+ * @field open   IDs of tasks not yet closed
+ * @field idle   fulfilled when `open` empties; replaced by a fresh promise when a task opens on a stable registry
+ */
+
+type TaskState = { nextId: Int, open: Array[Int], idle: Future.Future[()] }
 
 /** @Smf.App.PendingTasks.PendingTasks — registry of open tasks and the reactive count readers track
  *
@@ -21,17 +28,25 @@ type TaskState = { nextId: Int, open: Array[Int] }
 @since("0.1.1")
 export type PendingTasks = { count: Signal.WritableSignal[Int], state: Sync.Cell[TaskState], lock: Sync.Mutex }
 
-/// State read when the cell is unavailable: nothing open.
-const EMPTY: TaskState = TaskState{nextId: 0, open: []}
-
 /// Creates a registry with no open tasks.
 ///
 /// @param rt reactive runtime owning the count signal
 /// @returns a stable registry
 @since("0.1.1")
 export fn create(rt: &Epoch.Runtime) -> PendingTasks {
-  PendingTasks{count: Signal.create(rt, 0), state: Sync.cell(EMPTY), lock: Sync.mutex()}
+  PendingTasks{count: Signal.create(rt, 0), state: Sync.cell(settled()), lock: Sync.mutex()}
 }
+
+/// A stable state: nothing open and an idle promise already fulfilled.
+fn settled() -> TaskState {
+  let idle: Future.Future[()] = Future.promise()
+  let _ = Future.fulfil(&idle, ())
+
+  TaskState{nextId: 0, open: [], idle: idle}
+}
+
+/// The current state; a registry whose cell cannot be read counts as stable.
+fn current(tasks: &PendingTasks) -> TaskState { Result.unwrapOr(Sync.get(&tasks.state), settled()) }
 
 /// Replaces the state and publishes its open count; runs under the lock.
 fn publish(tasks: &PendingTasks, next: TaskState) -> () {
@@ -40,12 +55,18 @@ fn publish(tasks: &PendingTasks, next: TaskState) -> () {
   Signal.set(&tasks.count, next.open.length())
 }
 
-/// Closes task `id`; a task already closed is left alone.
+/// Closes task `id`, fulfilling the idle promise when it was the last one; a task already closed is left alone.
 fn close(tasks: PendingTasks, id: Int) -> () {
   let _ = Sync.withLock(&tasks.lock, || {
-      let cur = Result.unwrapOr(Sync.get(&tasks.state), EMPTY)
+      let cur = current(&tasks)
 
-      if cur.open.contains(id) { publish(&tasks, TaskState{..cur, open: cur.open.filter(|open: Int| open != id)}) }
+      if cur.open.contains(id) {
+        let rest = cur.open.filter(|open: Int| open != id)
+
+        publish(&tasks, TaskState{..cur, open: rest})
+
+        if rest.length() == 0 { let _ = Future.fulfil(&cur.idle, ()) }
+      }
     })
 }
 
@@ -56,9 +77,10 @@ fn close(tasks: PendingTasks, id: Int) -> () {
 @since("0.1.1")
 export fn add(tasks: &PendingTasks) -> Callback {
   let id = Result.unwrapOr(Sync.withLock(&tasks.lock, || {
-        let cur = Result.unwrapOr(Sync.get(&tasks.state), EMPTY)
+        let cur = current(tasks)
+        let idle = if cur.open.length() == 0 { Future.promise() } else { cur.idle }
 
-        publish(tasks, TaskState{nextId: cur.nextId + 1, open: cur.open.push(cur.nextId)})
+        publish(tasks, TaskState{nextId: cur.nextId + 1, open: cur.open.push(cur.nextId), idle: idle})
 
         cur.nextId
       }), 0)
@@ -103,3 +125,37 @@ export fn isStable(tasks: &PendingTasks) -> Bool { pending(tasks) == 0 }
 /// @returns a read-only view of the count
 @since("0.1.1")
 export fn count(tasks: &PendingTasks) -> Signal.Signal[Int] { Signal.asReadonly(&tasks.count) }
+
+/// The opener that adds a task to this registry, for work that must count as pending without depending on it.
+///
+/// @param tasks registry the opened tasks belong to
+/// @returns an opener whose every call is `add(tasks)`
+@since("0.1.1")
+export fn opener(tasks: &PendingTasks) -> Opener {
+  let owner = *tasks
+  let open: Opener = || add(&owner)
+
+  open
+}
+
+/// A future fulfilled the next time no task is open; already fulfilled when the registry is stable.
+///
+/// @param tasks registry to watch
+/// @returns the promise of the next stable moment
+@since("0.1.1")
+export fn whenStable(tasks: &PendingTasks) -> Future.Future[()] { current(tasks).idle }
+
+/// Waits until no task is open, or until `millis` pass.
+///
+/// @param tasks  registry to wait on
+/// @param millis longest wait in milliseconds
+/// @returns `true` when the registry became stable in time
+@since("0.1.1")
+export fn waitStable(tasks: &PendingTasks, millis: Int) -> Bool {
+  let idle = whenStable(tasks)
+
+  match Future.waitWithin(&idle, millis) {
+    case Ok(Some(_)) => true
+    case _ => false
+  }
+}

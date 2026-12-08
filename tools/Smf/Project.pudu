@@ -5,7 +5,7 @@ import Smf.Blueprint as Blueprint
 import Smf.Constants as Constants
 import Smf.Names as Names
 import Smf.Plan {Draft}
-import Smf.Unit {file}
+import Smf.Unit {file, imports}
 
 /// Name of the component every new project starts with.
 const FIRST_COMPONENT: Str = "welcome"
@@ -29,62 +29,69 @@ fn manifest(names: &Names.Names) -> Str {
 
 /// The application's configuration module.
 fn config(names: &Names.Names) -> Str {
-  file([
-      "/** @App.Config — the application's providers and startup work */",
-      "module App.Config",
-      "",
-      "import PuduLangSmf.App.Application \{Configuring\}",
-      "import PuduLangSmf.App.Application as Application",
-      "",
-      "/// Startup work that must succeed before the application is usable.",
-      "fn ready() -> Result[(), Str] \{ Ok(()) \}",
-      "",
-      "/// The configuration `Main` boots.",
-      "export fn appConfig() -> Application.AppConfig \{ Application.config(\"{names.kebab}\").initializer(ready) \}"
-    ])
+  let head = ["/** @App.Config — the application's providers and startup work */", "module App.Config", ""]
+  let uses = imports(["import PuduLangSmf.App.Application \{Configuring\}", "import PuduLangSmf.App.Application as Application"])
+
+  file(head.concat(uses).concat([
+        "",
+        "/// Startup work that must succeed before the application is usable.",
+        "fn ready() -> Result[(), Str] \{ Ok(()) \}",
+        "",
+        "/// The configuration `Main` boots.",
+        "export fn appConfig() -> Application.AppConfig \{ Application.config(\"{names.kebab}\").initializer(ready) \}"
+      ]))
 }
 
 /// The program entry: boots the application, mounts the first component, prints it, and tears down.
 fn entry(welcome: Str) -> Str {
-  file([
-      "/** @Main — boots the application and prints its first page */",
-      "module Main",
-      "",
+  let head = ["/** @Main — boots the application with its root component and prints the settled page */", "module Main", ""]
+  let uses = imports([
       "import Std.Io as Io",
       "import App.Config as Config",
-      "import PuduLangSmf.App.Application as Application",
       "import PuduLangSmf.App.ErrorHandler as ErrorHandler",
-      "import PuduLangSmf.Web.Component as Component",
-      "import {welcome} as Welcome",
-      "",
-      "/// Prints why the boot failed.",
-      "fn reported(reports: &Array[ErrorHandler.ErrorReport]) -> Int \{",
-      "  for report in reports \{",
-      "    let _ = Io.writeErrorLine(\"\{report.source\}: \{report.message\}\")",
-      "  \}",
-      "",
-      "  1",
-      "\}",
-      "",
-      "/// Boots, renders one page, and tears down.",
-      "export fn main() -> Int \{",
-      "  match Application.bootstrap(&Config.appConfig()) \{",
-      "    case Err(reports) => reported(&reports)",
-      "    case Ok(app) => \{",
-      "      let page = Component.mount(&app.injector, &Welcome.spec(), mapOf([]))",
-      "      let shown = Io.writeLine(Component.html(&page))",
-      "      let _ = Application.tick(&app)",
-      "",
-      "      Application.destroy(&app)",
-      "",
-      "      match shown \{",
-      "        case Ok(_) => 0",
-      "        case Err(_) => 1",
-      "      \}",
-      "    \}",
-      "  \}",
-      "\}"
+      "import PuduLangSmf.Web.View as View",
+      "import {welcome} as Welcome"
     ])
+
+  file(head.concat(uses).concat([
+        "",
+        "/// Longest wait for pending work before the page is printed.",
+        "const SETTLE_MILLIS: Int = 2000",
+        "",
+        "/// Prints why the boot failed.",
+        "fn reported(reports: &Array[ErrorHandler.ErrorReport]) -> Int \{",
+        "  for report in reports \{",
+        "    let _ = Io.writeErrorLine(\"\{report.source\}: \{report.message\}\")",
+        "  \}",
+        "",
+        "  1",
+        "\}",
+        "",
+        "/// Boots, renders the settled page, and tears down.",
+        "export fn main() -> Int \{",
+        "  match View.bootstrap(&Config.appConfig(), &Welcome.spec()) \{",
+        "    case Err(reports) => reported(&reports)",
+        "    case Ok(view) => \{",
+        "      let page = View.renderToString(&view, SETTLE_MILLIS)",
+        "",
+        "      View.destroy(&view)",
+        "",
+        "      match page \{",
+        "        case Ok(html) => \{",
+        "          let _ = Io.writeLine(html)",
+        "",
+        "          0",
+        "        \}",
+        "        case Err(reason) => \{",
+        "          let _ = Io.writeErrorLine(reason)",
+        "",
+        "          1",
+        "        \}",
+        "      \}",
+        "    \}",
+        "  \}",
+        "\}"
+      ]))
 }
 
 /// A suite checking that the configuration boots.

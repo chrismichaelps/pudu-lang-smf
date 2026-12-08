@@ -40,6 +40,31 @@ let html = Component.html(&card)
 
 The rendered host element carries `data-smf-component="product-card"`. Use `card.node` when you need to place the component inside a larger tree instead of rendering it on its own.
 
+## Rendering a whole application
+
+`View.renderToString(&view, millis)` renders a booted view to settled HTML. It ticks the view, waits up to `millis` for pending work, and repeats until a tick renders nothing and the page is still clean after the wait. It then returns `Ok(html)`.
+
+The function never hangs. It returns one of two errors instead:
+
+- `Err("pending work did not finish within N ms")` when work opened by an initializer, component, or hook is still running after the wait.
+- `Err("the view kept changing after 8 passes")` when the view keeps re-rendering and does not settle.
+
+Hooks that run on every tick do not block settling. A hook that changes a signal the root reads does, until that change has been rendered. Tracked resource loads count as pending work, so the page is captured after they finish. See [Application Lifecycle](application.md) for the view, the services, and teardown.
+
+```pudu
+match View.bootstrap(&setup, &root) {
+  case Ok(view) => {
+    match View.renderToString(&view, 2000) {
+      case Ok(page) => { let _ = Io.writeLine(page) }
+      case Err(reason) => { let _ = Io.writeErrorLine(reason) }
+    }
+
+    View.destroy(&view)
+  }
+  case Err(_) => ()
+}
+```
+
 ## Rendering a page
 
 `Smf.appPage` wraps a content node in the shared application shell and returns the complete document as text. The shell is built with `AppLayout.shell`, which takes the application name, the brand link, the navigation items, and the footer text.
@@ -199,6 +224,7 @@ Run the suites with `pudu test` on the test directory, or on one module while yo
 
 ## Next steps
 
+- [Application Lifecycle](application.md) covers booting a view, shared services, and teardown.
 - [Components](components.md) covers the spec, its hooks, and slots.
 - [Accepting data with inputs](components/inputs.md) explains how a parent supplies values.
 - [Content projection](components/content-projection.md) explains the slot fallbacks used in the examples above.

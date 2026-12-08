@@ -1,6 +1,7 @@
 /** @Test.App.Suite — render hooks run phase by phase, pending tasks gate stability, errors are retained and bounded, and applications boot, tick, and tear down as one */
 module PuduLangSmf.AppTest
 
+import Std.Concurrent.Future as Future
 import Std.Io as Io
 import Std.Result as Result
 import Std.Sync as Sync
@@ -50,6 +51,9 @@ type ReentryFacts = { outer: Int, nested: Int, next: Int }
 
 /** @Test.App.TaskFacts — open counts across adds and closes, inside `run`, and through the count signal */
 type TaskFacts = { counts: Array[Int], seen: Int, value: Int, stable: Bool, open: Int, closed: Int }
+
+/** @Test.App.StabilityFacts — the idle promise and bounded waits across a task opening and closing, and an opener's tasks */
+type StabilityFacts = { idleAtStart: Bool, idleWhileOpen: Bool, idleAfterClose: Bool, waitWhileOpen: Bool, waitAfterClose: Bool, opened: Int, closed: Int }
 
 /** @Test.App.ErrorFacts — retained reports past the cap, and guarded outcomes with what reached the sink */
 type ErrorFacts = { kept: Int, oldest: Str, fine: Option[Int], broken: Option[Int], forwarded: Array[Str] }
@@ -157,6 +161,34 @@ fn taskFacts() -> TaskFacts {
   TaskFacts{counts: taskCounts(), seen: Result.unwrapOr(Sync.get(&seen), -1), value, stable, open, closed: Signal.read(&view)}
 }
 
+/// Stability facts: the idle promise is fulfilled only while no task is open, and an opener adds tasks to its registry.
+fn stabilityFacts() -> StabilityFacts {
+  let tasks = PendingTasks.create(&Epoch.create())
+  let idleAtStart = Future.isDone(&PendingTasks.whenStable(&tasks))
+  let done = PendingTasks.add(&tasks)
+  let pendingIdle = PendingTasks.whenStable(&tasks)
+  let idleWhileOpen = Future.isDone(&pendingIdle)
+  let waitWhileOpen = PendingTasks.waitStable(&tasks, 10)
+
+  done()
+
+  let open = PendingTasks.opener(&tasks)
+  let close = open()
+  let opened = PendingTasks.pending(&tasks)
+
+  close()
+
+  StabilityFacts {
+    idleAtStart,
+    idleWhileOpen,
+    idleAfterClose: Future.isDone(&pendingIdle),
+    waitWhileOpen,
+    waitAfterClose: PendingTasks.waitStable(&tasks, 10),
+    opened,
+    closed: PendingTasks.pending(&tasks)
+  }
+}
+
 /// Error facts: reports beyond the cap drop the oldest first; guarded work returns values and forwards failures.
 fn errorFacts() -> ErrorFacts {
   let capped = ErrorHandler.collecting()
@@ -196,7 +228,7 @@ fn bootFacts() -> BootFacts {
 
   match Application.bootstrap(&setup) {
     case Ok(app) => {
-      let _ = RenderHooks.afterNextRender(&app.hooks, RenderHooks.single(|| ()))
+      let _ = RenderHooks.afterNextRender(&app.services.hooks, RenderHooks.single(|| ()))
       let value = Result.unwrapOr(Injector.inject(&app.injector, &tok), "")
       let firstTick = Application.tick(&app)
       let secondTick = Application.tick(&app)
@@ -313,6 +345,19 @@ fn taskSchema() -> Validator.Validator[TaskFacts] {
     ])
 }
 
+/// The stable promise and bounded waits.
+fn stabilitySchema() -> Validator.Validator[StabilityFacts] {
+  Security.schema([
+      Security.check("idleAtStart", |f: StabilityFacts| f.idleAtStart, Fixtures.holds, "IdleWhenEmpty", "A registry with no task must already be stable."),
+      Security.check("idleWhileOpen", |f: StabilityFacts| f.idleWhileOpen, Fixtures.fails, "PendingWhileOpen", "The stable promise must wait while a task is open."),
+      Security.check("idleAfterClose", |f: StabilityFacts| f.idleAfterClose, Fixtures.holds, "FulfilledOnClose", "Closing the last task must fulfil the promise taken while it was open."),
+      Security.check("waitWhileOpen", |f: StabilityFacts| f.waitWhileOpen, Fixtures.fails, "WaitTimesOut", "A bounded wait must give up while a task stays open."),
+      Security.check("waitAfterClose", |f: StabilityFacts| f.waitAfterClose, Fixtures.holds, "WaitReturns", "A bounded wait must return once nothing is open."),
+      Security.check("opened", |f: StabilityFacts| f.opened, |n: Int| n == 1, "OpenerAdds", "An opener must add a task to its registry."),
+      Security.check("closed", |f: StabilityFacts| f.closed, |n: Int| n == 0, "OpenerCloses", "The opener's closer must close that task.")
+    ])
+}
+
 /// Bounded retention and guarded work.
 fn errorSchema() -> Validator.Validator[ErrorFacts] {
   Security.schema([
@@ -395,6 +440,12 @@ fn main() -> Int {
       Test.that("pending tasks gate stability and drive the count signal", {
           let schema = taskSchema()
           let facts = taskFacts()
+
+          Validator.validate(&schema, facts).isValid
+        }),
+      Test.that("the stable promise and bounded waits follow open tasks", {
+          let schema = stabilitySchema()
+          let facts = stabilityFacts()
 
           Validator.validate(&schema, facts).isValid
         }),

@@ -22,11 +22,12 @@ export type Unit = { moduleName: Str, testModule: Str, names: Names.Names, selec
 export fn dotted(parts: Array[Str]) -> Str
 export fn pathOf(folder: Str, dottedName: Str) -> Str
 export fn file(rows: Array[Str]) -> Str
+export fn imports(rows: Array[Str]) -> Array[Str]
 ```
 
 ## Algorithm
 
-`Unit` is the identity a template renders from. `dotted` joins the non-empty parts of a module name with dots, so an empty root prefix adds nothing. `pathOf` maps a dotted module name to its file path under a folder by replacing dots with slashes and adding the source extension. `file` joins rows as lines and ends the text with a newline.
+`Unit` is the identity a template renders from. `dotted` joins the non-empty parts of a module name with dots, so an empty root prefix adds nothing. `pathOf` maps a dotted module name to its file path under a folder by replacing dots with slashes and adding the source extension. `file` joins rows as lines and ends the text with a newline. `imports` orders import rows in the formatter's canonical order: rows that import a standard module come first, then the rest, and each group is sorted. Both `Sources` and `Project` pass their import rows through it, so every generated file carries the same import order that `fmt --check` expects.
 
 ## Negative Logic (Prohibited Paths)
 
@@ -40,6 +41,8 @@ export fn file(rows: Array[Str]) -> Str
   **A:** The module name and the file path must agree, and the suite checks that a generated module is named after its path.
 - **Q:** Why is there one file helper?
   **A:** Every template shares one line-ending rule, so every draft ends the same way.
+- **Q:** Why does `imports` live here instead of in each template?
+  **A:** The formatter's order is one rule for every generated file. `Sources` built its own sorting, and the starter project needed the same order for its entry module. One helper in `Unit` keeps the two in step.
 
 ## Related
 
@@ -53,3 +56,4 @@ export fn file(rows: Array[Str]) -> Str
 [[src/tools/Smf]]
 [[src/tools/Smf/Sources]]
 [[src/tools/Smf/Blueprint]]
+[[src/tools/Smf/Project]]

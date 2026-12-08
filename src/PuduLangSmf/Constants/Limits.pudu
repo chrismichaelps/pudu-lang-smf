@@ -125,3 +125,7 @@ export const MAX_EFFECT_PASSES: Int = 100
 /// Most error reports an `ErrorHandler` retains; older reports are dropped first.
 @since("0.1.1")
 export const MAX_ERROR_REPORTS: Int = 256
+
+/// Most tick-and-wait passes `View.renderToString` runs before it gives up on a view that keeps changing.
+@since("0.1.1")
+export const MAX_SETTLE_PASSES: Int = 8
