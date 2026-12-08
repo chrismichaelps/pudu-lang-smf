@@ -34,10 +34,13 @@ export fn untracked[T](rt: &Runtime, action: Thunk[T]) -> T
 
 Implements `PuduLangSmf.Core.Epoch` within its assigned pure dependency layer, preserving typed contracts, lifecycle attributes, and zero upward dependencies.
 
+`capture` and `untracked` each push one entry onto `captureStack`, run their action, and pop the entry again. Before the push, each creates a private `CaptureScope` that records the stack length at entry. The scope's `Drop` pops every entry above that depth. Drop runs on normal return and while a panic unwinds, so a consumer that panics never leaves its frame on the stack for a later reader. A normal return pops its own entry first, so the scope then finds the stack already at its entry depth and does nothing.
+
 ## Negative Logic (Prohibited Paths)
 
 - Never import effectful `Std.*` modules; every shipped layer is pure.
 - Never violate the layer catalog in `tools/Layers/Catalog.pudu`.
+- Never push a capture entry without a `CaptureScope` that records the depth before the push.
 
 ## Grill Log
 
@@ -48,8 +51,10 @@ Implements `PuduLangSmf.Core.Epoch` within its assigned pure dependency layer, p
   **A:** Separating `PuduLangSmf.Core.Epoch` preserves acyclic dependency layers, keeps every module well below 500 lines, and makes root-cause analysis immediate. _Rejected:_ collapsing unrelated concerns into monolithic files.
 - **Q:** Why are `bump` and `allocId` single atomic adds?
   **A:** Load-then-store let two concurrent writers stamp the same epoch and two producers share an ID. `Sync.atomicIntFetchAdd` makes each one step. _Rejected:_ guarding the counters with a mutex.
-- **Q:** What happens to the capture stack when a derive panics?
-  **A:** A panic aborts the task that owns the runtime, and the runtime's capture stack and any `computing` flag are only observed by that task, so no surviving reader sees a stale frame. Sharing one runtime's tracked evaluation across tasks is outside the contract. _Rejected:_ recovering from panics, which the language does not offer.
+- **Q:** What happens to the capture stack when a consumer panics?
+  **A:** `CaptureScope` pops the frames its scope pushed in `Drop`, and `Drop` runs while a panic unwinds. A consumer that panics therefore leaves no frame for a later reader on the same runtime. Only entries above the scope's own depth are removed, so a frame an enclosing consumer still needs stays. _Rejected:_ popping on each normal return path, which a panic skips.
+- **Q:** Why does the scope record a depth instead of popping a single frame?
+  **A:** A capture can contain nested captures or untracked scopes, and each one drops in turn when a panic unwinds through it. Popping to a recorded depth is idempotent: a scope that finds the stack already at its depth does nothing, so nested drops cannot remove a frame that belongs to an outer scope. _Rejected:_ a counter of open frames, which would need the same ordering rule and more state.
 - **Q:** What is `identity` for?
   **A:** Keys for state shared across runtimes, such as a token's request hand-off, pair it with `allocId`. It is the handle number of the runtime's ID counter, distinct among live runtimes. _Rejected:_ a process-wide counter, which compile-time constants cannot open.
 - **Q:** Why do signatures use the shared Callback types?

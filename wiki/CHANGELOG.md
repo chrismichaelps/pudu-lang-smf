@@ -5,6 +5,14 @@ tags: [changelog]
 
 # Changelog
 
+## 2026-12-08 — Route Context Readers, Leave Destinations, and Computed Recovery
+
+- Leave guards see the destination URL (refs #31): `RouteContext` gains `destination: Str`, the URL the navigation is heading to, query included, while guards and resolvers run and empty once the route is active. `Router.leaveBlocked` runs each `canDeactivate` guard against its level's context with `destination` set to the target. Entered levels store `destination: ""`, and the `Guard` type is unchanged.
+- Typed route param and query readers (refs #32): `Web.Route.kindParam(ctx, name, kind)` and `kindQuery(ctx, name, kind)` (since 0.1.2) return a value only when it has the shape of its `Kind.ParamKind`, under the rule a typed `:name<kind>` segment matches. `Web.Route.queryFlag(ctx, name)` (since 0.1.2) reads `?name`, `name=1`, and `name=true` as `Some(true)`, `0` and `false` as `Some(false)`, and anything else as `None`, through the const table `FLAG_VALUES`; spellings are case-sensitive.
+- Computed recovers after a failed derive (refs #33): `Signals.Computed` moves the `computing` flag out of `Cache` into a `busy: Sync.AtomicInt` field on `Computed`. A private `DeriveScope` implements `Drop` and clears `busy` when a derive ends, including while a panic unwinds. A computed whose derive panicked is readable again instead of reporting a false cyclic dependency; a true cycle still panics on every read.
+- `Core.Epoch` pops the capture stack on panic: a private `CaptureScope` created in `capture` and `untracked` pops every frame above its entry depth in `Drop`, so a consumer that panics never leaves its frame on the stack.
+- New tests `test/PuduLangSmf/RouteContextTest.pudu` (destination, typed readers, and flags through a router) and `test/PuduLangSmf/ComputedRecoveryTest.pudu` (a computed reads again after a panicked derive, and a true cycle still panics).
+
 ## 2026-12-08 — Form Flow
 
 - New `Forms.FormFlow` (since 0.1.2): `checkAsync` runs an async validator against a snapshot of the model and applies its failures only while no edit or newer check has started; `setServerErrors` and `serverFailure` carry failures a server reports; `submit` returns a `SubmitOutcome` of `Accepted`, `Invalid`, `Rejected`, or `Busy`.
