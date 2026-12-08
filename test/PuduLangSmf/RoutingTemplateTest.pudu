@@ -172,7 +172,7 @@ fn checkRouteInjectorLifecycle() -> Bool {
       providers: [Injector.useFactory(&svcTok, fn(_inj: &Injector.Injector) -> Str {
             "svc-" + show(Result.unwrapOr(Sync.increment(&builds, 1), 0))
           })],
-      canDeactivate: [fn(ctx: &Route.RouteContext) -> Bool { readSvc(ctx) == "svc-1" }]
+      canDeactivate: [Route.allowIf(fn(ctx: &Route.RouteContext) -> Bool { readSvc(ctx) == "svc-1" })]
     },
     Route.route("/b", "B", Fixtures.page("B"))
   ]

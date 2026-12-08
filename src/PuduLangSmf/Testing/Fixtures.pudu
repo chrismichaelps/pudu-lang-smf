@@ -26,9 +26,9 @@ export fn fails(fact: Bool) -> Bool { !fact }
 /// Route guard that always refuses.
 ///
 /// @param _ctx route context, ignored
-/// @returns `false`
+/// @returns `Deny`
 @since("0.1.0")
-export fn refuse(_ctx: &Route.RouteContext) -> Bool { false }
+export fn refuse(_ctx: &Route.RouteContext) -> Route.Verdict { Route.Deny }
 
 /// Builds a route renderer that shows a fixed paragraph.
 ///

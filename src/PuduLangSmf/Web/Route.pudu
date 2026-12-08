@@ -37,6 +37,14 @@ export type RouteContext = {
   outlet: H.Node
 }
 
+/** @Smf.Web.Route.Verdict — a guard's answer: let the navigation through, refuse it, or send it to another URL */
+@since("0.1.2")
+export type Verdict = Allow | Deny | RedirectTo(Str)
+
+/** @Smf.Web.Route.Guard — decides whether a navigation may enter or leave a route */
+@since("0.1.2")
+export type Guard = fn(&RouteContext) -> Verdict
+
 /** @Smf.Web.Route.Resolver — loads one named value for `RouteContext.data` before the route activates */
 @since("0.1.0")
 export type Resolver = fn(&RouteContext) -> Str
@@ -61,8 +69,8 @@ export type LazyChildren = { load: Thunk[Array[Route]], cache: Sync.Cell[Option[
  * @field title         document title used by `activeTitle`
  * @field redirectTo    optional target that replaces this route
  * @field providers     providers scoped to the route's child injector
- * @field canActivate   guards that must pass before entering the route
- * @field canDeactivate guards that must pass before leaving the route
+ * @field canActivate   guards run in order before entering the route; the first verdict other than `Allow` decides
+ * @field canDeactivate guards run in order before leaving the route; the first verdict other than `Allow` decides
  * @field resolvers     `(name, loader)` pairs populating `RouteContext.data`, run concurrently
  * @field render        renders the route body from its `RouteContext`; `outlet` holds the active child's content
  * @field children      nested routes matched against the URL segments after this route's own
@@ -75,8 +83,8 @@ export type Route = {
   title: Str,
   redirectTo: Option[Str],
   providers: Array[Injector.Provider],
-  canActivate: Array[Predicate[RouteContext]],
-  canDeactivate: Array[Predicate[RouteContext]],
+  canActivate: Array[Guard],
+  canDeactivate: Array[Guard],
   resolvers: Array[(Str, Resolver)],
   render: Renderer,
   children: Array[Route],
@@ -173,3 +181,22 @@ export fn isParent(r: &Route) -> Bool { !r.children.isEmpty() || Option.isSome(&
 /// @returns the integer value, or `None` when absent or not an integer
 @since("0.1.0")
 export fn intParam(ctx: &RouteContext, name: Str) -> Option[Int] { Map.getOr(&ctx.params, name, "").toInt() }
+
+/// Adapts a yes-or-no check into a guard.
+///
+/// @param check test over the navigation's route context
+/// @returns a guard answering `Allow` when `check` holds and `Deny` otherwise
+@since("0.1.2")
+export fn allowIf(check: Predicate[RouteContext]) -> Guard {
+  fn(ctx: &RouteContext) -> Verdict { if check(ctx) { Allow } else { Deny } }
+}
+
+/// A guard that sends the navigation to `target` unless `check` holds, such as a sign-in page for a signed-out visitor.
+///
+/// @param check  test over the navigation's route context
+/// @param target URL the navigation continues to when `check` fails
+/// @returns a guard answering `Allow` when `check` holds and `RedirectTo(target)` otherwise
+@since("0.1.2")
+export fn redirectUnless(check: Predicate[RouteContext], target: Str) -> Guard {
+  fn(ctx: &RouteContext) -> Verdict { if check(ctx) { Allow } else { RedirectTo(target) } }
+}

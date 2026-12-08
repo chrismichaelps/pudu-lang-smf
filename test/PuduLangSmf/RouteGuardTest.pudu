@@ -1,0 +1,143 @@
+/** @Test.RouteGuard.Suite — verifies guard verdicts: allow, deny, redirects on enter and leave, unsafe targets, and redirect loops */
+module PuduLangSmf.RouteGuardTest
+
+import Std.Html.Build as H
+import Std.Html as Html
+import Std.Io as Io
+import Std.Result as Result
+import Std.Sync as Sync
+import Std.Test as Test
+import PuduLangSmf.Core.Security as Security
+import PuduLangSmf.Di.Injector as Injector
+import PuduLangSmf.Testing.Fixtures as Fixtures
+import PuduLangSmf.Web.Route as Route
+import PuduLangSmf.Web.Router as Router
+import PuduLangValidator.Validator as Validator
+
+/** @Test.RouteGuard.EnterFacts — outcomes and markup of a sign-in guard before and after signing in */
+type EnterFacts = { signedOut: Router.NavOutcome, signedOutHtml: Str, signedIn: Router.NavOutcome, denied: Router.NavOutcome }
+
+/** @Test.RouteGuard.LeaveFacts — outcomes of a leave guard that redirects once, and of one that always redirects */
+type LeaveFacts = { confirm: Router.NavOutcome, after: Router.NavOutcome, endless: Router.NavOutcome }
+
+/** @Test.RouteGuard.BoundFacts — outcomes of redirects the router must refuse */
+type BoundFacts = { offsite: Router.NavOutcome, circular: Router.NavOutcome, stayed: Str }
+
+/// A sign-in guard redirects a signed-out visitor, lets a signed-in one through, and `allowIf` denies.
+fn enterSchema() -> Validator.Validator[EnterFacts] {
+  Security.schema([
+      Security.check("signedOut", |f: EnterFacts| f.signedOut, |o: Router.NavOutcome| o == Router.Redirected("/login"), "EnterRedirect", "A refused visitor must land on the redirect target."),
+      Security.check("signedOutHtml", |f: EnterFacts| f.signedOutHtml.contains("sign in"), Fixtures.holds, "RedirectRenders", "The redirect target must be the active route."),
+      Security.check("signedIn", |f: EnterFacts| f.signedIn, |o: Router.NavOutcome| o == Router.Navigated("/account"), "EnterAllow", "A visitor passing the check must reach the route."),
+      Security.check("denied", |f: EnterFacts| f.denied, |o: Router.NavOutcome| o == Router.GuardRejected("canActivate:/admin"), "EnterDeny", "A failing allowIf check must deny.")
+    ])
+}
+
+/// A leave guard redirect continues the navigation; one that always redirects is bounded.
+fn leaveSchema() -> Validator.Validator[LeaveFacts] {
+  Security.schema([
+      Security.check("confirm", |f: LeaveFacts| f.confirm, |o: Router.NavOutcome| o == Router.Redirected("/confirm"), "LeaveRedirect", "A leave guard redirect must land on its target."),
+      Security.check("after", |f: LeaveFacts| f.after, |o: Router.NavOutcome| o == Router.Navigated("/home"), "LeaveAfter", "Once the leave guard allows, the original navigation must proceed."),
+      Security.check("endless", |f: LeaveFacts| f.endless, |o: Router.NavOutcome| o == Router.GuardRejected("redirect-loop:/home"), "LeaveLoop", "A leave guard that always redirects must hit the redirect limit.")
+    ])
+}
+
+/// Guard redirects pass the safe-path check and the redirect limit, and a refused redirect keeps the active route.
+fn boundSchema() -> Validator.Validator[BoundFacts] {
+  Security.schema([
+      Security.check("offsite", |f: BoundFacts| f.offsite, |o: Router.NavOutcome| o == Router.GuardRejected("unsafe-url://evil.example"), "UnsafeTarget", "A guard must not redirect off the application."),
+      Security.check("circular", |f: BoundFacts| f.circular, |o: Router.NavOutcome| o == Router.GuardRejected("redirect-loop:/spin"), "EnterLoop", "A guard redirecting to its own route must hit the redirect limit."),
+      Security.check("stayed", |f: BoundFacts| f.stayed.contains("home"), Fixtures.holds, "ActiveKept", "A refused redirect must leave the active route in place.")
+    ])
+}
+
+/// Renders a router's outlet to markup.
+fn markup(router: &Router.Router) -> Str {
+  let node: H.Node = Router.outlet(router)
+
+  Html.render(&node.html())
+}
+
+/// A route rendering its own label.
+fn page(path: Str) -> Route.Route { Route.route(path, path, Fixtures.page(path)) }
+
+/// Verifies `redirectUnless` and `allowIf` on entering a route.
+fn checkEnter() -> Bool {
+  let signedIn: Sync.Cell[Bool] = Sync.cell(false)
+  let isSignedIn = fn(_ctx: &Route.RouteContext) -> Bool { Result.unwrapOr(Sync.get(&signedIn), false) }
+  let env = Injector.createEnvironment("enter", [])
+  let router = Router.create(&env, [
+      page("/"),
+      Route.route("/login", "Login", Fixtures.page("sign in")),
+      Route.Route{..page("/account"), canActivate: [Route.redirectUnless(isSignedIn, "/login")]},
+      Route.Route{..page("/admin"), canActivate: [Route.allowIf(isSignedIn)]}
+    ], "/")
+  let signedOut = Router.navigate(&router, "/account")
+  let signedOutHtml = markup(&router)
+  let denied = Router.navigate(&router, "/admin")
+  let _ = Sync.set(&signedIn, true)
+
+  let facts = EnterFacts{signedOut: signedOut, signedOutHtml: signedOutHtml, signedIn: Router.navigate(&router, "/account"), denied: denied}
+  let schema = enterSchema()
+
+  Validator.validate(&schema, facts).isValid
+}
+
+/// Verifies a leave guard that redirects once to a confirmation page, then one that always redirects.
+fn checkLeave() -> Bool {
+  let asked = Sync.counter(0)
+  let confirmOnce = fn(_ctx: &Route.RouteContext) -> Route.Verdict {
+    if Result.unwrapOr(Sync.increment(&asked, 1), 0) == 1 { Route.RedirectTo("/confirm") } else { Route.Allow }
+  }
+  let always = fn(_ctx: &Route.RouteContext) -> Route.Verdict { Route.RedirectTo("/home") }
+  let env = Injector.createEnvironment("leave", [])
+  let router = Router.create(&env, [
+      page("/home"),
+      page("/confirm"),
+      Route.Route{..page("/draft"), canDeactivate: [confirmOnce]},
+      Route.Route{..page("/sticky"), canDeactivate: [always]}
+    ], "/draft")
+  let confirm = Router.navigate(&router, "/home")
+  let _ = Router.navigate(&router, "/draft")
+  let after = Router.navigate(&router, "/home")
+  let _ = Router.navigate(&router, "/sticky")
+
+  let facts = LeaveFacts{confirm: confirm, after: after, endless: Router.navigate(&router, "/home")}
+  let schema = leaveSchema()
+
+  Validator.validate(&schema, facts).isValid
+}
+
+/// Verifies guard redirects off the application and to the guard's own route are refused.
+fn checkBounds() -> Bool {
+  let never = fn(_ctx: &Route.RouteContext) -> Bool { false }
+  let env = Injector.createEnvironment("bounds", [])
+  let router = Router.create(&env, [
+      page("/home"),
+      Route.Route{..page("/away"), canActivate: [Route.redirectUnless(never, "//evil.example")]},
+      Route.Route{..page("/spin"), canActivate: [Route.redirectUnless(never, "/spin")]}
+    ], "/home")
+  let offsite = Router.navigate(&router, "/away")
+  let circular = Router.navigate(&router, "/spin")
+
+  let facts = BoundFacts{offsite: offsite, circular: circular, stayed: markup(&router)}
+  let schema = boundSchema()
+
+  Validator.validate(&schema, facts).isValid
+}
+
+/// Runs the route guard verdict suite.
+fn main() -> Int {
+  let checks = Test.suite("RouteGuard", &[
+      Test.that("enter guards redirect, allow, and deny", checkEnter()),
+      Test.that("leave guards redirect within the redirect limit", checkLeave()),
+      Test.that("guard redirects pass the safe-path check and the redirect limit", checkBounds())
+    ])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}
