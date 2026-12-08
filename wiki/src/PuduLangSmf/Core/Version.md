@@ -27,7 +27,7 @@ export fn within(version: &Version, lowest: &Version, below: &Version) -> Bool
 
 ## Algorithm
 
-`VERSION` is the release this package build carries. `parse` splits the text at a pre-release or build suffix introduced by a hyphen or a plus sign, reads the core as three numeric parts, and returns `None` unless the core is exactly three non-negative integers. The suffix is kept in the `full` text but ignored for ordering, so a pre-release build belongs to the range of its release.
+`VERSION` is the release this package build carries, `0.1.2`. `parse` splits the text at a pre-release or build suffix introduced by a hyphen or a plus sign, reads the core as three numeric parts, and returns `None` unless the core is exactly three non-negative integers. The suffix is kept in the `full` text but ignored for ordering, so a pre-release build belongs to the range of its release.
 
 `compare` orders two versions by major, then minor, then patch, returning a negative number, zero, or a positive number. `within` tests the half-open range from a lowest version up to, but excluding, a below version: it holds when the version is at least the lowest and less than the below bound.
 

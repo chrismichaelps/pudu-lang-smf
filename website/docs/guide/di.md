@@ -187,7 +187,7 @@ Resolution returns `DiError` values. Two cases exist.
 | `Cycle(path)` | Resolution loops back on itself. The path lists the tokens in order, such as `["a", "b", "a"]`. Reported for alias loops and for factories that inject a token leading back to themselves. The whole top-level request fails, and no value built during it is cached. | Two `useExisting` providers that point at each other, or a factory that injects its own token through a chain. |
 | `Destroyed(name)` | A lookup was made from an injector after `Injector.destroy` ran on it or on an ancestor. The name is the injector's name. | Stop resolving from torn-down injectors, or check `DestroyRef.isDestroyed` before reuse. |
 
-Use `Diagnostics.describe(&err)`, from `PuduLangSmf.Di.Diagnostics`, to render an error as text. It returns `SMF_DI_NOT_FOUND: <id>`, `SMF_DI_CYCLE: a -> b -> a`, or `SMF_DI_DESTROYED: <injector name>`. The codes are the constants `Codes.DI_NOT_FOUND`, `Codes.DI_CYCLE`, and `Codes.DI_DESTROYED` in `PuduLangSmf.Constants.Codes`.
+Use `Diagnostics.describe(&err)`, from `PuduLangSmf.Di.Diagnostics`, to render an error as text. Each line starts with the numbered code of its error and links to that code's page in the [error reference](../errors/index.md). `NotFound` renders as `SMF0201: No provider found: <id>`, `Cycle` as `SMF0200: Circular dependency in injection: a -> b -> a. See https://www.pudu-lang-smf.dev/errors/SMF0200`, and `Destroyed` as `SMF0202: Injector already destroyed: <injector name>`.
 
 Layer construction reports its own errors. See [Service layers](layers.md#errors).
 

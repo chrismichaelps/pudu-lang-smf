@@ -38,7 +38,7 @@ export fn modelReadonly[T](mod: &ModelSignal[T]) -> Signal.Signal[T]
 
 ## Algorithm
 
-Implements `PuduLangSmf.Signals.Binding` within its assigned pure dependency layer, preserving typed contracts, lifecycle attributes, and zero upward dependencies.
+Implements `PuduLangSmf.Signals.Binding` within its assigned pure dependency layer, preserving typed contracts, lifecycle attributes, and zero upward dependencies. `readInput` returns `Err` with `Fault.message(InputUnbound, "input '<name>'")`, which renders as `SMF0104`, when the input has no bound value.
 
 ## Negative Logic (Prohibited Paths)
 

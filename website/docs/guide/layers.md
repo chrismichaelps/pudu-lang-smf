@@ -153,10 +153,10 @@ match Layer.buildChild(&parentEnv, "feature", &featureLayer, [Token.ref(&cfgTok)
 
 `Layer.validate`, `Layer.build`, and `Layer.buildChild` return a `LayerError` on failure.
 
-| Error | Fields | Meaning |
-| --- | --- | --- |
-| `MissingRequirement(node, requirement)` | The node that needs the token, and the missing token id | A node lists a requirement that no node in the graph provides and the parent does not supply. |
-| `CyclicLayer(node)` | A node id that could not be ordered | Two or more nodes depend on each other, directly or through a chain. |
+| Error | Code | Fields | Meaning |
+| --- | --- | --- | --- |
+| `MissingRequirement(node, requirement)` | `SMF0210` | The node that needs the token, and the missing token id | A node lists a requirement that no node in the graph provides and the parent does not supply. |
+| `CyclicLayer(node)` | `SMF0211` | A node id that could not be ordered | Two or more nodes depend on each other, directly or through a chain. |
 
 ```pudu
 let aTok = Token.create[Str]("svc.a", "Service A")

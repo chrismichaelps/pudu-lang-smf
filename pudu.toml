@@ -1,6 +1,6 @@
 [package]
 name = "@chrismichaelps/pudu-lang-smf"
-version = "0.1.1"
+version = "0.1.2"
 description = "Pudu State Management Foundation: hierarchical dependency injection, generic signals, linked signals, declarative async resources, composable stores, schema-driven signal forms, and SSR hydration"
 license = "Apache-2.0"
 keywords = ["state-management", "signals", "reactive", "dependency-injection", "store", "forms", "ssr"]

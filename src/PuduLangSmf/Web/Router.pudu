@@ -181,7 +181,7 @@ fn leaveBlocked(current: &Array[Level], keep: Int, targetUrl: Str) -> Option[Nav
     let leaving = Route.RouteContext{..level.context, destination: targetUrl}
 
     for guard in level.route.canDeactivate {
-      if let Some(stopped) = stopWith(guard(&leaving), "canDeactivate:" + level.route.path) { return Some(stopped) }
+      if let Some(stopped) = stopWith(guard(&leaving), Limits.REJECT_LEAVE + level.route.path) { return Some(stopped) }
     }
 
     idx = idx - 1
@@ -194,7 +194,7 @@ fn leaveBlocked(current: &Array[Level], keep: Int, targetUrl: Str) -> Option[Nav
 /// that stops the navigation.
 fn admit(matched: &Route.Route, ctx: &Route.RouteContext, targetUrl: Str, stop: &Cancel.Token) -> Result[(Route.Params, Array[Injector.Provider]), NavOutcome] {
   for guard in matched.canActivate {
-    if let Some(stopped) = stopWith(guard(ctx), "canActivate:" + matched.path) { return Err(stopped) }
+    if let Some(stopped) = stopWith(guard(ctx), Limits.REJECT_ENTER + matched.path) { return Err(stopped) }
     if Cancel.stopped(stop) { return Err(Cancelled(targetUrl)) }
   }
 
@@ -284,8 +284,8 @@ fn steer(router: &Router, outcome: NavOutcome, initial: Bool, depth: Int, stop: 
 
 /// Navigation steps shared by every entry point: redirects, leave guards, enter guards, resolvers, activation.
 fn navigateInternal(router: &Router, targetUrl: Str, initial: Bool, depth: Int, stop: &Cancel.Token) -> NavOutcome {
-  if !Security.isSafeRoutePath(targetUrl) { return GuardRejected("unsafe-url:" + targetUrl) }
-  if depth > Limits.MAX_REDIRECTS { return GuardRejected("redirect-loop:" + targetUrl) }
+  if !Security.isSafeRoutePath(targetUrl) { return GuardRejected(Limits.REJECT_UNSAFE_URL + targetUrl) }
+  if depth > Limits.MAX_REDIRECTS { return GuardRejected(Limits.REJECT_REDIRECT_LOOP + targetUrl) }
   if Cancel.stopped(stop) { return Cancelled(targetUrl) }
 
   let split = RoutePath.splitQuery(targetUrl)
@@ -361,7 +361,7 @@ export fn navigateAsync(router: &Router, targetUrl: Str) -> Navigation {
 export fn awaitNavigation(nav: &Navigation) -> NavOutcome {
   match Future.wait(&nav.outcome) {
     case Ok(outcome) => outcome
-    case Err(_) => GuardRejected("navigation-failed")
+    case Err(_) => GuardRejected(Limits.REJECT_NAVIGATION_FAILED)
   }
 }
 

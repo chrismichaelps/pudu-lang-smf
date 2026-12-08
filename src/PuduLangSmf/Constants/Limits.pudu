@@ -95,6 +95,26 @@ export const CANCEL_DEACTIVATED: Str = "deactivated"
 @since("0.1.2")
 export const RESOLVER_FAILED: Str = "resolver-failed"
 
+/// Prefix of the reason a navigation reports when an activation guard refuses it; the route path follows.
+@since("0.1.2")
+export const REJECT_ENTER: Str = "canActivate:"
+
+/// Prefix of the reason a navigation reports when a leave guard refuses it; the route path follows.
+@since("0.1.2")
+export const REJECT_LEAVE: Str = "canDeactivate:"
+
+/// Prefix of the reason a navigation reports when its target fails the safe route path check; the target follows.
+@since("0.1.2")
+export const REJECT_UNSAFE_URL: Str = "unsafe-url:"
+
+/// Prefix of the reason a navigation reports after too many redirects; the last target follows.
+@since("0.1.2")
+export const REJECT_REDIRECT_LOOP: Str = "redirect-loop:"
+
+/// Reason a background navigation reports when its thread fails before producing an outcome.
+@since("0.1.2")
+export const REJECT_NAVIGATION_FAILED: Str = "navigation-failed"
+
 /// Most `key=value` query pairs read from one URL; later pairs are ignored.
 @since("0.1.0")
 export const MAX_QUERY_PAIRS: Int = 64

@@ -4,6 +4,8 @@
   href: guide/
 - name: Reference
   href: reference/
+- name: Errors
+  href: errors/
 - name: API
   href: reference/api.md
 - name: Releases

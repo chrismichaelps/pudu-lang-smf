@@ -1,0 +1,101 @@
+/** @Tools.ErrorPagesTest.Suite — the committed error reference matches the catalog, and `smf explain` describes codes */
+module ErrorPagesTest
+
+import Std.Io as Io
+import Std.Result as Result
+import Std.Test as Test
+import ErrorPages.Render as Render
+import PuduLangSmf.Constants.ErrorCatalog as Catalog
+import PuduLangSmf.Core.Fault as Fault
+import PuduLangSmf.Core.Security as Security
+import PuduLangValidator.Validator as Validator
+import Smf.Explain as Explain
+
+/** @Tools.ErrorPagesTest.Facts — mismatches between the committed pages, the catalog, and the explain text */
+type Facts = { drift: Array[Str], coverage: Array[Str], explain: Array[Str] }
+
+/// Every list is empty.
+fn schema() -> Validator.Validator[Facts] {
+  let none = |found: Array[Str]| found.isEmpty()
+
+  Security.schema([
+      Security.check("drift", |f: Facts| f.drift, none, "Drift", "Committed pages must equal the rendered ones; run `pudu run tools/ErrorPages.pudu`."),
+      Security.check("coverage", |f: Facts| f.coverage, none, "Coverage", "Every code must have a page, and the index and navigation must link it."),
+      Security.check("explain", |f: Facts| f.explain, none, "Explain", "`smf explain` must print the title, cause, fix, and reference page.")
+    ])
+}
+
+/// Prints each mismatch under its area.
+fn report(area: Str, found: Array[Str]) -> Array[Str] {
+  for line in found {
+    let _ = Io.writeErrorLine(area + ": " + line)
+  }
+
+  found
+}
+
+/// Rendered pages that differ from the committed files, and committed pages nothing renders.
+fn driftMisses() -> Array[Str] {
+  let pages = Render.pages()
+  let names = pages.map(|page: Render.Page| page.path)
+  var out: Array[Str] = []
+
+  for page in pages {
+    if Result.unwrapOr(Io.read(Io.join(Render.OUTPUT, page.path)), "") != page.body { out = out.push(page.path + " differs from the catalog") }
+  }
+
+  for existing in Result.unwrapOr(Io.list(Render.OUTPUT), []) {
+    if !names.contains(existing) { out = out.push(existing + " is not rendered from the catalog") }
+  }
+
+  out
+}
+
+/// Codes without a page, or missing from the index or navigation.
+fn coverageMisses() -> Array[Str] {
+  let pages = Render.pages()
+  let names = pages.map(|page: Render.Page| page.path)
+  let index = pages[0].body
+  let toc = pages[1].body
+  var out: Array[Str] = []
+
+  for code in Catalog.ERROR_ORDER {
+    let file = Fault.id(code) + ".md"
+
+    if !names.contains(file) { out = out.push(file + " has no page") }
+    if !index.contains("(" + file + ")") { out = out.push(file + " is missing from the index") }
+    if !toc.contains("href: " + file) { out = out.push(file + " is missing from the navigation") }
+  }
+
+  out
+}
+
+/// Explain texts that leave out part of a code's description.
+fn explainMisses() -> Array[Str] {
+  var out: Array[Str] = []
+
+  for code in Catalog.ERROR_ORDER {
+    let spec = Fault.spec(code)
+    let text = Explain.text(code)
+    let parts = [Fault.id(code) + ": " + spec.title, spec.cause, spec.fix, Fault.reference(code), Fault.phaseLabel(code)].concat(spec.legacy)
+
+    for part in parts {
+      if !text.contains(part) { out = out.push(Fault.id(code) + " explain lacks " + part) }
+    }
+  }
+
+  out
+}
+
+/// Runs the error reference suite.
+fn main() -> Int {
+  let facts = Facts{drift: report("drift", driftMisses()), coverage: report("coverage", coverageMisses()), explain: report("explain", explainMisses())}
+  let checks = Test.suite("ErrorPages", &[Test.that("The error reference matches the catalog and explain describes every code", Validator.validate(&schema(), facts).isValid)])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}

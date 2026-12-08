@@ -190,7 +190,7 @@ The rendered HTML contains `Scoped Card`, the projected paragraph, and `role="re
 ## Common mistakes
 
 > [!WARNING]
-> A host attribute that fails the security check is dropped without an error at mount time. If an attribute is missing from the output, run `Smf.validateComponent(&spec)` and read the `SMF_COMP_HOST_ATTR` failure.
+> A host attribute that fails the security check is dropped without an error at mount time. If an attribute is missing from the output, run `Smf.validateComponent(&spec)` and read the `SMF_COMP_HOST_ATTR` failure, which is `SMF0701` in the [error reference](../errors/index.md).
 
 - Expecting a provider to affect other components. The provider exists only in the component's host injector, so a sibling mounted under the same environment still sees the environment value.
 - Forgetting to destroy mounted components. `onDestroy` runs only when `Component.destroy` is called on the instance, or when an ancestor injector is destroyed.

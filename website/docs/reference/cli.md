@@ -23,6 +23,7 @@ alias smf='pudu run /path/to/pudu-lang-smf/tools/Smf.pudu'
 | lint | — | `smf lint` | run the compiler's lint checks over the package |
 | test | t | `smf test [<path>...]` | run the package's test suites, or the given ones |
 | verify | — | `smf verify` | run check, fmt --check, lint, and test in order, stopping at the first failure |
+| explain | e | `smf explain <code>` | print one error code's title, area, cause, fix, legacy codes, and page URL |
 | version | v | `smf version` | print the framework and compiler versions |
 | doctor | — | `smf doctor` | check the compiler, the manifest, and the framework dependency |
 | help | h | `smf help [<command>]` | show every command, or one command's usage |
@@ -47,7 +48,7 @@ Unknown options are refused with a usage message and exit code 2.
 
 | Path | Contents |
 | --- | --- |
-| `pudu.toml` | Depends on `@chrismichaelps/pudu-lang-smf` `^0.1.1`, with compiler range `>=0.1.4 <0.2.0`. |
+| `pudu.toml` | Depends on `@chrismichaelps/pudu-lang-smf` `^0.1.2`, with compiler range `>=0.1.4 <0.2.0`. |
 | `README.md` | Project overview. |
 | `.gitignore` | Ignore rules for build output. |
 | `src/Main.pudu` | Bootstraps the application from its config, mounts the welcome component, prints the page, ticks once, and destroys the application. |
@@ -114,9 +115,30 @@ The checks run in this order: the compiler is on the path and in range, the mani
 `smf version` prints the command line version and the compiler version:
 
 ```
-smf 0.1.1
+smf 0.1.2
 pudu <version>
 ```
+
+## Explaining an error code
+
+`smf explain <code>` (alias `smf e`) prints one error's title, area, when it is reported, cause, fix, legacy codes, and the address of its page. The code can be written as `SMF0201`, in lowercase as `smf0201`, or as a legacy validator name such as `SMF_URL_SHAPE`:
+
+```text
+$ smf explain SMF0201
+SMF0201: No provider found
+
+Dependency injection, reported at runtime.
+
+What happened
+  No injector on the path from the requesting one to the root provides the token, and the token has no default factory.
+
+How to fix it
+  Provide the token in the environment or an ancestor layer, or read it with `Injector.injectOptional` when absence is expected.
+
+Reference: https://www.pudu-lang-smf.dev/errors/SMF0201
+```
+
+An unknown code prints a message and exits with status 2. The full list of codes is in the [error reference](../errors/index.md).
 
 ## Exit codes
 

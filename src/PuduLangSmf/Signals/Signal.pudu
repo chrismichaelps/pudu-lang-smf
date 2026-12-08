@@ -4,8 +4,10 @@ module PuduLangSmf.Signals.Signal
 
 import Std.Result as Result
 import Std.Sync as Sync
+import PuduLangSmf.Constants.ErrorCatalog as Catalog
 import PuduLangSmf.Core.Callback {Equality, Thunk, Transform}
 import PuduLangSmf.Core.Epoch as Epoch
+import PuduLangSmf.Core.Fault as Fault
 import PuduLangSmf.Core.Schedule as Schedule
 
 /** @Smf.Signals.Signal.Signal — read-only reactive value view exposing read, peek, and version
@@ -92,7 +94,7 @@ export fn version[T](sig: &WritableSignal[T]) -> Int {
 export fn peek[T](sig: &WritableSignal[T]) -> T {
   match Sync.get(&sig.cell) {
     case Ok(v) => v
-    case Err(_) => panic("PuduLangSmf.Signals.Signal: signal cell was disposed")
+    case Err(_) => Fault.raise(Catalog.SignalDisposed, "")
   }
 }
 

@@ -1,0 +1,174 @@
+/** @Smf.Core.Fault — numbered errors: their codes, reference pages, messages, coded panics, and lookup by code or legacy name */
+@since("0.1.2")
+module PuduLangSmf.Core.Fault
+
+import Std.Option as Option
+import Std.Text as Text
+import PuduLangSmf.Constants.ErrorCatalog as Catalog
+import PuduLangValidator.Result as Validation
+
+/** @Smf.Core.Fault.Fault — one occurrence of a catalogued error
+ *
+ * @field code   the catalogued error
+ * @field detail what this occurrence was about, such as a token, path, or URL; may be empty
+ */
+
+@since("0.1.2")
+export type Fault = { code: Catalog.ErrorCode, detail: Str }
+
+/// Descriptor answered for a code missing from the table; every code is listed, so it is never read in practice.
+const UNLISTED: Catalog.ErrorSpec = Catalog.ErrorSpec {
+  number: 0,
+  title: "Unlisted error",
+  area: Catalog.SignalsArea,
+  phase: Catalog.AtRuntime,
+  legacy: [],
+  cause: "",
+  fix: ""
+}
+
+/// Letters every printed code starts with.
+const PREFIX: Str = "SMF"
+
+/// Digits after the prefix of a printed code.
+const DIGITS: Int = 4
+
+/// Returns the descriptor of `code`.
+///
+/// @param code catalogued error
+/// @returns its number, title, area, phase, legacy codes, cause, and fix
+@since("0.1.2")
+export fn spec(code: Catalog.ErrorCode) -> Catalog.ErrorSpec { Option.unwrapOr(Catalog.ERROR_SPECS.get(code), UNLISTED) }
+
+/// Returns the descriptor of `area`.
+///
+/// @param area part of the framework
+/// @returns its heading, first number, and summary
+@since("0.1.2")
+export fn areaSpec(area: Catalog.ErrorArea) -> Catalog.AreaSpec {
+  Option.unwrapOr(Catalog.AREA_SPECS.get(area), Catalog.AreaSpec{label: "", base: 0, summary: ""})
+}
+
+/// Describes when `code` is reported.
+///
+/// @param code catalogued error
+/// @returns `at runtime` or `by a validator`
+@since("0.1.2")
+export fn phaseLabel(code: Catalog.ErrorCode) -> Str { Option.unwrapOr(Catalog.PHASE_LABELS.get(spec(code).phase), "at runtime") }
+
+/// Prints `code` as `SMF` followed by its four-digit number.
+///
+/// @param code catalogued error
+/// @returns the printed code, such as `SMF0201`
+@since("0.1.2")
+export fn id(code: Catalog.ErrorCode) -> Str { PREFIX + Text.padLeft(show(spec(code).number), DIGITS, "0") }
+
+/// Address of the reference page that explains `code`.
+///
+/// @param code catalogued error
+/// @returns the page URL, such as `https://www.pudu-lang-smf.dev/errors/SMF0201`
+@since("0.1.2")
+export fn reference(code: Catalog.ErrorCode) -> Str { Catalog.REFERENCE_BASE + id(code) }
+
+/// Whether `text` already ends a sentence.
+fn closed(text: &Str) -> Bool { text.endsWith(".") || text.endsWith("!") || text.endsWith("?") }
+
+/// Renders an occurrence of `code`: its printed code, title, optional detail, and reference page.
+///
+/// @param code   catalogued error
+/// @param detail what this occurrence was about; empty to omit
+/// @returns text such as `SMF0201: No provider found: svc.cart. See https://www.pudu-lang-smf.dev/errors/SMF0201`
+@since("0.1.2")
+export fn message(code: Catalog.ErrorCode, detail: Str) -> Str {
+  let head = id(code) + ": " + spec(code).title
+  let body = if detail.isEmpty() { head } else { head + ": " + detail }
+  let sentence = if closed(&body) { body } else { body + "." }
+
+  sentence + " See " + reference(code)
+}
+
+/// Creates an occurrence of `code`.
+///
+/// @param code   catalogued error
+/// @param detail what this occurrence was about; may be empty
+/// @returns the occurrence
+@since("0.1.2")
+export fn fault(code: Catalog.ErrorCode, detail: Str) -> Fault { Fault{code: code, detail: detail} }
+
+/// Renders `occurrence` as `message` does.
+///
+/// @param occurrence error to render
+/// @returns the rendered message
+@since("0.1.2")
+export fn describe(occurrence: &Fault) -> Str { message(occurrence.code, occurrence.detail) }
+
+/// Stops the current task with the rendered message of `code`; for violated invariants, not for expected failures.
+///
+/// @param code   catalogued error
+/// @param detail what this occurrence was about; may be empty
+/// @returns never; the type lets a call stand where any value is expected
+@since("0.1.2")
+export fn raise[T](code: Catalog.ErrorCode, detail: Str) -> T { panic(message(code, detail)) }
+
+/// The code whose number is printed in `digits`, which must be exactly four decimal digits.
+fn byNumber(digits: Str) -> Option[Catalog.ErrorCode] {
+  if digits.length() != DIGITS { return None }
+
+  for c in digits.chars() {
+    if c < '0' || c > '9' { return None }
+  }
+
+  let number = digits.toInt() ?
+
+  for code in Catalog.ERROR_ORDER {
+    if spec(code).number == number { return Some(code) }
+  }
+
+  None
+}
+
+/// The code that lists `name` among its legacy codes.
+fn byLegacy(name: Str) -> Option[Catalog.ErrorCode] {
+  for code in Catalog.ERROR_ORDER {
+    if spec(code).legacy.contains(name) { return Some(code) }
+  }
+
+  None
+}
+
+/// Finds the code `text` names: a printed code such as `SMF0201` or `smf0201`, or a legacy name such as `SMF_DI_NOT_FOUND`.
+///
+/// @param text code as written; surrounding whitespace is ignored
+/// @returns the catalogued error, or `None` when `text` names none
+@since("0.1.2")
+export fn lookup(text: Str) -> Option[Catalog.ErrorCode] {
+  let given = text.trim()
+
+  if given.startsWith(PREFIX) || given.startsWith("smf") {
+    if let Some(code) = byNumber(given.slice(PREFIX.length(), given.length())) { return Some(code) }
+  }
+
+  byLegacy(given)
+}
+
+/// Finds the catalogued error behind a validation failure, from its error code.
+///
+/// @param failure failure reported by an SMF validator
+/// @returns the catalogued error, or `None` for a failure SMF did not report
+@since("0.1.2")
+export fn ofFailure(failure: &Validation.Failure) -> Option[Catalog.ErrorCode] { lookup(failure.errorCode) }
+
+/// The codes of `area`, in number order.
+///
+/// @param area part of the framework
+/// @returns every catalogued error in the area
+@since("0.1.2")
+export fn inArea(area: Catalog.ErrorArea) -> Array[Catalog.ErrorCode] {
+  var found: Array[Catalog.ErrorCode] = []
+
+  for code in Catalog.ERROR_ORDER {
+    if spec(code).area == area { found = found.push(code) }
+  }
+
+  found
+}

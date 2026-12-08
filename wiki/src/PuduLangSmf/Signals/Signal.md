@@ -35,7 +35,7 @@ export fn signalVersion[T](sig: &Signal[T]) -> Int
 
 ## Algorithm
 
-Implements `PuduLangSmf.Signals.Signal` within its assigned pure dependency layer, preserving typed contracts, lifecycle attributes, and zero upward dependencies. Writes are serialized per signal by `lock`.
+Implements `PuduLangSmf.Signals.Signal` within its assigned pure dependency layer, preserving typed contracts, lifecycle attributes, and zero upward dependencies. Writes are serialized per signal by `lock`. A read after the owning injector was destroyed raises `SMF0101` (`SignalDisposed`) through `Fault.raise`.
 
 ## Negative Logic (Prohibited Paths)
 

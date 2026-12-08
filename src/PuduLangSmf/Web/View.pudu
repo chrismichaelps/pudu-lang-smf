@@ -8,7 +8,9 @@ import Std.Result as Result
 import Std.Sync as Sync
 import PuduLangSmf.App.Application as Application
 import PuduLangSmf.App.ErrorHandler as ErrorHandler
+import PuduLangSmf.Constants.ErrorCatalog as Catalog
 import PuduLangSmf.Constants.Limits as Limits
+import PuduLangSmf.Core.Fault as Fault
 import PuduLangSmf.Signals.Computed as Computed
 import PuduLangSmf.Web.Component as Component
 
@@ -106,13 +108,13 @@ export fn renderToString(view: &ViewRef, millis: Int) -> Result[Str, Str] {
   while pass < Limits.MAX_SETTLE_PASSES {
     let report = tick(view)
 
-    if !Application.waitStable(&view.app, millis) { return Err("pending work did not finish within {millis} ms") }
+    if !Application.waitStable(&view.app, millis) { return Err(Fault.message(Catalog.ViewTimedOut, "pending work still open after {millis} ms")) }
     if !report.rendered && !dirty(view) { return Ok(html(view)) }
 
     pass = pass + 1
   }
 
-  Err("the view kept changing after {Limits.MAX_SETTLE_PASSES} passes")
+  Err(Fault.message(Catalog.ViewUnstable, "still changing after {Limits.MAX_SETTLE_PASSES} passes"))
 }
 
 /// Tears the view down with its application: the root's teardown hooks run with every other teardown hook of the application.

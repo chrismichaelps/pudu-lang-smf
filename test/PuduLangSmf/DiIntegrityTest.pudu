@@ -33,9 +33,9 @@ type TextFacts = { missing: Str, nested: Array[Int] }
 /// A factory cycle fails the whole request with its full path and caches nothing; a diamond is not a cycle.
 fn cycleSchema() -> Validator.Validator[CycleFacts] {
   Security.schema([
-      Security.check("inner", |f: CycleFacts| f.inner, |v: Str| v == "SMF_DI_CYCLE: di.a -> di.b -> di.a", "CyclePath", "A factory cycle must report every hop."),
-      Security.check("outer", |f: CycleFacts| f.outer, |v: Str| v == "SMF_DI_CYCLE: di.a -> di.b -> di.a", "OuterFails", "A fallback built inside a cycle must not reach the outer caller."),
-      Security.check("selfOuter", |f: CycleFacts| f.selfOuter, |v: Str| v == "SMF_DI_CYCLE: di.self -> di.self", "SelfCycle", "A factory that injects itself must fail with a two-hop path."),
+      Security.check("inner", |f: CycleFacts| f.inner, |v: Str| v == "SMF0200: Circular dependency in injection: di.a -> di.b -> di.a. See https://www.pudu-lang-smf.dev/errors/SMF0200", "CyclePath", "A factory cycle must report every hop."),
+      Security.check("outer", |f: CycleFacts| f.outer, |v: Str| v == "SMF0200: Circular dependency in injection: di.a -> di.b -> di.a. See https://www.pudu-lang-smf.dev/errors/SMF0200", "OuterFails", "A fallback built inside a cycle must not reach the outer caller."),
+      Security.check("selfOuter", |f: CycleFacts| f.selfOuter, |v: Str| v == "SMF0200: Circular dependency in injection: di.self -> di.self. See https://www.pudu-lang-smf.dev/errors/SMF0200", "SelfCycle", "A factory that injects itself must fail with a two-hop path."),
       Security.check("retried", |f: CycleFacts| f.retried, |n: Int| n == 2, "NothingCached", "A value built inside a cycle must not be memoized."),
       Security.check("diamond", |f: CycleFacts| f.diamond, |v: Option[Str]| v == Some("d+d"), "DiamondResolves", "A shared dependency reached twice must not be reported as a cycle.")
     ])
@@ -44,7 +44,7 @@ fn cycleSchema() -> Validator.Validator[CycleFacts] {
 /// A destroyed injector refuses resolution while its parent keeps working.
 fn destroyedSchema() -> Validator.Validator[DestroyedFacts] {
   Security.schema([
-      Security.check("child", |f: DestroyedFacts| f.child, |v: Str| v == "SMF_DI_DESTROYED: child", "DestroyedRefuses", "A destroyed injector must refuse to resolve."),
+      Security.check("child", |f: DestroyedFacts| f.child, |v: Str| v == "SMF0202: Injector already destroyed: child. See https://www.pudu-lang-smf.dev/errors/SMF0202", "DestroyedRefuses", "A destroyed injector must refuse to resolve."),
       Security.check("multi", |f: DestroyedFacts| f.multi, |xs: Array[Int]| xs.isEmpty(), "DestroyedCollectsNothing", "A destroyed injector must collect no multi entries."),
       Security.check("parent", |f: DestroyedFacts| f.parent, |v: Option[Int]| v == Some(7), "ParentLives", "A parent must keep resolving after its child is destroyed.")
     ])
@@ -70,7 +70,7 @@ fn sharedSchema() -> Validator.Validator[SharedFacts] {
 /// Errors render with stable codes, and a multi factory collecting its own token sees an empty array.
 fn textSchema() -> Validator.Validator[TextFacts] {
   Security.schema([
-      Security.check("missing", |f: TextFacts| f.missing, |v: Str| v == "SMF_DI_NOT_FOUND: di.missing", "NotFoundText", "An unbound token must render its code and id."),
+      Security.check("missing", |f: TextFacts| f.missing, |v: Str| v == "SMF0201: No provider found: di.missing. See https://www.pudu-lang-smf.dev/errors/SMF0201", "NotFoundText", "An unbound token must render its code and id."),
       Security.check("nested", |f: TextFacts| f.nested, |xs: Array[Int]| xs == [1, 0], "ReentrantMulti", "A re-entrant collection must see no entries instead of recursing.")
     ])
 }

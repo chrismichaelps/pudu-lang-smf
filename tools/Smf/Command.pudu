@@ -6,7 +6,7 @@ import Smf.Blueprint as Blueprint
 import Smf.Constants as Constants
 
 /** @Tools.Smf.Command.Command — one thing `smf` can be asked to do */
-export type Command = New | Generate | Check | Format | Lint | Test | Verify | Version | Doctor | Help
+export type Command = New | Generate | Check | Format | Lint | Test | Verify | Version | Doctor | Explain | Help
 
 /** @Tools.Smf.Command.CommandSpec — factory descriptor for a Command
  *
@@ -29,11 +29,12 @@ export const COMMANDS: Map[Command, CommandSpec] = mapOf([
     (Verify, CommandSpec{label: "verify", aliases: [], usage: "", summary: "run check, fmt --check, lint, and test in order, stopping at the first failure"}),
     (Version, CommandSpec{label: "version", aliases: ["v"], usage: "", summary: "print the framework and compiler versions"}),
     (Doctor, CommandSpec{label: "doctor", aliases: [], usage: "", summary: "check the compiler, the manifest, and the framework dependency"}),
+    (Explain, CommandSpec{label: "explain", aliases: ["e"], usage: "<code>", summary: "describe an error code such as SMF0201: its cause, its fix, and its reference page"}),
     (Help, CommandSpec{label: "help", aliases: ["h"], usage: "[<command>]", summary: "show every command, or one command's usage"})
   ])
 
 /// Every `Command`, in the order help lists them.
-export const COMMAND_ORDER: Array[Command] = [New, Generate, Check, Format, Lint, Test, Verify, Version, Doctor, Help]
+export const COMMAND_ORDER: Array[Command] = [New, Generate, Check, Format, Lint, Test, Verify, Version, Doctor, Explain, Help]
 
 /// Returns the factory descriptor for a `Command`.
 ///
