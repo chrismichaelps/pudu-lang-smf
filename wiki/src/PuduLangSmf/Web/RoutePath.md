@@ -29,15 +29,19 @@ export fn matchTree(routes: &Array[Route.Route], cleanPath: Str) -> Option[Array
 
 ## Algorithm
 
-`splitQuery` cuts the URL at the first `?`. The path before it is the clean path. The query part is split on `&`; a pair counts only when it splits into exactly two parts on `=` and its key is non-empty. Reading stops after `Limits.MAX_QUERY_PAIRS` (64) well-formed pairs, so a hostile URL cannot grow the map without bound. Later pairs are ignored.
+`splitQuery` drops the `#fragment` first, then cuts the URL at the first `?`. The path before that `?` is the clean path, and the query is everything after it, so a `?` inside a value is kept. The query is read through `Std.Url.parseQuery`. Each pair splits at its first `=`, so a value such as base64 `abc==` survives intact. A key with no `=` holds empty text. Keys and values are percent-decoded, with `+` read as a space. An empty key is skipped. When a key repeats, the first value wins. At most `Limits.MAX_QUERY_PAIRS` (64) pairs are read, and repeats and empty keys count toward that cap, so a hostile URL cannot grow the map without bound.
 
-`segmentsOf` splits a path or pattern on `/` and drops empty segments. `parseSegment` turns one pattern segment into a `Segment`:
+`segmentsOf` splits a path or pattern on `/` and drops empty segments, so trailing slashes and doubled slashes are ignored. A fragment never reaches matching. `parseSegment` turns one pattern segment into a `Segment`:
 
 - `**` is `Rest`.
 - A segment without a leading `:` is `Fixed` text.
 - `:name` is a `Param` of kind `TextParam`.
-- `:name<kind>` is a `Param` whose kind comes from `Kind.PARAM_KINDS`. An unknown kind, an empty name, or a second `<` or `>` is `Malformed`.
+- `:name<kind>` is a `Param` whose kind comes from `Kind.PARAM_KINDS`.
+- A parameter name must be an identifier: a letter or `_`, then letters, digits, or `_`. `:**`, `::id`, `:2id`, and `:a-b` are `Malformed`.
+- A typed segment must be exactly `:name<kind>`. `:id<int>>`, `:id<int>x`, `:id<<int>>`, `:id<>`, `:<int>`, an unknown kind, and an upper-case kind are `Malformed`.
 - A lone `:` is `Malformed`.
+
+Static and parameter segments compare their percent-decoded text, using `Std.Url.decodeSegment`, which keeps `+` as a literal character. `/users/%37` therefore binds `7`, and parameter values in `Params` hold the decoded text. An encoded `%2F` decodes inside one segment and never splits it. A trailing `**` is the exception. It binds the remaining segments as written, still encoded and joined with `/`, so a decoded `/` in the tail never reads as a separator.
 
 Every segment has a specificity rank. `Fixed` uses `RANK_STATIC`, a typed or text `Param` uses its kind's rank from `Kind.paramSpec`, and `Rest` uses `RANK_REST`. A missing segment, meaning the pattern has ended, ranks `RANK_END`.
 
@@ -58,6 +62,8 @@ Every segment has a specificity rank. `Fixed` uses `RANK_STATIC`, a typed or tex
 
 - Never read router signals or hold state; every function is a pure transform of its arguments.
 - Never capture a parameter from an empty segment; a `Param` needs a segment that passes its kind's `accepts`.
+- Never compare an undecoded static or parameter segment with its pattern text.
+- Never decode a trailing `**` rest; a decoded `/` in the tail would read as a separator.
 - Never match a parent route without a matching child.
 - Never let declaration order override a more specific segment; declaration order only breaks ties.
 - Never import effectful `Std.*` modules; every shipped layer is pure.
@@ -75,11 +81,16 @@ Every segment has a specificity rank. `Fixed` uses `RANK_STATIC`, a typed or tex
   **A:** A catch-all route often needs the unmatched tail, such as a file path. Joining the remaining segments with `/` gives the tail as the URL wrote it, and the key `**` matches `Limits.REST_SEGMENT`, so renderers and resolvers read it by the same constant.
 - **Q:** Why is matching separate from `Web.Router`?
   **A:** Matching is pure, and `activeTitle`, the router, `Web.RouteCheck`, and tests all need it. A separate module lets each of them call it without an injector or signal runtime.
-- **Q:** Why are malformed query pairs dropped rather than reported?
-  **A:** A navigation resolves the path, not the query grammar. Dropping a pair that is not `key=value` keeps the path and the well-formed pairs usable. _Rejected:_ returning a parse error from `splitQuery`, which would make every caller handle a failure the router cannot act on.
+- **Q:** Why are query pairs with an empty key skipped rather than reported?
+  **A:** A navigation resolves the path, not the query grammar. Skipping a pair no reader can name keeps the path and the usable pairs. _Rejected:_ returning a parse error from `splitQuery`, which would make every caller handle a failure the router cannot act on.
+- **Q:** Why does the first value win when a query key repeats?
+  **A:** It matches `Std.Url.queryValue`, so a page that reads a key through the URL helpers and a route that reads it through `queryInt` see the same value. It also resists parameter pollution. If a later duplicate overrode the first, a visitor who appended `?id=` after a value a check had already approved could change the value the page uses after the check ran. _Rejected:_ last value wins, which lets a later duplicate replace a value that was already checked.
+- **Q:** Why does a trailing `**` stay encoded instead of decoding like other segments?
+  **A:** The tail can be a file path. Decoding it first would turn `a%2F..%2Fb` into `a/../b`, and any reader that splits the tail again would see extra segments the URL never drew. Leaving the tail as written keeps the segment boundaries the URL set. A reader that needs the decoded text calls `Std.Url.decodeSegment` on the part it needs.
 
 ## Related
 
+- Std.Url — supplies `parseQuery` for the query pairs and `decodeSegment` for segment text.
 - [[src/PuduLangSmf/Web/Route]] — supplies the `Route` and `Params` types matched here.
 - [[src/PuduLangSmf/Web/Router]] — calls `splitQuery` and `matchTree` on every navigation.
 - [[src/PuduLangSmf/Web/RouteCheck]] — parses the patterns of a tree to validate them.

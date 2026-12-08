@@ -5,6 +5,17 @@ tags: [changelog]
 
 # Changelog
 
+## 2026-12-08 — Route Parameter Edges
+
+- `Core.Kind.canonicalInt(value)` (since 0.1.2) reads an integer only in its canonical decimal form: optional `-`, no `+`, no leading zeros, no `-0`, within 64 bits. The `int` kind uses the same rule, so `/users/+7`, `/users/007`, `/users/-0`, and out-of-range values fall through to a looser sibling instead of matching `:id<int>`. The predicate in `PARAM_SPECS` inlines the check, since a const-table function cannot call its module in 0.1.4 (filed upstream).
+- `Web.RoutePath.splitQuery` drops the fragment, splits the query at the first `?`, and reads pairs through `Std.Url.parseQuery`: each pair splits at its first `=`, a key with no `=` holds empty text, keys and values are percent-decoded with `+` as a space, empty keys are skipped, the first value of a repeated key wins, and at most `MAX_QUERY_PAIRS` (64) pairs are read.
+- `Web.RoutePath` matching compares percent-decoded static and parameter segments through `Std.Url.decodeSegment`, so `/users/%37` binds `7` and `%2F` never splits a segment. A trailing `**` keeps the remaining segments encoded.
+- `Web.RoutePath.parseSegment` requires identifier parameter names and exact `:name<kind>` shape; `:**`, `::id`, `:2id`, `:a-b`, `:id<int>>`, `:id<int>x`, `:id<<int>>`, `:id<>`, `:<int>`, and unknown or upper-case kinds are malformed.
+- `Web.Route.intParam` reads through `canonicalInt`; `Web.Route.queryInt(ctx, name)` (since 0.1.2) reads a query value under the same rule. `RouteContext.params` and `.query` are documented as percent-decoded, and the query keeps the first value per key.
+- `Web.RouteCheck.validateRoutes` gains the `shadowing` rule (`SMF_ROUTE_SHADOWED_PARAM`): a parameter name bound twice along one route path is rejected, while siblings may reuse a name. The validator's facts gain `chains`.
+- All route codes come from `Constants.Codes` (`ROUTE_PATH`, `ROUTE_PARAM`, `ROUTE_REDIRECT`, `ROUTE_DUPLICATE`, `ROUTE_DEPTH`, `ROUTE_SHADOWED_PARAM`, since 0.1.2); `ROUTE_PARAM` now also covers invalid parameter names.
+- New test `test/PuduLangSmf/RouteParamEdgeTest.pudu` covers integers, slugs, specificity, URL shapes, rest combinations, nested levels, pattern parsing, query parsing, typed readers through a router, and shadowed names.
+
 ## 2026-12-08 — Typed Route Data
 
 - `Web.Route.Loader[T]`, `Web.Route.DataBinding`, and `Route.resolveTo(token, loader)`; a route's `provides` list binds each loaded value to its injection token in a data injector under the level's injector, so the page, its leave guards, and child routes read it with `Injector.inject`.

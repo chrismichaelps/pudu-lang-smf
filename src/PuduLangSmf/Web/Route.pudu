@@ -9,6 +9,7 @@ import Std.Option as Option
 import Std.Result as Result
 import Std.Sync as Sync
 import PuduLangSmf.Core.Callback {Predicate, Thunk}
+import PuduLangSmf.Core.Kind as Kind
 import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Di.Token as Token
 
@@ -19,8 +20,8 @@ export type Params = Map[Str, Str]
 /** @Smf.Web.Route.RouteContext — matched route parameters, query map, resolved data, route-scoped Injector, and stop token
  *
  * @field path     cleaned path that matched the route
- * @field params   path parameters extracted from the matched pattern
- * @field query    query-string parameters
+ * @field params   path parameters extracted from the matched pattern, percent-decoded
+ * @field query    query parameters, percent-decoded, first value per key
  * @field data     values produced by the route's resolvers
  * @field injector route-scoped injector owning route providers
  * @field stop     fires when the navigation is superseded or cancelled, or the active route is left
@@ -190,9 +191,17 @@ export fn isParent(r: &Route) -> Bool { !r.children.isEmpty() || Option.isSome(&
 ///
 /// @param ctx  route context holding the bound parameters
 /// @param name parameter name
-/// @returns the integer value, or `None` when absent or not an integer
+/// @returns the integer value, or `None` when absent or not written in canonical decimal form
 @since("0.1.0")
-export fn intParam(ctx: &RouteContext, name: Str) -> Option[Int] { Map.getOr(&ctx.params, name, "").toInt() }
+export fn intParam(ctx: &RouteContext, name: Str) -> Option[Int] { Kind.canonicalInt(&Map.getOr(&ctx.params, name, "")) }
+
+/// Reads a query value as an integer under the same canonical decimal rule as `intParam`.
+///
+/// @param ctx  route context holding the decoded query
+/// @param name query key
+/// @returns the integer value, or `None` when absent or not written in canonical decimal form
+@since("0.1.2")
+export fn queryInt(ctx: &RouteContext, name: Str) -> Option[Int] { Kind.canonicalInt(&Map.getOr(&ctx.query, name, "")) }
 
 /// Adapts a yes-or-no check into a guard.
 ///

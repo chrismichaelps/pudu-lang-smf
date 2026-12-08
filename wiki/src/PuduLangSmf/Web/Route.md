@@ -34,6 +34,7 @@ export fn lazy(path: Str, title: Str, render: Renderer, load: Thunk[Array[Route]
 export fn childrenOf(parent: &Route) -> Array[Route]
 export fn isParent(r: &Route) -> Bool
 export fn intParam(ctx: &RouteContext, name: Str) -> Option[Int]
+export fn queryInt(ctx: &RouteContext, name: Str) -> Option[Int]
 export fn allowIf(check: Predicate[RouteContext]) -> Guard
 export fn redirectUnless(check: Predicate[RouteContext], target: Str) -> Guard
 export fn resolveTo[T](tok: &Token.InjectionToken[T], load: Loader[T]) -> DataBinding
@@ -49,7 +50,7 @@ A route pattern is a path of segments. A segment is static text, `:name` (text p
 
 `children` holds nested routes that are matched against the URL segments after this route's own. `loadChildren` holds the same kind of table built on first use. `lazy` creates a route whose `loadChildren` is a `LazyChildren` record: the `load` thunk, a cache cell that starts empty, and a mutex. `childrenOf` returns the eager `children` when there is no lazy table. Otherwise it takes the mutex, returns the cached table when one exists, and otherwise runs `load` once, stores the result, and returns it. Later calls, including calls from other navigations, reuse the cache. A failed lock returns no children.
 
-`isParent` is true when a route has eager children or a lazy table. `intParam` reads a bound parameter as an integer; it returns `None` when the parameter is absent or does not parse.
+`isParent` is true when a route has eager children or a lazy table. `intParam` reads a bound parameter as an integer through `Kind.canonicalInt`, so only the canonical decimal form parses. It returns `None` when the parameter is absent or is not canonical, such as `+7`, `007`, or `-0`, or when the value is outside the 64-bit range. `queryInt` reads a query value under the same rule and returns `None` when the key is absent.
 
 A guard answers with a `Verdict`. `Allow` lets the navigation through, `Deny` refuses it, and `RedirectTo(target)` sends it to another URL. The router reads the verdicts in order and the first non-`Allow` verdict decides. Two adapters cover the common shapes. `allowIf(check)` returns `Allow` when the predicate holds and `Deny` otherwise. `redirectUnless(check, target)` returns `Allow` when the predicate holds and `RedirectTo(target)` otherwise. Both return a plain `fn` value, so they are stored in `canActivate` or `canDeactivate` like any other guard. The router, not this module, applies the verdict.
 
@@ -57,7 +58,7 @@ A `Loader[T]` answers with a `Result[T, Str]`. A resolver is a `Loader[Str]`. `O
 
 Typed route data is bound through the injector. A `DataBinding` runs one `Loader[T]` and returns the `Injector.Provider` that binds its value to a token. `resolveTo(tok, load)` builds that binding with `Injector.useValue`, so the loaded value is stored under `tok`. A route's `provides` list holds these bindings. The router runs them after the route's guards and collects the providers into a data injector under the level's injector, so the page, its leave guards, and child routes read the value with `Injector.inject`. `Web.RouteData` runs the bindings and reports the first failure in declaration order.
 
-`RouteContext` carries the matched path, parameters, query, resolved data, the route-scoped injector, `stop`, and `outlet`. `stop` is a `Cancel.Token` that fires when the navigation is superseded or cancelled, or when the route is left. `outlet` is the rendered content of the active child route; it is empty for leaf routes, guards, and resolvers.
+`RouteContext` carries the matched path, parameters, query, resolved data, the route-scoped injector, `stop`, and `outlet`. `params` holds the percent-decoded value of each bound parameter, and `**` holds the rest of the path still encoded. `query` holds the percent-decoded value of each key, and a repeated key keeps its first value. `stop` is a `Cancel.Token` that fires when the navigation is superseded or cancelled, or when the route is left. `outlet` is the rendered content of the active child route; it is empty for leaf routes, guards, and resolvers.
 
 Route table validation is not part of this module. It lives in [[src/PuduLangSmf/Web/RouteCheck]].
 
@@ -103,6 +104,7 @@ Route table validation is not part of this module. It lives in [[src/PuduLangSmf
 - [[src/PuduLangSmf/Web/RouteCheck]] — validates the eager route tree before mounting.
 - [[src/PuduLangSmf/Web/RouteData]] — runs the text resolvers and typed loaders a route declares.
 - [[src/PuduLangSmf/Core/Callback]] — supplies `Predicate[RouteContext]` for guards and `Thunk` for lazy loaders.
+- [[src/PuduLangSmf/Core/Kind]] — supplies `canonicalInt`, the one integer reader behind `intParam` and `queryInt`.
 - [[src/PuduLangSmf/Di/Injector]] — types the route-scoped injector in `RouteContext`.
 - [[src/PuduLangSmf/Testing/Fixtures]] — provides named renderers and guards for route specs.
 - [[src/PuduLangSmf]] — the facade re-exports `validateRoutes` and takes `Array[Route]` in `createRouter`.
