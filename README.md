@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="website/template/public/logo.png" alt="Pudu SMF" width="120">
+  <img src="website/template/public/banners/readme.svg" alt="Pudu State Management" width="100%">
 </p>
 
 <p align="center">

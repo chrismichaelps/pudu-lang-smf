@@ -24,13 +24,13 @@ fn main() -> Int
 
 ## Algorithm
 
-`main` concatenates the statements from `Tokens.sheet`, `Shell.sheet`, `Search.sheet`, `Prose.sheet`, `Cards.sheet`, and `Api.sheet`, in that order, into one sheet, renders it with a generated header, and writes `website/template/public/main.css`. It returns 0 on success; on a write failure it prints the error to stderr and returns 1.
+`main` concatenates the statements from `Tokens.sheet`, `Shell.sheet`, `Search.sheet`, `Prose.sheet`, `Cards.sheet`, `Home.sheet`, and `Api.sheet`, in that order, into one sheet, renders it with a generated header, and writes `website/template/public/main.css`. It returns 0 on success; on a write failure it prints the error to stderr and returns 1.
 
 ## Negative Logic (Prohibited Paths)
 
 - Never hand-edit `main.css`; it is regenerated on every build.
 - Never add rules in this module; rules belong in the `Theme` modules.
-- Never reorder the six sheets; the cascade depends on tokens first, then the shell, search, prose, cards, and the reference API rules. Search follows the shell so its field rules win over the bar's base rules.
+- Never reorder the seven sheets; the cascade depends on tokens first, then the shell, search, prose, cards, the landing home layout, and the reference API rules. Search follows the shell so its field rules win over the bar's base rules.
 
 ## Grill Log
 

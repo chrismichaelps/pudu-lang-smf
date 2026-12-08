@@ -7,6 +7,7 @@ tags: [moc]
 
 - [[src/website/Art/Ink]] — Mascot palette, part record, flat shape constructors.
 - [[src/website/Art/Mascot]] — The two-tone pudu and its mood extras.
+- [[src/website/Art/Logo]] — The Pudu P mark as vector parts, full colour and ghost watermark.
 - [[src/website/Art/Props]] — Art kinds and the scene table of props and moods.
 - [[src/website/Art/Things]]: Line-art objects: paper fill, thin ink outline, one flat accent.
 - [[src/website/Art/Pages]] — Page path to banner subject mapping.
@@ -19,6 +20,7 @@ tags: [moc]
 - [[src/website/Theme/Search]] — Top-bar search field, its floating dialog, and result rows.
 - [[src/website/Theme/Api]] — Reference page headings, stability badges, and lifecycle notices with mascot drawings.
 - [[src/website/Theme/Cards]]: Start panel, feature card grids, and the staggered load reveal.
+- [[src/website/Theme/Home]] — Landing layout: full-width banner, principle columns, and guide shelves.
 - [[src/website/Theme/Prose]] — Hero, reading type, code, tables, alerts, and footer.
 - [[src/website/build]] — Builds the docs site with the docgen generator.
 - [[src/website/vercel]] — Assembles the prebuilt Vercel output with headers and routes.

@@ -4,13 +4,9 @@
   href: guide/
 - name: Reference
   href: reference/
-- name: Errors
-  href: errors/
 - name: API
   href: reference/api.md
 - name: Releases
   href: ../release-notes/
 - name: Donate
   href: donate.md
-- name: GitHub
-  href: https://github.com/chrismichaelps/pudu-lang-smf

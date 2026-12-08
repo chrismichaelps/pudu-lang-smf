@@ -7,6 +7,7 @@ import Std.Io as Io
 import Std.Web.Style as S
 import Std.Web.Style.Select as Sel
 import Art.Ink as Ink
+import Art.Logo as Logo
 import Art.Mascot as Mascot
 import Art.Pages as Pages
 import Art.Props as Props
@@ -17,14 +18,20 @@ const OUT_DIR: Str = "website/template/public/banners"
 /// Stylesheet placing each drawing on its page.
 const OUT_CSS: Str = "website/template/public/banners.css"
 
-/// Social card written beside the banners; the build turns it into `social.png`.
+/// Share card written beside the banners; the build turns it into `social.png`.
 const OUT_SOCIAL: Str = "website/template/public/social.svg"
 
-/// Social card headline.
-const SOCIAL_TITLE: Str = "Pudu SMF"
+/// Header image at the top of the README.
+const OUT_README: Str = "website/template/public/banners/readme.svg"
 
-/// Social card subtitle.
-const SOCIAL_LEAD: Str = "Reactive state and architecture for Pudu"
+/// Field of the share and README cards: the light brand band.
+const BAND: Str = "#dbe4ff"
+
+/// Opacity of the faded P mark on the band.
+const BAND_MARK_OPACITY: Str = "0.12"
+
+/// The cards drawn from the band: output path, width, and height.
+const CARDS: Array[(Str, Int, Int)] = [(OUT_SOCIAL, 1200, 630), (OUT_README, 1280, 320)]
 
 /// Banner canvas size, matching the scene coordinates.
 const VIEW_BOX: Str = "0 0 360 240"
@@ -44,11 +51,11 @@ const SCENE_PLACE: Str = "translate(-60 72) scale(0.66)"
 /// Offset of the shadow the scene's objects cast, in scene units.
 const SHADOW_SHIFT: Str = "translate(3 4)"
 
-/// Social card background, from deep navy to the brand blue.
-const SOCIAL_FROM: Str = "#141c45"
+/// The P mark files written beside the banners: file name and finish. The top bar shows the full mark; the home banner masks its field with the ghost.
+const LOGOS: Array[(Str, Logo.Finish)] = [("logo.svg", Logo.Full), ("logo-ghost.svg", Logo.Ghost)]
 
-/// Social card background end tone.
-const SOCIAL_TO: Str = "#3d56d6"
+/// Mask the home banner's watermark is cut with, relative to the banner stylesheet.
+const MARK_MASK: Str = "url(\"banners/logo-ghost.svg\")"
 
 /// One part as an SVG element.
 fn elementOf(p: &Ink.Part) -> H.Node {
@@ -116,23 +123,35 @@ fn drawing(art: Props.Art) -> H.Node {
   H.tag("svg").at("xmlns", "http://www.w3.org/2000/svg").at("viewBox", VIEW_BOX).at("preserveAspectRatio", "xMaxYMid meet").holding([gradients(), things, mascotIn(scene.mood)])
 }
 
-/// Text set in the social card's type.
-fn words(x: Int, y: Int, size: Int, weight: Int, content: Str) -> H.Node {
-  H.tag("text").at("x", show(x)).at("y", show(y)).at("font-family", "Inter Tight, Inter, Helvetica, Arial, sans-serif").at("font-size", show(size)).at("font-weight", show(weight)).at("fill", Ink.WHITE).says(content)
+/// The P mark in one finish on its own canvas, with the mark's gradients in its defs.
+fn logoDrawing(finish: Logo.Finish) -> H.Node {
+  let parts = match Logo.FINISHES.get(finish) {
+    case Some(found) => found
+    case None => []
+  }
+  let defs = H.tag("defs").holding(Logo.GRADIENTS.map(|g: Ink.Gradient| gradientOf(&g)))
+
+  H.tag("svg").at("xmlns", "http://www.w3.org/2000/svg").at("viewBox", Logo.VIEW_BOX).holding([defs].concat(elements(&parts)))
 }
 
-/// The 1200 by 630 card shown when a page is shared: the navy field, the name, and the overview drawing.
-fn socialCard() -> H.Node {
-  let stops = [H.tag("stop").at("offset", "0").at("stop-color", SOCIAL_FROM), H.tag("stop").at("offset", "1").at("stop-color", SOCIAL_TO)]
-  let fade = H.tag("linearGradient").id("smf-social").at("x1", "0").at("y1", "0").at("x2", "1").at("y2", "1").holding(stops)
-  let art = H.tag("svg").at("x", "600").at("y", "150").at("width", "600").at("height", "400").at("viewBox", VIEW_BOX).holding([drawing(Props.Overview)])
+/// The rule that cuts the home banner's watermark to the shape of the ghost mark.
+fn markRule() -> S.Statement {
+  S.rule(Sel.cls("smf-home-mark"), [S.decl("-webkit-mask-image", MARK_MASK), S.decl("mask-image", MARK_MASK)])
+}
 
-  H.tag("svg").at("xmlns", "http://www.w3.org/2000/svg").at("width", "1200").at("height", "630").at("viewBox", "0 0 1200 630").holding([
-      H.tag("defs").holding([fade]),
-      H.tag("rect").at("width", "1200").at("height", "630").at("fill", "url(#smf-social)"),
-      words(80, 290, 104, 600, SOCIAL_TITLE),
-      words(84, 362, 30, 500, SOCIAL_LEAD),
-      art
+/// The home banner without text: the band, and the ghost P mark at 150% of the height, lifted above the top edge and set in from the right as on the home page.
+fn bandCard(width: Int, height: Int) -> H.Node {
+  let parts = match Logo.FINISHES.get(Logo.Ghost) {
+    case Some(found) => found
+    case None => []
+  }
+  let size = height * 3 / 2
+  let mark = H.tag("svg").at("x", show(width - width * 4 / 100 - size)).at("y", show(0 - height * 12 / 100)).at("width", show(size)).at("height", show(size)).at("viewBox", Logo.VIEW_BOX).holding(elements(&parts))
+  let box = "0 0 " + show(width) + " " + show(height)
+
+  H.tag("svg").at("xmlns", "http://www.w3.org/2000/svg").at("width", show(width)).at("height", show(height)).at("viewBox", box).holding([
+      H.tag("rect").at("width", show(width)).at("height", show(height)).at("fill", BAND),
+      H.tag("g").at("opacity", BAND_MARK_OPACITY).holding([mark])
     ])
 }
 
@@ -156,7 +175,7 @@ fn written(path: Str, content: Str) -> Bool {
   }
 }
 
-/// Writes every page drawing, the drawings shared by page families, and their stylesheet.
+/// Writes every page drawing, the drawings shared by page families, the P mark files, and their stylesheet.
 fn main() -> Int {
   var rules: Array[S.Statement] = []
   var ok = true
@@ -173,9 +192,13 @@ fn main() -> Int {
     rules = rules.push(placement(Sel.sel(".smf-hero" + Sel.attrIs("data-page", page).raw), file))
   }
 
+  for (file, finish) in LOGOS { ok = written(OUT_DIR + "/" + file, Html.render(&logoDrawing(finish).html()) + "\n") && ok }
+
+  rules = rules.push(markRule())
+
   for (file, art) in Pages.NOTICES { ok = written(OUT_DIR + "/" + file, Html.render(&drawing(art).html()) + "\n") && ok }
 
-  ok = written(OUT_SOCIAL, Html.render(&socialCard().html()) + "\n") && ok
+  for (path, width, height) in CARDS { ok = written(path, Html.render(&bandCard(width, height).html()) + "\n") && ok }
 
   let header = "/* Generated by website/Banners.pudu using Std.Web.Style. */\n"
 

@@ -5,6 +5,22 @@ tags: [changelog]
 
 # Changelog
 
+## 2026-12-08 — Landing Home Page
+
+- The home page uses a landing layout (`_layout: landing`) with a full-width tinted banner and a centred title and lead. The layout has no section navigation, contents rail, or breadcrumb (refs #41).
+- The banner has no button; it stays a title card, and the shelves are the way in (refs #41).
+- Guide shelves use clean text-only note cards: a bordered box with the guide's title over a one-line summary (refs #41).
+- Pudu website and GitHub link tiles sit above the footer on the landing page, each with a 64 pixel icon, a title, and a summary (refs #41).
+- The footer keeps its columns and legal line only (refs #41).
+- The top bar drops the repository icon and the Errors entry; error pages stay reachable from Reference > Error Encyclopedia and the footer (refs #41).
+- The first example section is removed from the home page (refs #41).
+- New `Art.Logo`: the Pudu P mark traced from the 192 pixel PNG as vector parts, in two finishes: full colour for the top bar brand (`banners/logo.svg`) and a ghost watermark for the home banner (`banners/logo-ghost.svg`), themed through a mask (refs #41).
+- New `Theme.Home`: the landing frame, banner, three principle columns that stack under 900 pixels, shelves of note cards with a View all link, and the link tile row (refs #41).
+- `Banners` writes both logo files and appends the watermark mask rule; `Art.Pages` no longer lists the home page; the home page has no page hero (refs #41).
+- The banner tint is now the site-wide brand band: the top bar on every page, tinted page heroes, and `--banner-*` tokens replacing `--home-*` (refs #41).
+- Home copy uses SMF's own terms: the banner reads "Pudu State Management" with its lead, and the principle columns are Signal graph, Service layers, and Safe rendering (refs #41).
+- The link-preview card and the README header are the text-free home banner: the light brand tint with the faded P mark, placed as on the home page. The Overview drawing is removed (refs #41).
+
 ## 2026-12-08 — v0.1.2 Pre-release
 
 - The package version is 0.1.2: `Core.Version.VERSION` carries `0.1.2`, and `tools/Smf/Constants` requires `^0.1.2` for a new project (refs #38).
