@@ -25,7 +25,7 @@ name spellings, command and schematic resolution, generated file plans, and doct
 
 The suite holds five tests. Each builds facts from the real modules, the same functions the command calls, and validates them against a schema of named checks built with `Security.schema` and `Security.check`. Every check carries a code and a message. Each test ends with `Validator.validate(&schema, facts).isValid`, so a failed expectation is named by its check.
 
-The name test checks the kebab, Pascal, and camel spellings and four refusals. The resolve test checks labels, aliases, an unknown word, and that no word is shared. The draft test checks the drafted paths with and without tests, and the selector. The plan test checks that existing files are kept unless forced. The doctor test checks healthy, broken, and outside packages. `main` runs the suite, prints each failure, and reports the result.
+The name test checks the kebab, Pascal, and camel spellings and four refusals. The resolve test checks labels, aliases, an unknown word, and that no word is shared. The draft test checks the drafted paths with and without tests, and the selector. It also checks the mirrored page with three facts: `mirrored` that a vault target drafts the page at its path, `grilled` that the page carries a resolved Grill Log, and `signed` that its Signatures block lists the module's exports. The plan test checks that existing files are kept unless forced. The doctor test checks healthy, broken, and outside packages. `main` runs the suite, prints each failure, and reports the result.
 
 ## Negative Logic (Prohibited Paths)
 

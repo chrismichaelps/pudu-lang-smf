@@ -33,6 +33,8 @@ export fn sourceFiles(ws: &Workspace) -> Result[Array[Str], Str]
 
 `locate` tests the current folder for the manifest, then each parent folder, for at most `MAX_MANIFEST_DEPTH` steps, and reads the first manifest it finds. Without one it returns an error naming the manifest. `read` parses the manifest as TOML and reads the package name, the source folder with its default, the root module prefix, and the dependency keys.
 
+`target` builds the Blueprint target for a generated piece. Its `vault` field is true when the folder `<root>/wiki/<source folder>` exists, so a package whose vault mirrors its source folder receives a page for each generated module. A package without that folder gets `vault` false and no page.
+
 `usesFramework` is true when the package is the framework itself or declares it as a dependency. `existsIn` returns a predicate over paths relative to a root. `apply` creates the folder of each writing change and writes its file, returning the number of files written or the first failure. `folders` lists the code folders that exist, and `sourceFiles` lists every Pudu source file in them.
 
 ## Negative Logic (Prohibited Paths)

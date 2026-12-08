@@ -152,7 +152,7 @@ const IGNORED: Array[Str] = [".pudu/", "deps/", "*.o", ".DS_Store"]
 /// @param names project name in every spelling
 /// @returns the drafts, starting with the manifest
 export fn drafts(names: &Names.Names) -> Array[Draft] {
-  let target = Blueprint.Target{prefix: "", source: Constants.DEFAULT_SOURCE, selectorPrefix: Constants.DEFAULT_PREFIX}
+  let target = Blueprint.Target{prefix: "", source: Constants.DEFAULT_SOURCE, selectorPrefix: Constants.DEFAULT_PREFIX, vault: false}
   let welcomeNames = match Names.parse(FIRST_COMPONENT) {
     case Ok(found) => found
     case Err(_) => *names

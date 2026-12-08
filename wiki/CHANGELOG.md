@@ -20,6 +20,7 @@ tags: [changelog]
 - `Smf.Unit.imports`: the formatter's canonical import order, shared by `Sources` and `Project`.
 - `examples/AppLifecycle` rewritten as a storefront booted with `View.bootstrap`.
 - `ViewTest` and a new `AppTest` stability check cover settling, quiet ticks, and services.
+- smf `generate` writes a mirrored vault page for each generated module when the package has a `wiki/<source folder>` vault (`Blueprint.mirrorPage`, `Workspace.target`, `Constants.VAULT_FOLDER`), and `smf new` prints its `next:` hint only when the plan wrote at least one file.
 
 ## 2026-12-07 — Application Lifecycle and the smf Command Line
 

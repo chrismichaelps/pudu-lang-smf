@@ -22,6 +22,9 @@ export const DEFAULT_SOURCE: Str = "src"
 /// Folder generated test suites are written under.
 export const TEST_FOLDER: Str = "test"
 
+/// Folder of a package's mirrored documentation vault; a vault that mirrors the source folder receives a page for every generated module.
+export const VAULT_FOLDER: Str = "wiki"
+
 /// Folders the check, format, and lint commands read, when they exist.
 export const CODE_FOLDERS: Array[Str] = ["src", "test", "tools", "examples", "bench"]
 
