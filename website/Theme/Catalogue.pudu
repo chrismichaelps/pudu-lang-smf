@@ -1,0 +1,116 @@
+/** @Website.Theme.Catalogue — the API catalogue: its filter toolbar, toggle chips, kind tokens coloured from the kind table, and the layer, module, and row layout */
+module Theme.Catalogue
+
+import Std.Web.Style as S
+import Catalogue.Kind as K
+import Theme.Api {DEPRECATED_TONE, STABLE_TONE, UNSTABLE_TONE}
+import Theme.Rule {rule}
+
+/// The catalogue's root.
+const ROOT: Str = ".content .smf-api"
+
+/// A magnifier as a mask: the search field paints it in its hint colour.
+const SEARCH_MARK: Str = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='M15.5 15.5 21 21'/%3E%3C/svg%3E\")"
+
+/// Each status with the tone of its dot and badge.
+const STATUS_TONES: Array[(Str, Str)] = [("stable", STABLE_TONE), ("preview", UNSTABLE_TONE), ("deprecated", DEPRECATED_TONE)]
+
+/// `selector` inside the catalogue.
+fn inside(selector: Str) -> Str { ROOT + " " + selector }
+
+/// The search field and the layer menu, side by side, held at the top while the list scrolls.
+fn toolRules() -> Array[S.Statement] {
+  [
+    rule(ROOT, [("margin", "32px 0 8px")]),
+    rule(inside(".smf-api-tools"), [("position", "sticky"), ("top", "var(--bar-height)"), ("z-index", "2"), ("display", "grid"), ("grid-template-columns", "minmax(0, 1fr) auto"), ("gap", "12px"), ("padding", "12px 0"), ("background", "var(--page-background)")]),
+    rule(inside(".smf-api-search"), [("position", "relative"), ("display", "block")]),
+    rule(inside(".smf-api-search-icon"), [("position", "absolute"), ("top", "50%"), ("left", "16px"), ("width", "18px"), ("height", "18px"), ("transform", "translateY(-50%)"), ("background", "var(--quaternary-contrast)"), ("-webkit-mask", SEARCH_MARK + " center / contain no-repeat"), ("mask", SEARCH_MARK + " center / contain no-repeat"), ("pointer-events", "none")]),
+    rule(inside(".smf-api-search input"), [("box-sizing", "border-box"), ("width", "100%"), ("height", "48px"), ("padding", "0 16px 0 46px"), ("border", "1px solid var(--senary-contrast)"), ("border-radius", "24px"), ("background", "var(--page-background)"), ("color", "var(--primary-contrast)"), ("font", "400 16px/1 var(--font)"), ("transition", "border-color .2s var(--ease), box-shadow .2s var(--ease)")]),
+    rule(inside(".smf-api-search input::placeholder"), [("color", "var(--quaternary-contrast)")]),
+    rule(inside(".smf-api-search input:focus, ") + inside(".smf-api-layers:focus"), [("outline", "none"), ("border-color", "var(--banner-ink)"), ("box-shadow", "0 0 0 3px var(--banner-hover)")]),
+    rule(inside(".smf-api-layers"), [("height", "48px"), ("padding", "0 40px 0 18px"), ("border", "1px solid var(--senary-contrast)"), ("border-radius", "24px"), ("background", "var(--page-background)"), ("color", "var(--primary-contrast)"), ("font", "500 15px/1 var(--font)"), ("cursor", "pointer")])
+  ]
+}
+
+/// The chip rows: a label, then toggles that stay tinted while pressed and fade when switched off.
+fn chipRules() -> Array[S.Statement] {
+  [
+    rule(inside(".smf-api-facets"), [("display", "flex"), ("flex-wrap", "wrap"), ("align-items", "center"), ("gap", "12px 28px"), ("margin", "4px 0 36px")]),
+    rule(inside(".smf-api-facet"), [("display", "flex"), ("flex-wrap", "wrap"), ("align-items", "center"), ("gap", "8px")]),
+    rule(inside(".smf-api-facet-label"), [("margin-right", "4px"), ("color", "var(--tertiary-contrast)"), ("font-size", "13px"), ("font-weight", "500"), ("letter-spacing", ".04em"), ("text-transform", "uppercase")]),
+    rule(inside(".smf-api-chip"), [("display", "inline-flex"), ("align-items", "center"), ("gap", "8px"), ("height", "32px"), ("padding", "0 12px 0 6px"), ("border", "1px solid var(--senary-contrast)"), ("border-radius", "16px"), ("background", "var(--page-background)"), ("color", "var(--secondary-contrast)"), ("font", "500 13px/1 var(--font)"), ("cursor", "pointer"), ("transition", "opacity .2s var(--ease), border-color .2s var(--ease), background-color .2s var(--ease)")]),
+    rule(inside("span.smf-api-chip"), [("cursor", "default")]),
+    rule(inside(".smf-api-chip:hover"), [("border-color", "var(--quinary-contrast)"), ("background", "var(--octonary-contrast)")]),
+    rule(inside(".smf-api-chip:focus-visible"), [("outline", "2px solid var(--banner-ink)"), ("outline-offset", "2px")]),
+    rule(inside(".smf-api-chip[aria-pressed=\"false\"]"), [("opacity", ".45"), ("border-style", "dashed")]),
+    rule(inside(".smf-api-chip[aria-pressed=\"false\"] span:last-child"), [("text-decoration", "line-through")]),
+    rule(inside(".smf-api-dot"), [("width", "10px"), ("height", "10px"), ("margin-left", "6px"), ("border-radius", "50%")]),
+    rule(inside(".smf-api-count"), [("margin", "0 0 0 auto"), ("color", "var(--tertiary-contrast)"), ("font-size", "14px"), ("font-variant-numeric", "tabular-nums")])
+  ]
+}
+
+/// The kind token: a small monospace pill, coloured per kind from the kind table in either theme.
+fn glyphRules() -> Array[S.Statement] {
+  let base = rule(inside(".smf-api-glyph"), [("display", "inline-grid"), ("place-items", "center"), ("box-sizing", "border-box"), ("min-width", "44px"), ("height", "20px"), ("padding", "0 6px"), ("border-radius", "6px"), ("font", "500 11px/1 var(--font-mono)"), ("letter-spacing", ".02em"), ("color", "var(--kind)"), ("background", "color-mix(in srgb, var(--kind) 13%, transparent)"), ("box-shadow", "inset 0 0 0 1px color-mix(in srgb, var(--kind) 28%, transparent)")])
+  let tones = K.KIND_ORDER.map(|k: K.Kind| rule(inside(".smf-api-glyph.is-" + K.kindSpec(k).slug), [("--kind", "light-dark(" + K.kindSpec(k).light + ", " + K.kindSpec(k).dark + ")")]))
+
+  [base].concat(tones)
+}
+
+/// Status dots and badges, in the reference pages' status tones.
+fn statusRules() -> Array[S.Statement] {
+  let base = rule(inside(".smf-api-badge"), [("display", "inline-block"), ("padding", "0 7px"), ("border-radius", "5px"), ("font", "500 11px/18px var(--font)"), ("color", "var(--tone)"), ("background", "color-mix(in srgb, var(--tone) 12%, transparent)")])
+  let tones = STATUS_TONES.map(|t: (Str, Str)| rule(inside(".smf-api-dot.is-" + t[0] + ", ") + inside(".smf-api-badge.is-" + t[0]), [("--tone", t[1])]))
+  let dots = rule(inside(".smf-api-dot"), [("background", "var(--tone)")])
+
+  [base, dots].concat(tones)
+}
+
+/// Layers and modules: a layer heading with its introduction, then each module as a block under a hairline.
+fn groupRules() -> Array[S.Statement] {
+  [
+    rule(inside(".smf-api-group"), [("margin", "0 0 48px")]),
+    rule(inside(".smf-api-group > h2"), [("margin", "0 0 4px"), ("scroll-margin-top", "140px")]),
+    rule(inside(".smf-api-group-note"), [("margin", "0 0 20px"), ("color", "var(--tertiary-contrast)")]),
+    rule(inside(".smf-api-module"), [("padding", "20px 0 8px"), ("border-top", "1px solid var(--senary-contrast)")]),
+    rule(inside(".smf-api-module-head"), [("display", "flex"), ("flex-wrap", "wrap"), ("align-items", "center"), ("gap", "10px")]),
+    rule(inside(".smf-api-module-name"), [("color", "var(--primary-contrast)"), ("font", "500 18px/1.4 var(--font-mono)"), ("text-decoration", "none")]),
+    rule(inside(".smf-api-module-name:hover"), [("color", "var(--banner-ink)")]),
+    rule(inside(".smf-api-module-root"), [("color", "var(--quaternary-contrast)")]),
+    rule(inside(".smf-api-module-note"), [("margin", "4px 0 14px"), ("color", "var(--tertiary-contrast)"), ("font-size", "15px"), ("line-height", "24px")])
+  ]
+}
+
+/// The rows: two columns of name lines with the description beneath, each row lighting up under the pointer.
+fn rowRules() -> Array[S.Statement] {
+  [
+    rule(inside(".smf-api-items"), [("display", "grid"), ("grid-template-columns", "repeat(auto-fill, minmax(320px, 1fr))"), ("gap", "2px 24px"), ("margin", "0"), ("padding", "0"), ("list-style", "none")]),
+    rule(inside(".smf-api-item"), [("margin", "0"), ("padding", "8px 10px"), ("border-radius", "10px"), ("transition", "background-color .2s var(--ease)")]),
+    rule(inside(".smf-api-item:hover"), [("background", "var(--octonary-contrast)")]),
+    rule(ROOT + ".is-empty .smf-api-empty", [("display", "block")]),
+    rule(inside(".smf-api-item[hidden], ") + inside(".smf-api-module[hidden], ") + inside(".smf-api-group[hidden]"), [("display", "none")]),
+    rule(inside(".smf-api-item-head"), [("display", "flex"), ("align-items", "center"), ("gap", "10px"), ("color", "var(--primary-contrast)"), ("text-decoration", "none")]),
+    rule(inside(".smf-api-item-name"), [("padding", "0"), ("background", "none"), ("color", "inherit"), ("font", "500 14.5px/1.4 var(--font-mono)"), ("overflow-wrap", "anywhere")]),
+    rule(inside(".smf-api-item-head:hover .smf-api-item-name"), [("color", "var(--banner-ink)")]),
+    rule(inside(".smf-api-item.is-deprecated .smf-api-item-name"), [("text-decoration", "line-through"), ("text-decoration-color", "color-mix(in srgb, currentColor 45%, transparent)")]),
+    rule(inside(".smf-api-item-note"), [("margin", "4px 0 0 54px"), ("color", "var(--tertiary-contrast)"), ("font-size", "14px"), ("line-height", "21px")]),
+    rule(inside(".smf-api-item-note code"), [("font-size", "12.5px")]),
+    rule(inside(".smf-api-empty"), [("display", "none"), ("margin", "24px 0"), ("padding", "32px"), ("border", "1px dashed var(--senary-contrast)"), ("border-radius", "12px"), ("color", "var(--tertiary-contrast)"), ("text-align", "center")])
+  ]
+}
+
+/// Narrow screens: the toolbar stacks, the count takes its own line, and descriptions align with the token.
+fn responsiveRules() -> Array[S.Statement] {
+  [
+    S.media("(max-width: 640px)", [
+        rule(inside(".smf-api-tools"), [("grid-template-columns", "minmax(0, 1fr)")]),
+        rule(inside(".smf-api-count"), [("flex-basis", "100%"), ("margin", "0")]),
+        rule(inside(".smf-api-item-note"), [("margin-left", "0")])
+      ])
+  ]
+}
+
+/// Every catalogue rule, in cascade order.
+export fn sheet() -> Array[S.Statement] {
+  toolRules().concat(chipRules()).concat(glyphRules()).concat(statusRules()).concat(groupRules()).concat(rowRules()).concat(responsiveRules())
+}

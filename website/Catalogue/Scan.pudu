@@ -1,0 +1,175 @@
+/** @Website.Catalogue.Scan — reads one module's source text into its summary, status, and exported declarations */
+module Catalogue.Scan
+
+import Catalogue.Kind as K
+
+/// One exported declaration: its name, kind, one-line summary, and status.
+export type Entry = { name: Str, kind: K.Kind, summary: Str, status: K.Status }
+
+/// One module: its full name, layer, summary, status, and exported declarations in source order.
+export type Unit = { name: Str, layer: Str, summary: Str, status: K.Status, entries: Array[Entry] }
+
+/// The layer of the package's root module.
+const FACADE: Str = "Facade"
+
+/// Characters that end a declaration's name.
+const NAME_ENDS: Array[Str] = ["[", "(", ":", "=", " ", "\{", "<"]
+
+/// The declaration keywords that are listed, each with the kind it gives before a type body is read.
+const KEYWORDS: Map[Str, K.Kind] = mapOf([("fn", K.Function), ("const", K.Constant), ("trait", K.Trait), ("type", K.Alias)])
+
+/// `text` up to the first of `stops`, or all of it.
+fn cut(text: Str, stops: &Array[Str]) -> Str {
+  var end = text.length()
+
+  for stop in stops {
+    let at = text.indexOf(stop)
+
+    if at >= 0 && at < end { end = at }
+  }
+
+  text.slice(0, end)
+}
+
+/// `text` without `prefix`, trimmed; `text` trimmed when it does not start with it.
+fn drop(text: Str, prefix: Str) -> Str {
+  if text.startsWith(prefix) { text.slice(prefix.length(), text.length()).trim() } else { text.trim() }
+}
+
+/// The summary of a block comment opening at `line`: the text after its tag's dash, without the closing marker.
+fn blockSummary(lines: &Array[Str], line: Int) -> Str {
+  var first = drop(lines[line].trim(), "/**")
+
+  if first == "" && line + 1 < lines.length() { first = drop(lines[line + 1].trim(), "*") }
+
+  let body = cut(first, &["*/"]).trim()
+  let parts = body.split(" — ")
+
+  if parts.length() > 1 { parts.slice(1, parts.length()).join(" — ").trim() } else { body }
+}
+
+/// The index of the line that closes the block comment opening at `line`.
+fn blockEnd(lines: &Array[Str], line: Int) -> Int {
+  var end = line
+
+  while !lines[end].contains("*/") && end + 1 < lines.length() { end = end + 1 }
+
+  end
+}
+
+/// Whether `line` holds a line doc comment.
+fn isLineDoc(line: Str) -> Bool { line.trim().startsWith("///") }
+
+/// The first paragraph of the line doc comments starting at `line`, joined into one line.
+fn lineSummary(lines: &Array[Str], line: Int) -> Str {
+  var words: Array[Str] = []
+  var at = line
+  var open = true
+
+  while open && at < lines.length() && isLineDoc(lines[at]) {
+    let text = drop(lines[at].trim(), "///")
+
+    if text == "" || text.startsWith("@") { open = false } else { words = words.push(text) }
+
+    at = at + 1
+  }
+
+  words.join(" ")
+}
+
+/// The index just past the line doc comments starting at `line`.
+fn lineDocEnd(lines: &Array[Str], line: Int) -> Int {
+  var at = line
+
+  while at < lines.length() && isLineDoc(lines[at]) { at = at + 1 }
+
+  at
+}
+
+/// The status an attribute line sets, or `held` when it sets none.
+fn attributeStatus(line: Str, held: K.Status) -> K.Status {
+  if line.startsWith("@deprecated") { K.Deprecated } else if line.startsWith("@unstable") { K.stricter(held, K.Preview) } else { held }
+}
+
+/// The trimmed line after `line`, or nothing past the end.
+fn nextTrimmed(lines: &Array[Str], line: Int) -> Str {
+  if line + 1 < lines.length() { lines[line + 1].trim() } else { "" }
+}
+
+/// What the type declared at `line` is, read from its body after `=`, which may start on a continuation line.
+fn typeKind(lines: &Array[Str], line: Int) -> K.Kind {
+  let text = lines[line]
+  let eq = text.indexOf("=")
+  let after = if eq >= 0 { text.slice(eq + 1, text.length()).trim() } else { "" }
+  let next = nextTrimmed(lines, line)
+  let third = nextTrimmed(lines, line + 1)
+  let body = if after != "" { after } else { drop(drop(next, "="), "|") }
+  let variants = body.contains(" | ") || next.startsWith("|") || third.startsWith("|")
+
+  if body.startsWith("\{") { K.Record } else if body.startsWith("fn") { K.Alias } else if variants { K.Union } else { K.Alias }
+}
+
+/// The declaration exported at `line`, when it is one the catalogue lists.
+fn declaration(lines: &Array[Str], line: Int, summary: Str, status: K.Status) -> Option[Entry] {
+  let rest = drop(lines[line], "export")
+  let keyword = cut(rest, &[" "])
+
+  let kind = KEYWORDS.get(keyword) ?
+  let name = cut(drop(rest, keyword), &NAME_ENDS)
+  let resolved = if kind == K.Alias { typeKind(lines, line) } else { kind }
+
+  Some(Entry{name: name, kind: resolved, summary: summary, status: status})
+}
+
+/// The layer of the module named `name`: its second segment, or the facade for the root module.
+export fn layerOf(name: Str) -> Str {
+  let parts = name.split(".")
+
+  if parts.length() > 1 { parts[1] } else { FACADE }
+}
+
+/// Reads one module's source text. Doc comments and attributes carry forward over blank lines to the next declaration; any other line drops them.
+export fn scan(text: Str) -> Unit {
+  let lines = text.lines()
+  var unit = Unit{name: "", layer: "", summary: "", status: K.Stable, entries: []}
+  var summary = ""
+  var status = K.Stable
+  var at = 0
+
+  while at < lines.length() {
+    let line = lines[at]
+    let trimmed = line.trim()
+
+    if trimmed.startsWith("/**") {
+      summary = blockSummary(&lines, at)
+      at = blockEnd(&lines, at) + 1
+    } else if isLineDoc(line) {
+      summary = lineSummary(&lines, at)
+      at = lineDocEnd(&lines, at)
+    } else {
+      if trimmed.startsWith("@") {
+        status = attributeStatus(trimmed, status)
+      } else if line.startsWith("module ") {
+        let name = drop(line, "module")
+
+        unit = Unit{name: name, layer: layerOf(name), summary: summary, status: status, entries: []}
+        summary = ""
+        status = K.Stable
+      } else if trimmed != "" {
+        if line.startsWith("export ") {
+          match declaration(&lines, at, summary, K.stricter(unit.status, status)) {
+            case Some(entry) => { unit = Unit{name: unit.name, layer: unit.layer, summary: unit.summary, status: unit.status, entries: unit.entries.push(entry)} }
+            case None => {}
+          }
+        }
+
+        summary = ""
+        status = K.Stable
+      }
+
+      at = at + 1
+    }
+  }
+
+  unit
+}

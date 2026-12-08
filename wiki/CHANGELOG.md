@@ -5,6 +5,12 @@ tags: [changelog]
 
 # Changelog
 
+## 2026-12-08 — API Catalogue
+
+- The per-layer API tables are replaced by one generated, filterable API catalogue at `website/docs/reference/api.md`. The catalogue lists every exported declaration with its kind token, its status, and a one-line description, and is filtered by search text, layer, kind chips, and status chips (refs #43).
+- New `Catalogue.Scan` reads each module's leading summary and each exported declaration's summary, status, and kind from the source; `Catalogue.Kind` holds the kind and status factory tables; `Catalogue.Render` builds the markup; `Catalogue` writes the page, and `website/build.sh` runs it before docgen (refs #43).
+- New `Theme.Catalogue` styles the catalogue; its kind token colours come from the `KINDS` table through `light-dark()`. `Styles` adds the sheet after `Theme.Api`, and the script filters the rows with `applyApiFilter` (refs #43).
+
 ## 2026-12-08 — Landing Home Page
 
 - The home page uses a landing layout (`_layout: landing`) with a full-width tinted banner and a centred title and lead. The layout has no section navigation, contents rail, or breadcrumb (refs #41).

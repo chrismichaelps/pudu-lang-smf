@@ -1,4 +1,4 @@
-/** @Website.Scripts — generates website/template/public/main.js: navigation progress, the sliding section navigation, the search dialog, smooth anchors, and the back-to-top link */
+/** @Website.Scripts — generates website/template/public/main.js: navigation progress, the sliding section navigation, the search dialog, smooth anchors, the back-to-top link, and the API catalogue filter */
 module Scripts
 
 import Std.Io as Io
@@ -177,6 +177,128 @@ fn currentYear() -> Js.Stmt {
     ])
 }
 
+/// The API catalogue's root.
+const API_ROOT: Str = ".smf-api"
+
+/// The catalogue filter field's hint.
+const API_HINT: Str = "Filter by name or description"
+
+/// Adds one to the counter `name`.
+fn bump(name: Str) -> Js.Stmt { Js.exprStmt(Js.update("++", Js.ident(name), false)) }
+
+/// The class at `at` of an element: the catalogue keeps a row's kind and status, and a chip's value, there.
+fn classAt(target: Js.Expr, at: Int) -> Js.Expr { Js.index(Js.prop(target, "classList"), Js.num(at)) }
+
+/// A new element of `tag` with class `name`.
+fn element(binding: Str, tag: Str, name: Str) -> Array[Js.Stmt] {
+  [Js.constDecl(binding, Js.createEl(tag)), Js.assign(Js.prop(Js.ident(binding), "className"), Js.str(name))]
+}
+
+/// Fills the catalogue toolbar with the search field and a layer menu read from the layer headings, and turns each chip into a pressed toggle button.
+fn apiMount() -> Js.Stmt {
+  let root = Js.ident("root")
+  let input = Js.ident("input")
+  let layers = Js.ident("layers")
+  let mark = Js.ident("mark")
+  let chip = Js.ident("chip")
+  let heading = Js.prop(Js.ident("heading"), "textContent")
+  let field = element("search", "label", "smf-api-search").concat(element("icon", "span", "smf-api-search-icon")).concat(element("input", "input", ""))
+  let menu = element("layers", "select", "smf-api-layers")
+  let chips = Js.forOfLoop("mark", Js.queryAll(root, "span.smf-api-chip"), element("chip", "button", "").concat([
+        Js.assign(Js.prop(chip, "type"), Js.str("button")),
+        Js.assign(Js.prop(chip, "className"), Js.prop(mark, "className")),
+        Js.setAttr(chip, "aria-pressed", Js.str("true")),
+        Js.exprStmt(Js.method(chip, "append", [Js.spread(Js.prop(mark, "childNodes"))])),
+        Js.exprStmt(Js.method(mark, "replaceWith", [chip]))
+      ]))
+
+  Rt.fnDecl("mountApi", [], [Js.constDecl("root", Js.query(doc(), API_ROOT)), Js.ifStmt(Js.notExpr(root), [Js.returnStmt(None)])].concat(field).concat([
+        Js.setAttr(Js.ident("icon"), "aria-hidden", Js.str("true")),
+        Js.assign(Js.prop(input, "type"), Js.str("search")),
+        Js.assign(Js.prop(input, "placeholder"), Js.str(API_HINT)),
+        Js.setAttr(input, "aria-label", Js.str(API_HINT)),
+        Js.setAttr(input, "autocomplete", Js.str("off")),
+        Js.assign(Js.prop(input, "spellcheck"), Js.litBool(false)),
+        Js.exprStmt(Js.method(Js.ident("search"), "append", [Js.ident("icon"), input]))
+      ]).concat(menu).concat([
+        Js.setAttr(layers, "aria-label", Js.str("Layer")),
+        Js.exprStmt(Js.method(layers, "add", [Js.newExpr("Option", [Js.str("All layers"), Js.str("")])])),
+        Js.forOfLoop("heading", Js.queryAll(root, ".smf-api-group > h2"), [Js.exprStmt(Js.method(layers, "add", [Js.newExpr("Option", [heading, heading])]))]),
+        Js.exprStmt(Js.method(Js.query(root, ".smf-api-tools"), "append", [Js.ident("search"), layers])),
+        chips,
+        Js.setAttr(Js.query(root, ".smf-api-count"), "aria-live", Js.str("polite"))
+      ]))
+}
+
+/// Shows the catalogue rows that match the filter text, the chosen layer, and the kinds and statuses still switched on; hides modules and layers left empty, and updates the count.
+fn apiFilter() -> Js.Stmt {
+  let root = Js.ident("root")
+  let item = Js.ident("item")
+  let off = Js.ident("off")
+  let shown = Js.ident("shown")
+  let total = Js.ident("total")
+  let layer = Js.ident("layer")
+  let input = Js.ident("input")
+  let term = Js.method(Js.method(Js.getValue(input), "trim", []), "toLowerCase", [])
+  let open = Js.binOp("||", Js.binOp("===", layer, Js.str("")), Js.binOp("===", Js.prop(Js.query(Js.ident("group"), "h2"), "textContent"), layer))
+  let words = Js.method(Js.binOp("+", Js.binOp("+", Js.ident("owner"), Js.str(" ")), Js.prop(item, "textContent")), "toLowerCase", [])
+  let fits = Js.binOp("&&", Js.binOp("&&", Js.binOp("&&", Js.ident("open"), Js.notExpr(Js.method(off, "has", [classAt(item, 1)]))), Js.notExpr(Js.method(off, "has", [classAt(item, 2)]))), Js.method(words, "includes", [Js.ident("term")]))
+  let rows = Js.forOfLoop("item", Js.queryAll(Js.ident("mod"), ".smf-api-item"), [
+      Js.constDecl("fits", fits),
+      Js.assign(Js.prop(item, "hidden"), Js.notExpr(Js.ident("fits"))),
+      Js.ifStmt(Js.ident("fits"), [bump("inModule")])
+    ])
+  let modules = Js.forOfLoop("mod", Js.queryAll(Js.ident("group"), ".smf-api-module"), [
+      Js.constDecl("owner", Js.prop(Js.query(Js.ident("mod"), ".smf-api-module-name"), "textContent")),
+      Js.letDecl("inModule", Js.num(0)),
+      rows,
+      Js.assign(Js.prop(Js.ident("mod"), "hidden"), Js.binOp("===", Js.ident("inModule"), Js.num(0))),
+      Js.exprStmt(Js.assignOp("+=", Js.ident("inGroup"), Js.ident("inModule")))
+    ])
+  let groups = Js.forOfLoop("group", Js.queryAll(root, ".smf-api-group"), [
+      Js.constDecl("open", open),
+      Js.letDecl("inGroup", Js.num(0)),
+      modules,
+      Js.assign(Js.prop(Js.ident("group"), "hidden"), Js.binOp("===", Js.ident("inGroup"), Js.num(0))),
+      Js.exprStmt(Js.assignOp("+=", shown, Js.ident("inGroup")))
+    ])
+  let count = Js.ternary(Js.binOp("===", shown, total), Js.binOp("+", total, Js.str(" declarations")), Js.binOp("+", Js.binOp("+", Js.binOp("+", shown, Js.str(" of ")), total), Js.str(" declarations")))
+
+  Rt.fnDecl("applyApiFilter", [], [
+      Js.constDecl("root", Js.query(doc(), API_ROOT)),
+      Js.ifStmt(Js.notExpr(root), [Js.returnStmt(None)]),
+      Js.constDecl("input", Js.query(root, ".smf-api-search input")),
+      Js.ifStmt(Js.notExpr(input), [Js.returnStmt(None)]),
+      Js.constDecl("term", term),
+      Js.constDecl("layer", Js.getValue(Js.query(root, ".smf-api-layers"))),
+      Js.constDecl("off", Js.newExpr("Set", [])),
+      Js.forOfLoop("chip", Js.queryAll(root, ".smf-api-chip[aria-pressed='false']"), [Js.exprStmt(Js.method(off, "add", [classAt(Js.ident("chip"), 1)]))]),
+      Js.letDecl("shown", Js.num(0)),
+      groups,
+      Js.constDecl("total", Js.prop(Js.queryAll(root, ".smf-api-item"), "length")),
+      Js.setText(Js.query(root, ".smf-api-count"), count),
+      Js.exprStmt(Js.method(Js.prop(root, "classList"), "toggle", [Js.str("is-empty"), Js.binOp("===", shown, Js.num(0))]))
+    ])
+}
+
+/// Switches a catalogue chip on or off, then filters again.
+fn apiClick() -> Js.Stmt {
+  let chip = Js.ident("chip")
+  let pressed = Js.binOp("===", Js.getAttr(chip, "aria-pressed"), Js.str("false"))
+
+  Rt.fnDecl("onApiClick", ["ev"], [
+      Js.constDecl("chip", Js.closest(Js.prop(Js.ident("ev"), "target"), "button.smf-api-chip")),
+      Js.ifStmt(Js.notExpr(chip), [Js.returnStmt(None)]),
+      Js.setAttr(chip, "aria-pressed", Js.ternary(pressed, Js.str("true"), Js.str("false"))),
+      Js.exprStmt(Js.call(Js.ident("applyApiFilter"), []))
+    ])
+}
+
+/// Filters again when the catalogue's search text or layer changes.
+fn apiInput() -> Js.Stmt {
+  Rt.fnDecl("onApiInput", ["ev"], [Js.ifStmt(Js.closest(Js.prop(Js.ident("ev"), "target"), API_ROOT), [Js.exprStmt(Js.call(Js.ident("applyApiFilter"), []))])])
+}
+
 /// Registers a named handler for an event on a target.
 fn listen(target: Js.Expr, event: Str, handler: Str) -> Js.Stmt {
   Js.exprStmt(Js.method(target, "addEventListener", [Js.str(event), Js.ident(handler)]))
@@ -194,14 +316,22 @@ fn siteProgram() -> Js.Program {
       navigationSlide(),
       backToTop(),
       currentYear(),
+      apiMount(),
+      apiFilter(),
+      apiClick(),
+      apiInput(),
       listen(doc(), "click", "onAnchorClick"),
       listen(doc(), "click", "onNavigationClick"),
       listen(doc(), "click", "onSearchClick"),
       listen(doc(), "click", "onGroupClick"),
+      listen(doc(), "click", "onApiClick"),
+      listen(doc(), "input", "onApiInput"),
+      listen(doc(), "change", "onApiInput"),
       listen(doc(), "keydown", "onSearchKey"),
       listen(win(), "pageshow", "onPageShow"),
       listen(doc(), "DOMContentLoaded", "mountBackToTop"),
-      listen(doc(), "DOMContentLoaded", "mountCurrentYear")
+      listen(doc(), "DOMContentLoaded", "mountCurrentYear"),
+      listen(doc(), "DOMContentLoaded", "mountApi")
     ])
 }
 

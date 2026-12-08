@@ -85,3 +85,8 @@ Doc comments carry plain `@` tags that `pudu doc` preserves verbatim and IDE hov
 [[src/PuduLangSmf/Core/Fault]]
 [[src/PuduLangSmf/Web/NavFault]]
 [[src/PuduLangSmf/Constants/ErrorCatalog]]
+[[src/website/Catalogue]]
+[[src/website/Catalogue/Kind]]
+[[src/website/Catalogue/Scan]]
+[[src/website/Catalogue/Render]]
+[[src/website/Theme/Catalogue]]

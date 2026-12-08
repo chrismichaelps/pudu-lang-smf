@@ -1,0 +1,57 @@
+/** @Website.Catalogue — generates website/docs/reference/api.md: every exported declaration of the package, grouped by layer and module, with its kind, status, and one-line description from the source */
+module Catalogue
+
+import Std.Fs as Fs
+import Std.Io as Io
+import Catalogue.Render as Render
+import Catalogue.Scan as Scan
+
+/// The package sources, relative to the repository root.
+const SOURCES: Str = "src"
+
+/// Output path of the generated page.
+const OUT: Str = "website/docs/reference/api.md"
+
+/// The page's front matter and introduction, ahead of the catalogue.
+const HEAD: Str = "---\ntitle: API Reference\ndescription: Every public function, constant, type, and trait of Pudu SMF, grouped by layer and module, with a filter by name, layer, kind, and status.\n---\n\nThis page lists every public declaration in the package, generated from the doc comments in the source. Each row names a function, constant, record, union, alias, or trait, marks its kind with a coloured token, and gives its one-line description. Filter by name or description, narrow to one layer, or switch kinds and statuses off to find what you need. Every name links to its full entry.\n\nThe facade module `PuduLangSmf` re-exports the common entry points, such as `createEnvironment`, and the layer helpers that build a service graph. Most applications import the facade alone and reach for a layer module only when they need a lower-level piece.\n\n"
+
+/// The links that follow the catalogue.
+const TAIL: Str = "\n\n## Next steps\n\n- [Signals and reactivity](../guide/signals.md) introduces the primitives in the Signals layer.\n- [Components](../guide/components.md) describes the modules in the Web layer.\n- [Dependency injection](../guide/di.md) covers the Di layer.\n- [Testing](../guide/testing.md) describes the Testing layer.\n- [CLI](cli.md) lists the commands for checking and running a project.\n"
+
+/// Scans every module under the sources, in path order.
+fn units() -> Result[Array[Scan.Unit], Str] {
+  match Fs.walkDir(SOURCES, -1) {
+    case Ok(entries) => {
+      var out: Array[Scan.Unit] = []
+
+      for entry in entries {
+        if !entry.isDirectory && entry.path.endsWith(".pudu") {
+          match readFile(entry.path) {
+            case Ok(text) => { out = out.push(Scan.scan(text)) }
+            case Err(msg) => { return Err(entry.path + ": " + msg) }
+          }
+        }
+      }
+
+      Ok(out)
+    }
+    case Err(_) => Err("cannot walk " + SOURCES)
+  }
+}
+
+/// Emits website/docs/reference/api.md.
+fn main() -> Int {
+  let written = match units() {
+    case Ok(found) => writeFile(OUT, HEAD + Render.catalogue(&found) + TAIL)
+    case Err(msg) => Err(msg)
+  }
+
+  match written {
+    case Ok(_) => 0
+    case Err(msg) => {
+      let _ = Io.writeErrorLine("website/Catalogue.pudu: " + msg)
+
+      1
+    }
+  }
+}
