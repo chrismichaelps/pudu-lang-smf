@@ -1,0 +1,72 @@
+/** @Tools.Smf.Toolchain — runs the compiler's own commands for the package and reads the compiler's version */
+module Smf.Toolchain
+
+import Std.Io as Io
+import Std.Process as Process
+import PuduLangSmf.Core.Version as Version
+import Smf.Constants as Constants
+
+/** @Tools.Smf.Toolchain.Step — one compiler command and the name it is reported under
+ *
+ * @field label     name printed when the step starts and when it fails
+ * @field arguments arguments given to the compiler
+ */
+
+export type Step = { label: Str, arguments: Array[Str] }
+
+/// Writes captured text through, unless it is empty.
+fn echo(text: Str, error: Bool) -> () {
+  if text.trim().isEmpty() { return () }
+
+  let _ = if error { Io.writeErrorLine(text.trim()) } else { Io.writeLine(text.trim()) }
+}
+
+/// Runs one step, passing its output through.
+///
+/// @param step compiler command to run
+/// @returns `true` when the compiler exited with status zero
+export fn run(step: &Step) -> Bool {
+  let _ = Io.writeLine("{Constants.PROGRAM}: {step.label}")
+
+  match Process.run(Constants.COMPILER, &step.arguments) {
+    case Err(reason) => {
+      let _ = Io.writeErrorLine("{Constants.PROGRAM}: {step.label} could not start: {reason}")
+
+      false
+    }
+    case Ok(finished) => {
+      echo(finished.output, false)
+      echo(finished.errors, true)
+
+      if finished.status != 0 { let _ = Io.writeErrorLine("{Constants.PROGRAM}: {step.label} failed with status {finished.status}") }
+
+      finished.status == 0
+    }
+  }
+}
+
+/// Runs steps in order, stopping at the first that fails.
+///
+/// @param steps compiler commands to run
+/// @returns the label of the step that failed, or `None` when every step passed
+export fn runAll(steps: &Array[Step]) -> Option[Str] {
+  for step in steps {
+    if !run(&step) { return Some(step.label) }
+  }
+
+  None
+}
+
+/// The version of the compiler on the path.
+///
+/// @returns the parsed version, or `None` when no compiler answered or its answer did not parse
+export fn compilerVersion() -> Option[Version.Version] {
+  match Process.output(Constants.COMPILER, &["version"]) {
+    case Ok(answer) => {
+      let words = answer.trim().split(" ")
+
+      Version.parse(words[words.length() - 1])
+    }
+    case Err(_) => None
+  }
+}

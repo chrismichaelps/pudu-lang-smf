@@ -85,3 +85,4 @@ A `Provider` is an erased recipe; `buildLayer` calls its `bind` once per layer, 
 [[src/PuduLangSmf/Web/Route]]
 [[src/PuduLangSmf/Web/Router]]
 [[src/PuduLangSmf]]
+[[src/tools/Smf/Sources]]

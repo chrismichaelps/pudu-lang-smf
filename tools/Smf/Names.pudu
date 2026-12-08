@@ -1,0 +1,83 @@
+/** @Tools.Smf.Names — turns a name as typed into the spellings generated code needs: kebab for selectors and files, Pascal for modules and types, camel for values */
+module Smf.Names
+
+import Std.Set as Set
+
+/** @Tools.Smf.Names.Names — one name in every spelling
+ *
+ * @field words  lowercase words the name is made of
+ * @field kebab  words joined by hyphens: `user-card`
+ * @field pascal words capitalized and joined: `UserCard`
+ * @field camel  Pascal with a lowercase first letter: `userCard`
+ */
+
+export type Names = { words: Array[Str], kebab: Str, pascal: Str, camel: Str }
+
+/// Words that cannot name a generated value, because they are reserved in Pudu.
+const RESERVED: Set[Str] = #{
+  "case", "const", "else", "export", "false", "fn", "for", "if", "impl", "import", "in", "let",
+  "match", "module", "return", "self", "trait", "true", "type", "var", "while"
+}
+
+/// Characters that separate words when typed.
+const SEPARATORS: Set[Char] = #{'-', '_', ' ', '.'}
+
+/// Whether a character is an ASCII lowercase letter.
+fn isLower(c: Char) -> Bool { c >= 'a' && c <= 'z' }
+
+/// Whether a character is an ASCII uppercase letter.
+fn isUpper(c: Char) -> Bool { c >= 'A' && c <= 'Z' }
+
+/// Whether a character is an ASCII digit.
+fn isDigit(c: Char) -> Bool { c >= '0' && c <= '9' }
+
+/// Splits typed text into lowercase words at separators and at each lowercase-or-digit to uppercase step.
+fn split(raw: Str) -> Result[Array[Str], Str] {
+  var words: Array[Str] = []
+  var current = ""
+  var previous = ' '
+
+  for c in raw.chars() {
+    if SEPARATORS.contains(c) {
+      if !current.isEmpty() { words = words.push(current) }
+      current = ""
+    } else if isUpper(c) {
+      if (isLower(previous) || isDigit(previous)) && !current.isEmpty() {
+        words = words.push(current)
+        current = ""
+      }
+      current = current + c.toText().toLower()
+    } else if isLower(c) || isDigit(c) {
+      current = current + c.toText()
+    } else {
+      return Err("'" + raw + "' contains '" + c.toText() + "'; use letters, digits, hyphens, or underscores")
+    }
+
+    previous = c
+  }
+
+  if !current.isEmpty() { words = words.push(current) }
+
+  Ok(words)
+}
+
+/// A word with its first letter uppercased.
+fn capitalized(word: Str) -> Str { word.take(1).toUpper() + word.drop(1) }
+
+/// Every spelling of a typed name, or why it cannot name generated code.
+///
+/// @param raw name as typed, in any of kebab, snake, camel, or Pascal case
+/// @returns the name's spellings, or a message naming the problem
+export fn parse(raw: Str) -> Result[Names, Str] {
+  let words = split(raw.trim()) ?
+
+  if words.length() == 0 { return Err("a name is required") }
+  if !isLower(words[0].chars()[0]) { return Err("'" + raw + "' must start with a letter") }
+
+  let pascal = words.map(capitalized).join("")
+  let camel = words[0] + words.slice(1, words.length()).map(capitalized).join("")
+
+  if RESERVED.contains(camel) { return Err("'" + raw + "' is a reserved word in Pudu") }
+
+  Ok(Names{words: words, kebab: words.join("-"), pascal: pascal, camel: camel})
+}

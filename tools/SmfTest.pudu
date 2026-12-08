@@ -1,0 +1,247 @@
+/** @Tools.SmfTest.Suite — name spellings, command and schematic resolution, generated file plans, and doctor findings of the smf command line */
+module SmfTest
+
+import Std.Io as Io
+import Std.List as List
+import Std.Test as Test
+import PuduLangSmf.Core.Security as Security
+import PuduLangSmf.Core.Version as Version
+import PuduLangSmf.Testing.Fixtures as Fixtures
+import PuduLangValidator.Validator as Validator
+import Smf.Blueprint as Blueprint
+import Smf.Command as Command
+import Smf.Doctor as Doctor
+import Smf.Names as Names
+import Smf.Plan as Plan
+
+/** @Tools.SmfTest.NameFacts — spellings of names typed in several cases, and the refusals of unusable names */
+type NameFacts = { kebab: Array[Str], pascal: Str, camel: Str, refused: Array[Bool] }
+
+/** @Tools.SmfTest.ResolveFacts — commands and schematics resolved from labels, aliases, and unknown words */
+type ResolveFacts = { commands: Array[Option[Command.Command]], schematics: Array[Option[Blueprint.Schematic]], unknown: Bool, uniqueWords: Bool }
+
+/** @Tools.SmfTest.DraftFacts — paths drafted for a component with and without tests, and its selector */
+type DraftFacts = { paths: Array[Str], untested: Array[Str], selector: Str, named: Bool }
+
+/** @Tools.SmfTest.PlanFacts — planned changes against existing files, with and without force */
+type PlanFacts = { lines: Array[Str], forced: Array[Str], writes: Int, keeps: Bool }
+
+/** @Tools.SmfTest.DoctorFacts — findings for a healthy package, a package missing pieces, and a folder without a manifest */
+type DoctorFacts = { healthy: Array[Str], broken: Array[Str], outside: Array[Str], healthyFails: Bool, brokenFails: Bool }
+
+/// The spellings of a parsed name, or an empty spelling when it does not parse.
+fn spelled(raw: Str) -> Names.Names {
+  match Names.parse(raw) {
+    case Ok(names) => names
+    case Err(_) => Names.Names{words: [], kebab: "", pascal: "", camel: ""}
+  }
+}
+
+/// Whether a typed name is refused.
+fn refused(raw: Str) -> Bool {
+  match Names.parse(raw) {
+    case Ok(_) => false
+    case Err(_) => true
+  }
+}
+
+/// Name facts over kebab, snake, camel, Pascal, and spaced input, and four unusable names.
+fn nameFacts() -> NameFacts {
+  let typed = ["user-card", "user_card", "userCard", "UserCard", " user card "]
+  let names = spelled("orderLine2Item")
+
+  NameFacts {
+    kebab: typed.map(|raw: Str| spelled(raw).kebab),
+    pascal: names.pascal,
+    camel: names.camel,
+    refused: ["", "2fast", "user/card", "match"].map(refused)
+  }
+}
+
+/// Every label and alias of the commands and schematics, in table order.
+fn words() -> Array[Str] {
+  let commands = Command.COMMAND_ORDER.map(|c: Command.Command| [Command.commandSpec(c).label].concat(Command.commandSpec(c).aliases))
+  let schematics = Blueprint.SCHEMATIC_ORDER.map(|s: Blueprint.Schematic| [Blueprint.schematicSpec(s).label].concat(Blueprint.schematicSpec(s).aliases))
+
+  let groups = commands.concat(schematics)
+
+  List.flatten(&groups)
+}
+
+/// Whether no word appears twice.
+fn distinct(all: &Array[Str]) -> Bool {
+  var seen: Set[Str] = #{}
+
+  for word in *all {
+    if seen.contains(word) { return false }
+    seen = seen.insert(word)
+  }
+
+  true
+}
+
+/// Resolution facts for labels, aliases, and an unknown word.
+fn resolveFacts() -> ResolveFacts {
+  let all = words()
+
+  ResolveFacts {
+    commands: ["generate", "g", "new", "n", "doctor"].map(Command.resolve),
+    schematics: ["component", "c", "store", "resource"].map(Blueprint.resolve),
+    unknown: Command.resolve("deploy") == None,
+    uniqueWords: distinct(&all)
+  }
+}
+
+/// The target every draft test generates into.
+fn target() -> Blueprint.Target { Blueprint.Target{prefix: "Shop", source: "src", selectorPrefix: "app"} }
+
+/// Draft facts for a component named `user-card`.
+fn draftFacts() -> DraftFacts {
+  let names = spelled("user-card")
+  let place = target()
+  let tested = Blueprint.drafts(Blueprint.Component, &place, &names, true)
+  let untested = Blueprint.drafts(Blueprint.Component, &place, &names, false)
+  let unit = Blueprint.unitOf(Blueprint.Component, &place, &names)
+
+  DraftFacts {
+    paths: tested.map(|d: Plan.Draft| d.path),
+    untested: untested.map(|d: Plan.Draft| d.path),
+    selector: unit.selector,
+    named: tested[0].content.contains("module Shop.Components.UserCard")
+  }
+}
+
+/// Whether a path is one of the files already on disk.
+fn onDisk(path: &Str) -> Bool { *path == "src/A.pudu" }
+
+/// Plan facts for two drafts where the first path already exists.
+fn planFacts() -> PlanFacts {
+  let drafts = [Plan.Draft{path: "src/A.pudu", content: "old"}, Plan.Draft{path: "src/B.pudu", content: "fresh"}]
+  let kept = Plan.plan(&drafts, onDisk, false)
+  let forced = Plan.plan(&drafts, onDisk, true)
+
+  PlanFacts {
+    lines: kept.map(|c: Plan.FileChange| Plan.line(&c)),
+    forced: forced.map(|c: Plan.FileChange| Plan.line(&c)),
+    writes: Plan.writing(&kept).length(),
+    keeps: Plan.keepsAny(&kept)
+  }
+}
+
+/// The severity labels of judged facts, without their column padding.
+fn severities(facts: Doctor.Facts) -> Array[Str] {
+  let findings = Doctor.diagnose(&facts)
+
+  findings.map(|f: Doctor.Finding| Doctor.severitySpec(f.severity).label.trim())
+}
+
+/// Doctor facts for three packages.
+fn doctorFacts() -> DoctorFacts {
+  let healthy = Doctor.Facts{compiler: Version.parse("0.1.4"), manifest: true, framework: true, sourceFolder: true}
+  let broken = Doctor.Facts{compiler: Version.parse("0.2.1"), manifest: true, framework: false, sourceFolder: false}
+  let outside = Doctor.Facts{compiler: None, manifest: false, framework: false, sourceFolder: false}
+  let healthyFindings = Doctor.diagnose(&healthy)
+  let brokenFindings = Doctor.diagnose(&broken)
+
+  DoctorFacts {
+    healthy: severities(healthy),
+    broken: severities(broken),
+    outside: severities(outside),
+    healthyFails: Doctor.failed(&healthyFindings),
+    brokenFails: Doctor.failed(&brokenFindings)
+  }
+}
+
+/// Name spellings and refusals.
+fn nameSchema() -> Validator.Validator[NameFacts] {
+  Security.schema([
+      Security.check("kebab", |f: NameFacts| f.kebab, |k: Array[Str]| k == ["user-card", "user-card", "user-card", "user-card", "user-card"], "OneSpelling", "Every case of one name must spell the same kebab name."),
+      Security.check("pascal", |f: NameFacts| f.pascal, |p: Str| p == "OrderLine2Item", "PascalHumps", "A digit followed by an uppercase letter must start a new word."),
+      Security.check("camel", |f: NameFacts| f.camel, |c: Str| c == "orderLine2Item", "CamelKept", "The camel spelling must round-trip."),
+      Security.check("refused", |f: NameFacts| f.refused, |r: Array[Bool]| r == [true, true, true, true], "Unusable", "Empty, digit-led, punctuated, and reserved names must be refused.")
+    ])
+}
+
+/// Command and schematic resolution.
+fn resolveSchema() -> Validator.Validator[ResolveFacts] {
+  Security.schema([
+      Security.check("commands", |f: ResolveFacts| f.commands, |c: Array[Option[Command.Command]]| c == [Some(Command.Generate), Some(Command.Generate), Some(Command.New), Some(Command.New), Some(Command.Doctor)], "CommandWords", "Labels and aliases must resolve to their command."),
+      Security.check("schematics", |f: ResolveFacts| f.schematics, |s: Array[Option[Blueprint.Schematic]]| s == [Some(Blueprint.Component), Some(Blueprint.Component), Some(Blueprint.Store), Some(Blueprint.Resource)], "SchematicWords", "Labels and aliases must resolve to their schematic."),
+      Security.check("unknown", |f: ResolveFacts| f.unknown, Fixtures.holds, "UnknownCommand", "An unknown word must resolve to nothing."),
+      Security.check("uniqueWords", |f: ResolveFacts| f.uniqueWords, Fixtures.holds, "UniqueWords", "No label or alias may be shared.")
+    ])
+}
+
+/// Drafted component files.
+fn draftSchema() -> Validator.Validator[DraftFacts] {
+  Security.schema([
+      Security.check("paths", |f: DraftFacts| f.paths, |p: Array[Str]| p == ["src/Shop/Components/UserCard.pudu", "test/Shop/Components/UserCardTest.pudu"], "DraftPaths", "A component must draft its module and its test suite."),
+      Security.check("untested", |f: DraftFacts| f.untested, |p: Array[Str]| p == ["src/Shop/Components/UserCard.pudu"], "SkipTests", "Skipping tests must draft the module alone."),
+      Security.check("selector", |f: DraftFacts| f.selector, |s: Str| s == "app-user-card", "Selector", "The selector must join the prefix and the kebab name."),
+      Security.check("named", |f: DraftFacts| f.named, Fixtures.holds, "ModuleNamed", "The module must be named after its path.")
+    ])
+}
+
+/// Planned changes.
+fn planSchema() -> Validator.Validator[PlanFacts] {
+  Security.schema([
+      Security.check("lines", |f: PlanFacts| f.lines, |l: Array[Str]| l == ["SKIP src/A.pudu (exists)", "CREATE src/B.pudu (5 bytes)"], "KeepExisting", "Without force an existing file must be skipped."),
+      Security.check("forced", |f: PlanFacts| f.forced, |l: Array[Str]| l == ["UPDATE src/A.pudu (3 bytes)", "CREATE src/B.pudu (5 bytes)"], "ForceOverwrites", "With force an existing file must be overwritten."),
+      Security.check("writes", |f: PlanFacts| f.writes, |n: Int| n == 1, "WritesCounted", "Only the created file must be written."),
+      Security.check("keeps", |f: PlanFacts| f.keeps, Fixtures.holds, "KeepReported", "A skipped file must be reported.")
+    ])
+}
+
+/// Doctor findings.
+fn doctorSchema() -> Validator.Validator[DoctorFacts] {
+  Security.schema([
+      Security.check("healthy", |f: DoctorFacts| f.healthy, |s: Array[Str]| s == ["ok", "ok", "ok", "ok"], "HealthyPasses", "A supported compiler inside a complete package must pass every check."),
+      Security.check("broken", |f: DoctorFacts| f.broken, |s: Array[Str]| s == ["fail", "ok", "fail", "fail"], "BrokenFails", "An unsupported compiler, a missing dependency, and a missing source folder must fail."),
+      Security.check("outside", |f: DoctorFacts| f.outside, |s: Array[Str]| s == ["fail", "warn"], "OutsideWarns", "Outside a package only the compiler and the missing manifest are judged."),
+      Security.check("healthyFails", |f: DoctorFacts| f.healthyFails, Fixtures.fails, "HealthyExit", "A healthy package must not fail the doctor."),
+      Security.check("brokenFails", |f: DoctorFacts| f.brokenFails, Fixtures.holds, "BrokenExit", "A broken package must fail the doctor.")
+    ])
+}
+
+/// Runs the smf command line suite.
+fn main() -> Int {
+  let checks = Test.suite("Smf", &[
+      Test.that("names spell every case alike and refuse unusable names", {
+          let schema = nameSchema()
+          let facts = nameFacts()
+
+          Validator.validate(&schema, facts).isValid
+        }),
+      Test.that("commands and schematics resolve from labels and unique aliases", {
+          let schema = resolveSchema()
+          let facts = resolveFacts()
+
+          Validator.validate(&schema, facts).isValid
+        }),
+      Test.that("a component drafts its module, its test suite, and its selector", {
+          let schema = draftSchema()
+          let facts = draftFacts()
+
+          Validator.validate(&schema, facts).isValid
+        }),
+      Test.that("plans skip existing files unless forced", {
+          let schema = planSchema()
+          let facts = planFacts()
+
+          Validator.validate(&schema, facts).isValid
+        }),
+      Test.that("the doctor judges compiler, manifest, dependency, and source folder", {
+          let schema = doctorSchema()
+          let facts = doctorFacts()
+
+          Validator.validate(&schema, facts).isValid
+        })
+    ])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}

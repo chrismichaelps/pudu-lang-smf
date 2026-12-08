@@ -28,6 +28,7 @@ export const RANKS: Map[Str, Int] = mapOf([
     ("Resource", 4),
     ("Store", 5),
     ("Forms", 5),
+    ("App", 5),
     ("Web", 6),
     ("Testing", 7),
     ("Root", 8)
@@ -42,13 +43,14 @@ export const ALLOWED: Map[Str, Set[Str]] = mapOf([
     ("Resource", #{"Constants", "Core", "Signals", "Di", "Resource"}),
     ("Store", #{"Constants", "Core", "Signals", "Di", "Resource", "Store"}),
     ("Forms", #{"Constants", "Core", "Signals", "Di", "Forms"}),
-    ("Web", #{"Constants", "Core", "Signals", "Di", "Resource", "Store", "Forms", "Web"}),
-    ("Testing", #{"Constants", "Core", "Signals", "Di", "Resource", "Store", "Forms", "Web", "Testing"}),
-    ("Root", #{"Constants", "Core", "Signals", "Di", "Resource", "Store", "Forms", "Web", "Testing"})
+    ("App", #{"Constants", "Core", "Signals", "Di", "App"}),
+    ("Web", #{"Constants", "Core", "Signals", "Di", "Resource", "Store", "Forms", "Web", "App"}),
+    ("Testing", #{"Constants", "Core", "Signals", "Di", "Resource", "Store", "Forms", "Web", "Testing", "App"}),
+    ("Root", #{"Constants", "Core", "Signals", "Di", "Resource", "Store", "Forms", "Web", "Testing", "App"})
   ])
 
 /// Layers that may not import effectful standard modules.
-export const PURE: Set[Str] = #{"Constants", "Core", "Signals", "Di", "Resource", "Store", "Forms", "Web", "Testing", "Root"}
+export const PURE: Set[Str] = #{"Constants", "Core", "Signals", "Di", "Resource", "Store", "Forms", "App", "Web", "Testing", "Root"}
 
 /// Standard module prefixes that reach outside the program.
 export const EFFECTFUL: Array[Str] = ["Std.Fs", "Std.Io", "Std.Net", "Std.Http", "Std.Process", "Std.Env", "Std.Db", "Std.Random"]

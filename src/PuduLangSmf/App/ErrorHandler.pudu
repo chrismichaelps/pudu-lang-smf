@@ -1,0 +1,105 @@
+/** @Smf.App.ErrorHandler — the application's central error sink: every reported failure is retained, bounded, and forwarded to one handler */
+@since("0.1.1")
+module PuduLangSmf.App.ErrorHandler
+
+import Std.Result as Result
+import Std.Sync as Sync
+import PuduLangSmf.Constants.Limits as Limits
+import PuduLangSmf.Core.Callback {CallbackOf, Thunk}
+
+/** @Smf.App.ErrorHandler.ErrorReport — one reported failure and where it came from
+ *
+ * @field source  the part of the application that failed, such as an initializer or a render hook
+ * @field message what went wrong
+ */
+
+@since("0.1.1")
+export type ErrorReport = { source: Str, message: Str }
+
+/** @Smf.App.ErrorHandler.ErrorSink — receives each report as it is handled */
+@since("0.1.1")
+export type ErrorSink = CallbackOf[ErrorReport]
+
+/** @Smf.App.ErrorHandler.ErrorHandler — forwards reports to its sink and keeps the most recent ones
+ *
+ * @field sink    receives every report, in the order handled
+ * @field reports most recent reports, oldest first, at most `Limits.MAX_ERROR_REPORTS`
+ * @field lock    serializes every read-modify-write of `reports`
+ */
+
+@since("0.1.1")
+export type ErrorHandler = { sink: ErrorSink, reports: Sync.Cell[Array[ErrorReport]], lock: Sync.Mutex }
+
+/// Sink that keeps nothing beyond the handler's own retained reports.
+fn discard(_report: ErrorReport) -> () {}
+
+/// Creates a handler forwarding every report to `sink`.
+///
+/// @param sink receives each report as it is handled
+/// @returns a handler with no reports
+@since("0.1.1")
+export fn create(sink: ErrorSink) -> ErrorHandler {
+  ErrorHandler{sink: sink, reports: Sync.cell([]), lock: Sync.mutex()}
+}
+
+/// Creates a handler that only retains its reports, for tests and for applications that read them back.
+///
+/// @returns a handler with no reports and no forwarding sink
+@since("0.1.1")
+export fn collecting() -> ErrorHandler { create(discard) }
+
+/// The retained reports with `report` appended, dropping the oldest past the cap.
+fn retained(current: Array[ErrorReport], report: ErrorReport) -> Array[ErrorReport] {
+  let next = current.push(report)
+  let excess = next.length() - Limits.MAX_ERROR_REPORTS
+
+  if excess > 0 { next.slice(excess, next.length()) } else { next }
+}
+
+/// Retains a report and forwards it to the sink; the sink runs outside the lock, so it may report again.
+///
+/// @param handler handler receiving the report
+/// @param source  the part of the application that failed
+/// @param message what went wrong
+@since("0.1.1")
+export fn handle(handler: &ErrorHandler, source: Str, message: Str) -> () {
+  let report = ErrorReport{source: source, message: message}
+  let _ = Sync.withLock(&handler.lock, || {
+      let _ = Sync.set(&handler.reports, retained(Result.unwrapOr(Sync.get(&handler.reports), []), report))
+    })
+  let sink = handler.sink
+
+  sink(report)
+}
+
+/// Runs `work`, reporting its failure under `source` instead of returning it.
+///
+/// @param handler handler receiving a failure
+/// @param source  the part of the application `work` belongs to
+/// @param work    fallible computation
+/// @returns the value `work` produced, or `None` after reporting its failure
+@since("0.1.1")
+export fn guard[T](handler: &ErrorHandler, source: Str, work: Thunk[Result[T, Str]]) -> Option[T] {
+  match work() {
+    case Ok(value) => Some(value)
+    case Err(message) => {
+      handle(handler, source, message)
+
+      None
+    }
+  }
+}
+
+/// The retained reports, oldest first.
+///
+/// @param handler handler to read
+/// @returns at most `Limits.MAX_ERROR_REPORTS` reports
+@since("0.1.1")
+export fn reports(handler: &ErrorHandler) -> Array[ErrorReport] { Result.unwrapOr(Sync.get(&handler.reports), []) }
+
+/// Number of retained reports.
+///
+/// @param handler handler to read
+/// @returns the retained report count
+@since("0.1.1")
+export fn count(handler: &ErrorHandler) -> Int { reports(handler).length() }

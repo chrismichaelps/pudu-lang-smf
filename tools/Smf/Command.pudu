@@ -1,0 +1,91 @@
+/** @Tools.Smf.Command — the commands `smf` accepts, their names, usage, and the help text built from them */
+module Smf.Command
+
+import Std.Option as Option
+import Smf.Blueprint as Blueprint
+import Smf.Constants as Constants
+
+/** @Tools.Smf.Command.Command — one thing `smf` can be asked to do */
+export type Command = New | Generate | Check | Format | Lint | Test | Verify | Version | Doctor | Help
+
+/** @Tools.Smf.Command.CommandSpec — factory descriptor for a Command
+ *
+ * @field label   name typed after `smf`
+ * @field aliases short names accepted in place of the label
+ * @field usage   arguments and options, as written after the label
+ * @field summary one-line description shown in help
+ */
+
+export type CommandSpec = { label: Str, aliases: Array[Str], usage: Str, summary: Str }
+
+/// Factory table describing every `Command`.
+export const COMMANDS: Map[Command, CommandSpec] = mapOf([
+    (New, CommandSpec{label: "new", aliases: ["n"], usage: "<name> [--dry-run] [--force]", summary: "create a project that boots an application and mounts a first component"}),
+    (Generate, CommandSpec{label: "generate", aliases: ["g"], usage: "<schematic> <name> [--dry-run] [--force] [--skip-tests] [--prefix <prefix>]", summary: "add a piece and its test suite to the current package"}),
+    (Check, CommandSpec{label: "check", aliases: [], usage: "", summary: "type-check every source file of the package"}),
+    (Format, CommandSpec{label: "fmt", aliases: ["format"], usage: "[--check]", summary: "rewrite the package's files in canonical form, or only report differences"}),
+    (Lint, CommandSpec{label: "lint", aliases: [], usage: "", summary: "run the compiler's lint checks over the package"}),
+    (Test, CommandSpec{label: "test", aliases: ["t"], usage: "[<path>...]", summary: "run the package's test suites, or the given ones"}),
+    (Verify, CommandSpec{label: "verify", aliases: [], usage: "", summary: "run check, fmt --check, lint, and test in order, stopping at the first failure"}),
+    (Version, CommandSpec{label: "version", aliases: ["v"], usage: "", summary: "print the framework and compiler versions"}),
+    (Doctor, CommandSpec{label: "doctor", aliases: [], usage: "", summary: "check the compiler, the manifest, and the framework dependency"}),
+    (Help, CommandSpec{label: "help", aliases: ["h"], usage: "[<command>]", summary: "show every command, or one command's usage"})
+  ])
+
+/// Every `Command`, in the order help lists them.
+export const COMMAND_ORDER: Array[Command] = [New, Generate, Check, Format, Lint, Test, Verify, Version, Doctor, Help]
+
+/// Returns the factory descriptor for a `Command`.
+///
+/// @param command command to describe
+/// @returns the command's names, usage, and summary
+export fn commandSpec(command: Command) -> CommandSpec {
+  Option.unwrapOr(COMMANDS.get(command), CommandSpec{label: "help", aliases: ["h"], usage: "", summary: ""})
+}
+
+/// The command a typed word names, by label or alias.
+///
+/// @param word first argument given to `smf`
+/// @returns the named command, or `None` for an unknown word
+export fn resolve(word: Str) -> Option[Command] {
+  for command in COMMAND_ORDER {
+    let spec = commandSpec(command)
+
+    if spec.label == word || spec.aliases.contains(word) { return Some(command) }
+  }
+
+  None
+}
+
+/// `text` padded with spaces to `width` characters.
+fn padded(text: Str, width: Int) -> Str {
+  var out = text
+
+  while out.length() < width { out = out + " " }
+
+  out
+}
+
+/// The usage line of one command.
+///
+/// @param command command to describe
+/// @returns `smf <label> <usage>`
+export fn usage(command: Command) -> Str {
+  let spec = commandSpec(command)
+
+  if spec.usage.isEmpty() { "{Constants.PROGRAM} {spec.label}" } else { "{Constants.PROGRAM} {spec.label} {spec.usage}" }
+}
+
+/// Help for every command and every schematic.
+///
+/// @returns the full help text
+export fn overview() -> Str {
+  let commands = COMMAND_ORDER.map(|c: Command| "  " + padded(commandSpec(c).label, 10) + commandSpec(c).summary)
+  let schematics = Blueprint.SCHEMATIC_ORDER.map(|s: Blueprint.Schematic| {
+      let spec = Blueprint.schematicSpec(s)
+
+      "  " + padded(spec.label + " (" + spec.aliases.join(", ") + ")", 18) + spec.summary
+    })
+
+  (["usage: {Constants.PROGRAM} <command> [options]", "", "commands:"].concat(commands).concat(["", "schematics for generate:"]).concat(schematics)).join("\n")
+}
