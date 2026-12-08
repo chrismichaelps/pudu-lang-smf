@@ -75,3 +75,4 @@ Doc comments carry plain `@` tags that `pudu doc` preserves verbatim and IDE hov
 [[src/tools/Smf/Unit]]
 [[src/tools/Smf/Workspace]]
 [[src/tools/SmfTest]]
+[[src/PuduLangSmf/Web/RouteData]]

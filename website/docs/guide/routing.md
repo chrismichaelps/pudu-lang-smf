@@ -203,6 +203,40 @@ let loader = fn(ctx: &Route.RouteContext) -> Result[Str, Str] {
 
 When a level has two or more resolvers, they run concurrently through `Concurrent.mapBounded`. Every resolver receives the same snapshot of the route context taken before the resolvers start. Once all of them finish, the first `Err` in declaration order is reported. A resolver thread that fails before returning reports `ResolveFailed(path, "resolver-failed")`.
 
+## Typed route data
+
+A resolver stores text only. A typed loader stores any value, such as a record, and the page reads it back with its type intact. A loader has the type `Route.Loader[T] = fn(&RouteContext) -> Result[T, Str]`, and `Route.Resolver` is the same as `Loader[Str]`. A route lists its loaders in `provides: Array[Route.DataBinding]`, one `Route.resolveTo(&token, loader)` entry for each value.
+
+```pudu
+type User = { id: Int, name: Str }
+
+let userTok = Token.create[User]("route.user", "User")
+
+fn loadUser(ctx: &Route.RouteContext) -> Result[User, Str] {
+  match Route.intParam(ctx, "id") {
+    case Some(id) => Ok(User{id: id, name: "ada"})
+    case None => Err("no such user")
+  }
+}
+
+Route.Route {
+  ..Route.route("/users/:id<int>", "User", userShell),
+  provides: [Route.resolveTo(&userTok, loadUser)],
+  children: [Route.route("/profile", "Profile", fn(ctx: &Route.RouteContext) -> H.Node {
+    match Injector.inject(&ctx.injector, &userTok) {
+      case Ok(user) => H.p().says(user.name)
+      case Err(err) => H.p().says(Diagnostics.describe(&err))
+    }
+  })]
+}
+```
+
+The loaders run after the guards and the text resolvers have passed. When there are two or more, they run concurrently. Each value is bound to its `InjectionToken[T]` in a data injector named `route-data:<path>`, created under the route injector of that level. The page, the route's leave guards, and every child route read the value with `Injector.inject(&ctx.injector, &token)`, and the type is checked from the loader to the reader.
+
+A failing loader stops the navigation with `ResolveFailed(path, reason)`. When several loaders fail, the reported reason is the first failure in declaration order. Leaving the level destroys its route injector, which releases the data. Reading through an injector that was held after the level was left returns `Destroyed`. A route without `provides` gets no extra injector.
+
+Use text resolvers only for values that are text, and use typed data for records.
+
 ## Redirects
 
 `Route.redirect(path, target)` creates a route that does not render. The navigation follows the target instead, and the outcome reports the final URL.

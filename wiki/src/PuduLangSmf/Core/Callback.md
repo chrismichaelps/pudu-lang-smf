@@ -85,5 +85,6 @@ Pure type aliases with no runtime behaviour. `Callback` is a zero-argument side-
 [[src/PuduLangSmf/Testing/Fixtures]]
 [[src/PuduLangSmf/Web/Component]]
 [[src/PuduLangSmf/Web/Route]]
+[[src/PuduLangSmf/Web/RouteData]]
 [[src/PuduLangSmf/Web/Template]]
 [[src/PuduLangSmf]]

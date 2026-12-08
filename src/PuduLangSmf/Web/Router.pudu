@@ -3,7 +3,6 @@
 module PuduLangSmf.Web.Router
 
 import Std.Concurrent.Cancel as Cancel
-import Std.Concurrent as Concurrent
 import Std.Concurrent.Future as Future
 import Std.Html.Build as H
 import Std.List as List
@@ -17,6 +16,7 @@ import PuduLangSmf.Di.Injector as Injector
 import PuduLangSmf.Signals.Computed as Computed
 import PuduLangSmf.Signals.Signal as Signal
 import PuduLangSmf.Web.Route as Route
+import PuduLangSmf.Web.RouteData as RouteData
 import PuduLangSmf.Web.RoutePath as RoutePath
 
 /** @Smf.Web.Router.NavOutcome — outcome of a router navigation attempt; `ResolveFailed` carries the route path and the resolver's reason */
@@ -32,9 +32,10 @@ export type NavOutcome
 /** @Smf.Web.Router.Level — one activated level of the route tree
  *
  * @field route    route active at this level
- * @field injector route-scoped injector, a child of the level above
+ * @field injector route-scoped injector, a child of the level above; destroying it releases the level's data injector
  * @field stop     fires when this level is left or the router is disposed
- * @field context  context the level was entered with, carrying its accumulated resolver data
+ * @field context  context the level was entered with, carrying its accumulated resolver data and, when the route
+ *                 binds typed data, the data injector the level's children are created under
  */
 
 type Level = { route: Route.Route, injector: Injector.Injector, stop: Cancel.Token, context: Route.RouteContext }
@@ -187,43 +188,19 @@ fn leaveBlocked(current: &Array[Level], keep: Int) -> Option[NavOutcome] {
   None
 }
 
-/// Resolver values keyed by name, or the first failure in declaration order as `ResolveFailed`.
-fn collectData(path: Str, settled: &Array[(Str, Result[Str, Str])]) -> Result[Route.Params, NavOutcome] {
-  var data: Route.Params = Map.empty()
-
-  for pair in *settled {
-    if let Err(reason) = pair[1] { return Err(ResolveFailed(path, reason)) }
-
-    data = data.insert(pair[0], Result.unwrapOr(pair[1], ""))
-  }
-
-  Ok(data)
-}
-
-/// Runs every resolver of `matched` against `ctx`, concurrently when there is more than one.
-fn resolveAll(matched: &Route.Route, ctx: &Route.RouteContext) -> Result[Route.Params, NavOutcome] {
-  let shared = *ctx
-  let resolveOne = fn(pair: (Str, Route.Resolver)) -> (Str, Result[Str, Str]) {
-    let load = pair[1]
-
-    (pair[0], load(&shared))
-  }
-  if matched.resolvers.length() < 2 { return collectData(matched.path, &matched.resolvers.map(resolveOne)) }
-
-  match Concurrent.mapBounded(&matched.resolvers, matched.resolvers.length(), resolveOne) {
-    case Ok(settled) => collectData(matched.path, &settled)
-    case Err(_) => Err(ResolveFailed(matched.path, Limits.RESOLVER_FAILED))
-  }
-}
-
-/// Runs the enter guards and resolvers of one level: its own resolver data, or the outcome that stops the navigation.
-fn admit(matched: &Route.Route, ctx: &Route.RouteContext, targetUrl: Str, stop: &Cancel.Token) -> Result[Route.Params, NavOutcome] {
+/// Runs the enter guards, resolvers, and typed loaders of one level: its text data and data providers, or the outcome
+/// that stops the navigation.
+fn admit(matched: &Route.Route, ctx: &Route.RouteContext, targetUrl: Str, stop: &Cancel.Token) -> Result[(Route.Params, Array[Injector.Provider]), NavOutcome] {
   for guard in matched.canActivate {
     if let Some(stopped) = stopWith(guard(ctx), "canActivate:" + matched.path) { return Err(stopped) }
     if Cancel.stopped(stop) { return Err(Cancelled(targetUrl)) }
   }
 
-  resolveAll(matched, ctx)
+  let failed = |reason: Str| ResolveFailed(matched.path, reason)
+  let found = Result.mapErr(RouteData.resolveAll(matched, ctx), failed) ?
+  let bound = Result.mapErr(RouteData.provideAll(matched, ctx), failed) ?
+
+  Ok((found, bound))
 }
 
 /// Enters every level below the shared ones: a child injector under the level above, guards, then resolvers.
@@ -237,7 +214,7 @@ fn enterLevels(
   stop: &Cancel.Token
 ) -> Result[Array[Level], NavOutcome] {
   var entered: Array[Level] = []
-  var parent = if keep > 0 { current[keep - 1].injector } else { router.env }
+  var parent = if keep > 0 { current[keep - 1].context.injector } else { router.env }
   var data: Route.Params = if keep > 0 { current[keep - 1].context.data } else { Map.empty() }
   var idx = keep
 
@@ -253,12 +230,13 @@ fn enterLevels(
       return Err(outcome)
     }
 
-    data = Map.merge(&data, &Result.unwrapOr(admitted, Map.empty()))
-
+    let loaded = Result.unwrapOr(admitted, (Map.empty(), []))
+    let reader = if loaded[1].isEmpty() { inj } else { Injector.createChild(&inj, "route-data:" + hit.route.path, loaded[1]) }
     let levelStop = Cancel.token()
 
-    entered = entered.push(Level{route: hit.route, injector: inj, stop: levelStop, context: Route.RouteContext{..ctx, data: data, stop: levelStop}})
-    parent = inj
+    data = Map.merge(&data, &loaded[0])
+    entered = entered.push(Level{route: hit.route, injector: inj, stop: levelStop, context: Route.RouteContext{..ctx, data: data, stop: levelStop, injector: reader}})
+    parent = reader
     idx = idx + 1
   }
 

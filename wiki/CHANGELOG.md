@@ -5,6 +5,13 @@ tags: [changelog]
 
 # Changelog
 
+## 2026-12-08 — Typed Route Data
+
+- `Web.Route.Loader[T]`, `Web.Route.DataBinding`, and `Route.resolveTo(token, loader)`; a route's `provides` list binds each loaded value to its injection token in a data injector under the level's injector, so the page, its leave guards, and child routes read it with `Injector.inject`.
+- `Web.Route.Resolver` is `Loader[Str]`.
+- A failing typed loader reports `ResolveFailed(path, reason)`.
+- `Web.RouteData` runs text resolvers and typed loaders; the router keeps only what a failure means for the navigation.
+
 ## 2026-12-08 — Resolver Failures
 
 - `Web.Route.Resolver` returns `Result[Str, Str]`; `Ok` values fill `RouteContext.data` and an `Err` stops the navigation.
