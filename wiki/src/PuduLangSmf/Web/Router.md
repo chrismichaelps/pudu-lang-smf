@@ -39,7 +39,7 @@ The active branch is an array of levels, one per matched route from the top-leve
 
 Every navigation takes a ticket from an atomic counter and installs itself as `inflight` under the `commit` lock. Installing a ticket fires the previous inflight token with `Limits.CANCEL_SUPERSEDED`, so a newer navigation always cancels the older one. `release` clears `inflight` only while it still holds the caller's ticket.
 
-`navigateInternal` runs the steps in order. It rejects unsafe URLs, stops when the redirect depth passes `Limits.MAX_REDIRECTS`, and returns `Cancelled` when the token has fired. It then splits the query and matches the path with `RoutePath.matchTree`. No match yields `NotFound`.
+`navigateInternal` runs the steps in order. It rejects unsafe URLs with the `Limits.REJECT_UNSAFE_URL` reason, stops with the `Limits.REJECT_REDIRECT_LOOP` reason when the redirect depth passes `Limits.MAX_REDIRECTS`, and returns `Cancelled` when the token has fired. The reasons keep their text from before the constants were named. It then splits the query and matches the path with `RoutePath.matchTree`. No match yields `NotFound`.
 
 `follow` handles a matched branch. When the leaf is a redirect, it recurses with depth plus one and maps a final `Navigated` to `Redirected`. Otherwise it computes the shared depth: the number of leading active levels whose route pattern and parameters equal the new branch's. Only the levels being left are checked. Unless this is the initial entry, their `canDeactivate` guards run from the deepest level up. `leaveBlocked(current, keep, targetUrl)` gives each guard a copy of its level's context with `destination` set to the full target URL, query included, so a guard can see where the navigation is going. Each guard returns a `Route.Verdict`, and the first non-`Allow` verdict decides. `Deny` yields `GuardRejected("canDeactivate:<path>")`. `RedirectTo(target)` is handled by `leaveBlocked`, which returns `Option[NavOutcome]`: `None` lets the navigation proceed, and a value ends it. A redirect from a leave guard runs `divert` to `target` through the same safe-path check and redirect bound. Shared levels are not checked and keep their injectors and stop tokens.
 
@@ -111,7 +111,8 @@ When a level binds typed data, `enterLevels` creates a data injector named `rout
 - [[src/PuduLangSmf/Web/RouteCheck]] — validates the route tree before the router mounts it.
 - [[src/PuduLangSmf/Web/RouteData]] — runs the resolvers and typed loaders of each entered level.
 - [[src/PuduLangSmf/Core/Background]] — starts `navigateAsync` work on its own thread.
-- [[src/PuduLangSmf/Constants/Limits]] — cancel reasons, redirect bound, and the depth bound.
+- [[src/PuduLangSmf/Constants/Limits]] — cancel reasons, rejection prefixes, redirect bound, and the depth bound.
+- [[src/PuduLangSmf/Web/NavFault]] — classifies each outcome, including the rejection reasons, as a numbered error.
 - [[src/PuduLangSmf/Di/Injector]] — creates and destroys route-scoped injectors.
 - [[src/PuduLangSmf/Core/Security]] — rejects unsafe navigation URLs.
 - [[src/PuduLangSmf]] — the facade exposes `createRouter`.
@@ -127,3 +128,4 @@ When a level binds typed data, `enterLevels` creates a data injector named `rout
 [[src/PuduLangSmf/Web/RoutePath]]
 [[src/PuduLangSmf/Web/_MOC]]
 [[src/PuduLangSmf]]
+[[src/PuduLangSmf/Web/NavFault]]

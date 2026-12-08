@@ -4,9 +4,11 @@ module PuduLangSmf.Signals.Binding
 
 import Std.Result as Result
 import Std.Sync as Sync
+import PuduLangSmf.Constants.ErrorCatalog as Catalog
 import PuduLangSmf.Core.Callback {CallbackOf, Transform}
 import PuduLangSmf.Core.DestroyRef as DestroyRef
 import PuduLangSmf.Core.Epoch as Epoch
+import PuduLangSmf.Core.Fault as Fault
 import PuduLangSmf.Signals.Signal as Signal
 
 /** @Smf.Signals.Binding.InputSignal — read-only reactive input passed from parent to component
@@ -74,7 +76,7 @@ export fn bindInput[T](inp: &InputSignal[T], value: T) -> () { Signal.set(&inp.i
 export fn readInput[T](inp: &InputSignal[T]) -> Result[T, Str] {
   match Signal.get(&inp.inner) {
     case Some(v) => Ok(v)
-    case None => Err("Required input '" + inp.name + "' was read before being bound")
+    case None => Err(Fault.message(Catalog.InputUnbound, "input '" + inp.name + "'"))
   }
 }
 

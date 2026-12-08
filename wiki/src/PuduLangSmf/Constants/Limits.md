@@ -42,6 +42,11 @@ export const CANCEL_SUPERSEDED: Str
 export const CANCEL_ABORTED: Str
 export const CANCEL_DEACTIVATED: Str
 export const RESOLVER_FAILED: Str
+export const REJECT_ENTER: Str
+export const REJECT_LEAVE: Str
+export const REJECT_UNSAFE_URL: Str
+export const REJECT_REDIRECT_LOOP: Str
+export const REJECT_NAVIGATION_FAILED: Str
 export const MAX_QUERY_PAIRS: Int
 export const MAX_REDIRECTS: Int
 export const REST_SEGMENT: Str
@@ -57,6 +62,8 @@ export const MAX_SETTLE_PASSES: Int
 ## Algorithm
 
 Implements `PuduLangSmf.Constants.Limits` within its assigned pure dependency layer, preserving typed contracts, lifecycle attributes, and zero upward dependencies. The three cancel reasons are the strings a stop token carries: `CANCEL_SUPERSEDED` when a newer load or navigation replaces the work, `CANCEL_ABORTED` when an explicit abort or cancel stops it, and `CANCEL_DEACTIVATED` when a route is left or disposed. `MAX_QUERY_PAIRS` bounds query parsing in `Web.RoutePath`, and `MAX_REDIRECTS` bounds redirect chains in `Web.Router`. `RESOLVER_FAILED` (`"resolver-failed"`) is the reason `Web.Router` reports when a resolver's thread fails before it returns a `Result`.
+
+The five `REJECT_*` names are the prefixes of the rejection reasons `Web.Router` reports, each followed by the route path or target it concerns: `REJECT_ENTER` (`"canActivate:"`) for an activation guard, `REJECT_LEAVE` (`"canDeactivate:"`) for a leave guard, `REJECT_UNSAFE_URL` (`"unsafe-url:"`) for an unsafe target, `REJECT_REDIRECT_LOOP` (`"redirect-loop:"`) for too many redirects, and `REJECT_NAVIGATION_FAILED` (`"navigation-failed"`) for a background navigation whose thread failed. `Web.NavFault` matches these prefixes to classify each reason as a numbered error.
 
 Route pattern constants sit here so the parser, the ranking, and the validator agree. `REST_SEGMENT` (`"**"`) is both the trailing pattern segment and the parameter key that holds the remaining URL segments. The ranks order segments from most to least specific: `RANK_STATIC` (4) for static text, which sits above every typed parameter kind; `RANK_END` (-1) where a pattern has no more segments, so an exact end outranks a trailing `**`; and `RANK_REST` (-2) for the trailing `**` itself. `MAX_ROUTE_DEPTH` (16) bounds nesting: matching returns no match below it, and `Web.RouteCheck` rejects an eager tree that exceeds it.
 
@@ -107,6 +114,7 @@ Route pattern constants sit here so the parser, the ranking, and the validator a
 - [[src/PuduLangSmf/Core/Schedule]] — uses `MAX_EFFECT_PASSES`.
 - [[src/PuduLangSmf/Web/Flow]] — uses `ATTR_KEY` to tag each repeat item.
 - [[src/PuduLangSmf/App/ErrorHandler]] — bounds the retained reports with `MAX_ERROR_REPORTS`.
+- [[src/PuduLangSmf/Web/NavFault]] — matches the `REJECT_*` prefixes to their numbered errors.
 - [[src/PuduLangSmf/Web/View]] — bounds its settle passes with `MAX_SETTLE_PASSES`.
 - [[src/PuduLangSmf/Core/Security]] — `sanitizeSelector` returns `FALLBACK_SELECTOR`.
 
@@ -124,3 +132,4 @@ Route pattern constants sit here so the parser, the ranking, and the validator a
 [[src/PuduLangSmf/Web/RouteData]]
 [[src/PuduLangSmf/App/ErrorHandler]]
 [[src/PuduLangSmf/Web/View]]
+[[src/PuduLangSmf/Web/NavFault]]

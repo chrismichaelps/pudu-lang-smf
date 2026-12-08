@@ -27,7 +27,7 @@ fn dataSchema() -> Validator.Validator[DataFacts] {
   Security.schema([
       Security.check("childHtml", |f: DataFacts| f.childHtml.contains("ada#7"), Fixtures.holds, "ChildReads", "A child route must read its parent's typed data."),
       Security.check("missing", |f: DataFacts| f.missing, |o: Router.NavOutcome| o == Router.ResolveFailed("/users/:id<int>", "no such user"), "LoaderFails", "A failing typed loader must report its route and reason."),
-      Security.check("released", |f: DataFacts| f.released, |v: Str| v == "SMF_DI_DESTROYED: route-data:/users/:id<int>", "DataReleased", "Leaving a level must release its data injector."),
+      Security.check("released", |f: DataFacts| f.released, |v: Str| v == "SMF0202: Injector already destroyed: route-data:/users/:id<int>. See https://www.pudu-lang-smf.dev/errors/SMF0202", "DataReleased", "Leaving a level must release its data injector."),
       Security.check("plain", |f: DataFacts| f.plain, |v: Str| v == "route:/plain", "NoExtraInjector", "A level without typed data must use its route injector.")
     ])
 }

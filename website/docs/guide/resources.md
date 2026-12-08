@@ -183,7 +183,7 @@ let httpRes = HttpResource.create(&env.rt, "users", client, Signal.asReadonly(&u
 let pending = HttpResource.reload(&httpRes)   // Option[Resource.Pending]
 ```
 
-`reload` returns `None` when the URL is empty and does not start a request. Before it sends anything, it checks the URL with `Security.isSafeHttpUrl`, and an unsafe URL fails the resource with a message beginning `Unsafe HTTP URL rejected:` without making a request. Read the body through the underlying resource:
+`reload` returns `None` when the URL is empty and does not start a request. Before it sends anything, it checks the URL with `Security.isSafeHttpUrl`, and an unsafe URL fails the resource with a message beginning `SMF0510: HTTP request URL rejected:` without making a request. Read the body through the underlying resource:
 
 ```pudu
 let body = Resource.value(&HttpResource.asResource(&httpRes))

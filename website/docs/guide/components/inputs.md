@@ -73,7 +73,7 @@ A required input has no default. Reading it before the parent binds a value retu
 let userId: Binding.InputSignal[Int] = Binding.inputRequired(&env.rt, "id")
 
 let before = Binding.readInput(&userId)
-// before is Err("Required input 'id' was read before being bound")
+// before is Err("SMF0104: Required input read before binding: input 'id'. See https://www.pudu-lang-smf.dev/errors/SMF0104")
 
 Binding.bindInput(&userId, 42)
 let after = Binding.readInput(&userId)
@@ -175,7 +175,7 @@ The second write sends the same value, so the signal short-circuits and the comp
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
-| `readInput` returns `Err` with "read before being bound" | A required input was read before the parent called `bindInput` | Bind the value before mounting the component, or use `Smf.input` with a default |
+| `readInput` returns `Err` with `SMF0104` ("read before binding") | A required input was read before the parent called `bindInput` | Bind the value before mounting the component, or use `Smf.input` with a default |
 | A computed value shows an old title | The computed value was created outside the reactive read, so no dependency was recorded | Read the input inside the computed derivation |
 | An effect keeps running after the component is gone | The effect was created in a different injector than the component | Create the effect from the component's own injector so teardown reaches it |
 | Two equal writes trigger no update | The signal short-circuits equal values | This is intended. Write a different value when a change is needed |

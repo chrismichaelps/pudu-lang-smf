@@ -9,7 +9,9 @@ import PuduLangHttpClient.Client as HttpClientImpl
 import PuduLangHttpClient as HttpClient
 import PuduLangHttpClient.Request as HttpRequest
 import PuduLangHttpClient.Response as HttpResponse
+import PuduLangSmf.Constants.ErrorCatalog as Catalog
 import PuduLangSmf.Core.Epoch as Epoch
+import PuduLangSmf.Core.Fault as Fault
 import PuduLangSmf.Core.Security as Security
 import PuduLangSmf.Core.UrlShape as UrlShape
 import PuduLangSmf.Resource.Resource as Resource
@@ -57,8 +59,8 @@ export fn reload(httpRes: &HttpResource) -> Option[Resource.Pending] {
   let client = httpRes.client
 
   Some(Resource.fetch(&httpRes.resource, fn(stop: Cancel.Token) -> Result[Str, Str] {
-        if !Security.isSafeHttpUrl(target) { return Err("Unsafe HTTP URL rejected: " + target) }
-        if !headersStayHome(&client, target) { return Err("Default headers would leave the client's origin: " + target) }
+        if !Security.isSafeHttpUrl(target) { return Err(Fault.message(Catalog.HttpUrlRejected, target)) }
+        if !headersStayHome(&client, target) { return Err(Fault.message(Catalog.HeadersLeaveOrigin, target)) }
 
         match bodyText(&client, target, stop) {
           case Ok(body) => Ok(body)

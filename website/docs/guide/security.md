@@ -61,7 +61,7 @@ The outcome is `GuardRejected("unsafe-url://evil.example/login")`, so an attacke
 
 `Security.isSafeHttpUrl(url)` checks an outbound target against `HttpTargetContext`. It blocks protocol-relative URLs such as `//attacker.example/api`, which would otherwise move a request, and any URL with userinfo, which would hide the real host. It also blocks the metadata hosts used for server-side request forgery.
 
-`HttpResource.reload` calls this check before it dispatches a request. A rejected target returns `Err("Unsafe HTTP URL rejected: <url>")`, and no request is sent. A crafted URL therefore cannot send the request to another host.
+`HttpResource.reload` calls this check before it dispatches a request. A rejected target returns `Err("SMF0510: HTTP request URL rejected: <url>. See https://www.pudu-lang-smf.dev/errors/SMF0510")`, and no request is sent. A crafted URL therefore cannot send the request to another host.
 
 ```pudu
 let allowed = Security.isSafeHttpUrl("https://api.example.com/v1/orders")
@@ -163,7 +163,7 @@ An outbound HTTP target must name a public host. A relative path such as `/api/o
 - A DNS name must use letters, digits, and inner hyphens. The names `localhost`, `metadata`, and `metadata.google.internal` are refused, and so are the suffixes `.localhost`, `.local`, `.internal`, and `.home.arpa`.
 - A host whose last label is numeric is never read as a name. Resolvers accept hexadecimal, octal, and single-integer spellings of an address, so such a host must be a canonical dotted quad. A host with a trailing dot is refused.
 
-Default headers, such as credentials, stay with the origin the client was configured for. When a client has default headers, `HttpResource` sends them only to a target whose origin matches the base address. An absolute target to another origin is refused with `Default headers would leave the client's origin`, and a client with no base address refuses every absolute target. A relative path resolves against the base address and is always allowed.
+Default headers, such as credentials, stay with the origin the client was configured for. When a client has default headers, `HttpResource` sends them only to a target whose origin matches the base address. An absolute target to another origin is refused with `SMF0511: Default headers would leave the origin: <url>`, and a client with no base address refuses every absolute target. A relative path resolves against the base address and is always allowed.
 
 Custom element names must contain a hyphen and must not be one of the reserved SVG or MathML names, so a component host can never mount as a built-in element. An attribute name that begins with `xmlns`, is `xml:base`, or begins with `data-smf-` is refused, so a bound attribute cannot forge a bridge sink, an action, or the state marker.
 

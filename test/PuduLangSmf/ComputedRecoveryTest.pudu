@@ -29,8 +29,8 @@ fn recoverySchema() -> Validator.Validator[RecoveryFacts] {
       Security.check("failed", |f: RecoveryFacts| f.failed, |m: Str| m == "boom", "OwnPanic", "A failed derivation must report its own panic."),
       Security.check("recovered", |f: RecoveryFacts| f.recovered, |n: Int| n == 7, "Recovered", "A computed must recompute after a failed derivation."),
       Security.check("outer", |f: RecoveryFacts| f.outer, |n: Int| n == 11, "OuterTracks", "A dependent computed must track the recovered one."),
-      Security.check("firstCycle", |f: RecoveryFacts| f.firstCycle.contains("cyclic"), |b: Bool| b, "CycleFirst", "A self-reading computed must report a cycle."),
-      Security.check("nextCycle", |f: RecoveryFacts| f.nextCycle.contains("cyclic"), |b: Bool| b, "CycleAgain", "A cycle must still be reported on the next read.")
+      Security.check("firstCycle", |f: RecoveryFacts| f.firstCycle.startsWith("SMF0100: Cyclic computed signal"), |b: Bool| b, "CycleFirst", "A self-reading computed must report a cycle."),
+      Security.check("nextCycle", |f: RecoveryFacts| f.nextCycle.startsWith("SMF0100: Cyclic computed signal"), |b: Bool| b, "CycleAgain", "A cycle must still be reported on the next read.")
     ])
 }
 

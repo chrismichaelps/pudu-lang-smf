@@ -56,4 +56,4 @@ Each `ServiceLayer` stores a list of `LayerNode` descriptors declaring its provi
 ## Referenced by
 
 [[src/PuduLangSmf/Di/_MOC]]
-
+[[src/PuduLangSmf/Di/Diagnostics]]

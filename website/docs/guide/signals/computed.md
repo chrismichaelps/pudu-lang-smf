@@ -169,7 +169,7 @@ let value = Signal.read(&readable)
 
 ## Cycle detection
 
-A computed value that reads itself, directly or through other computed values, cannot produce a result. The runtime detects this when the value is read during its own evaluation and panics with the message `PuduLangSmf.Signals.Computed: cyclic dependency detected in computed signal`, rather than hanging. Remove the loop by reading only signals that come from outside the cycle.
+A computed value that reads itself, directly or through other computed values, cannot produce a result. The runtime detects this when the value is read during its own evaluation and panics with `SMF0100: Cyclic computed signal: computed #<id>. See https://www.pudu-lang-smf.dev/errors/SMF0100`, rather than hanging. Reads of a disposed computed value panic with `SMF0102`, and the error page for that code is linked from the [error reference](../../errors/index.md). Remove the loop by reading only signals that come from outside the cycle.
 
 ## Behaviour details
 

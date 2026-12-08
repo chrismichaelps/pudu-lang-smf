@@ -175,6 +175,14 @@ A redirect target follows the same rules as a redirect route. The target must pa
 
 `canDeactivate` is checked against the levels that the navigation changes. Moving between two children of the same parent leaves only the child, so the parent's guard does not run. The initial navigation, which happens in `Smf.createRouter`, skips `canDeactivate` because nothing is being left.
 
+A leave guard can see where the navigation is going. `ctx.destination` holds the URL the navigation is heading to, query included, while the guards run. It is empty in the context of an entered level and once the route is active. A guard that keeps unsaved work can compare the destination with the current path before it decides:
+
+```pudu
+let leavingToLogin = fn(ctx: &Route.RouteContext) -> Bool { ctx.destination == "/login" }
+```
+
+A leave guard that answers `RedirectTo` still counts toward `Limits.MAX_REDIRECTS`, as described above.
+
 ## Resolvers
 
 A resolver loads one named value before its level activates. A resolver returns `Result[Str, Str]`. `Ok(value)` stores the value in `ctx.data` under its name, and it is visible to the level's render function and to the levels below it.
@@ -266,9 +274,17 @@ Matching compares the decoded text of each segment, so `/users/%37` reaches `/us
 - **The query starts at the first `?`.** A later `?` belongs to the value. Each pair splits at its first `=`, so `token=abc==` keeps `abc==`. A key with no `=` holds empty text, and an empty key is skipped.
 - **The first value wins.** For `?tab=a&tab=b`, `ctx.query` holds `a`. A later duplicate cannot replace a value that a guard already checked. Repeats and empty keys count toward the 64-pair limit.
 - **Parameter names are identifiers.** A name starts with a letter or `_` and continues with letters, digits, or `_`. `:**`, `::id`, `:2id`, and `:a-b` are malformed. A typed segment must have the exact shape `:name<kind>`, so `:id<int>>`, `:id<int>x`, and `:<int>` are malformed too.
-- **A name cannot be bound twice on one path.** A pattern such as `/a/:id/:id`, or a child that reuses a name its parent binds, is rejected with `SMF_ROUTE_SHADOWED_PARAM`. Sibling routes may reuse a name, because only one of them can match a URL.
+- **A name cannot be bound twice on one path.** A pattern such as `/a/:id/:id`, or a child that reuses a name its parent binds, is rejected with `SMF_ROUTE_SHADOWED_PARAM` (`SMF0305`). Sibling routes may reuse a name, because only one of them can match a URL.
 
 `Route.queryInt(ctx, name)` reads a query value under the same integer rule as `intParam`. It returns `None` when the key is absent or the value is not canonical.
+
+Three more readers, all added in 0.1.2, check a value against a kind rather than converting it:
+
+| Reader | Returns | Reads |
+| --- | --- | --- |
+| `Route.kindParam(ctx, name, kind)` | `Option[Str]` | A parameter, returned only when its value has the shape of `kind`, the same rule a typed `:name<kind>` segment uses. |
+| `Route.kindQuery(ctx, name, kind)` | `Option[Str]` | A query value under the same shape rule. |
+| `Route.queryFlag(ctx, name)` | `Option[Bool]` | A flag. `?name`, `name=1`, and `name=true` give `Some(true)`, and `name=0` and `name=false` give `Some(false)`. Any other value gives `None`. Spellings are case-sensitive. |
 
 ```pudu
 let search = Route.route("/search", "Search", fn(ctx: &Route.RouteContext) -> H.Node {
@@ -281,16 +297,18 @@ let search = Route.route("/search", "Search", fn(ctx: &Route.RouteContext) -> H.
 
 ## Navigation outcomes
 
-`Router.navigate` returns a `NavOutcome`.
+`Router.navigate` returns a `NavOutcome`. Each failed outcome has a numbered code, which `Web.NavFault.of(&outcome)` returns. Successful and cancelled outcomes have no code.
 
-| Outcome | Meaning |
-| --- | --- |
-| `Navigated(url)` | The branch activated at `url`. |
-| `Redirected(url)` | A redirect route or a guard `RedirectTo` sent the navigation to `url`, which activated. |
-| `GuardRejected(reason)` | A guard or safety check stopped the navigation. The reason names the cause, such as `canActivate:/admin` or `unsafe-url:...`. |
-| `ResolveFailed(path, reason)` | A resolver returned `Err(reason)` for the route at `path`, or its thread failed with `resolver-failed`. |
-| `NotFound(path)` | No route matched the path. |
-| `Cancelled(url)` | The navigation was superseded or aborted before it activated. |
+| Outcome | Code | Meaning |
+| --- | --- | --- |
+| `Navigated(url)` | none | The branch activated at `url`. |
+| `Redirected(url)` | none | A redirect route or a guard `RedirectTo` sent the navigation to `url`, which activated. |
+| `GuardRejected(reason)` | `SMF0310`, `SMF0311`, or `SMF0312` | A guard or safety check stopped the navigation. The reason names the cause, such as `canActivate:/admin`. A `redirect-loop:...` reason is `SMF0311`, and an `unsafe-url:...` reason is `SMF0312`. |
+| `ResolveFailed(path, reason)` | `SMF0314` | A resolver returned `Err(reason)` for the route at `path`, or its thread failed with `resolver-failed`. |
+| `NotFound(path)` | `SMF0313` | No route matched the path. |
+| `Cancelled(url)` | none | The navigation was superseded or aborted before it activated. |
+
+A `GuardRejected("navigation-failed")` outcome, which a failed navigation thread reports, has the code `SMF0315`. See the [error reference](../errors/index.md) for each code's cause and fix.
 
 Rejected, failed, and cancelled navigations leave the current branch in place, so the page keeps showing what it showed before.
 
@@ -340,16 +358,16 @@ The router keeps `currentPath`, `activeParams`, and `activeData` as writable sig
 
 ## Validating a route table
 
-`Smf.validateRoutes` checks the eager route tree before it is mounted. It reports six groups of failures, each with a stable code.
+`Smf.validateRoutes` checks the eager route tree before it is mounted. It reports six groups of failures, each with a stable mnemonic code and a numbered code.
 
-| Check | Code | Failure |
-| --- | --- | --- |
-| Paths | `SMF_ROUTE_PATH` | A path is unsafe or is not a safe in-app route path. |
-| Patterns | `SMF_ROUTE_PARAM` | A parameter kind is unknown, a parameter name is not an identifier, or `**` appears before the last segment. |
-| Redirects | `SMF_ROUTE_REDIRECT` | A redirect target is unsafe or points at its own route. |
-| Duplicates | `SMF_ROUTE_DUPLICATE` | Two siblings share the same pattern. |
-| Shadowing | `SMF_ROUTE_SHADOWED_PARAM` | A parameter name is bound twice along one route path. |
-| Depth | `SMF_ROUTE_DEPTH` | The tree nests deeper than `Limits.MAX_ROUTE_DEPTH` (16). |
+| Check | Code | Number | Failure |
+| --- | --- | --- | --- |
+| Paths | `SMF_ROUTE_PATH` | `SMF0300` | A path is unsafe or is not a safe in-app route path. |
+| Patterns | `SMF_ROUTE_PARAM` | `SMF0301` | A parameter kind is unknown, a parameter name is not an identifier, or `**` appears before the last segment. |
+| Redirects | `SMF_ROUTE_REDIRECT` | `SMF0302` | A redirect target is unsafe or points at its own route. |
+| Duplicates | `SMF_ROUTE_DUPLICATE` | `SMF0303` | Two siblings share the same pattern. |
+| Depth | `SMF_ROUTE_DEPTH` | `SMF0304` | The tree nests deeper than `Limits.MAX_ROUTE_DEPTH` (16). |
+| Shadowing | `SMF_ROUTE_SHADOWED_PARAM` | `SMF0305` | A parameter name is bound twice along one route path. |
 
 ```pudu
 let check = Smf.validateRoutes(&routes)

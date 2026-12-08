@@ -152,7 +152,7 @@ match result {
 }
 ```
 
-For a readable message, `Diagnostics.describe(&err)` renders the same loop as `SMF_DI_CYCLE: cycle.a -> cycle.b -> cycle.a`.
+For a readable message, `Diagnostics.describe(&err)` renders the same loop as `SMF0200: Circular dependency in injection: cycle.a -> cycle.b -> cycle.a. See https://www.pudu-lang-smf.dev/errors/SMF0200`.
 
 ## Collections with `useMultiValue` and `useMultiFactory`
 

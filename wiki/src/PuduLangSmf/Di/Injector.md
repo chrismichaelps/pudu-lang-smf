@@ -89,7 +89,7 @@ A `Provider` is an erased recipe; `buildLayer` calls its `bind` once per layer, 
 - [[src/PuduLangSmf/Core/Callback]] — `Thunk` for default factories.
 - [[src/PuduLangSmf/Constants/Limits]] — `MAX_ALIAS_DEPTH`, deprecated since 0.1.2; the resolution path bounds cycles.
 - [[src/PuduLangSmf/Di/Diagnostics]] — renders a `DiError` as stable text.
-- [[src/PuduLangSmf/Constants/Codes]] — `DI_NOT_FOUND`, `DI_CYCLE`, `DI_DESTROYED` used by `Diagnostics.describe`.
+- [[src/PuduLangSmf/Constants/ErrorCatalog]] — the codes `Diagnostics` maps the three `DiError` cases to.
 - [[src/PuduLangSmf/Testing/Fixtures]] — provides named injector factories for specs.
 - [[src/PuduLangSmf]] — the facade builds environments with this module.
 

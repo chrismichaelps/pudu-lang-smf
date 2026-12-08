@@ -235,7 +235,7 @@ fn trackingSchema() -> Validator.Validator[TrackingFacts] {
 fn settleSchema() -> Validator.Validator[SettleFacts] {
   Security.schema([
       Security.check("settled", |f: SettleFacts| f.settled, |r: Result[Str, Str]| Result.unwrapOr(r, "").contains("24 products"), "Settles", "A view must render its background data once the load finishes, despite a hook that runs every tick."),
-      Security.check("stuck", |f: SettleFacts| f.stuck, |r: Result[Str, Str]| r == Err("pending work did not finish within 20 ms"), "ReportsStuck", "A view with work that never finishes must say so instead of rendering.")
+      Security.check("stuck", |f: SettleFacts| f.stuck, |r: Result[Str, Str]| r == Err("SMF0600: View did not settle in time: pending work still open after 20 ms. See https://www.pudu-lang-smf.dev/errors/SMF0600"), "ReportsStuck", "A view with work that never finishes must say so instead of rendering.")
     ])
 }
 
