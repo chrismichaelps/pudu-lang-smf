@@ -19,7 +19,7 @@ The flat scene each banner draws beside the bust: the mascot's mood and the obje
 
 ```pudu
 export type Art =
-  Overview | Install | Essentials | Signals | Computed | Linked | Effects | Pipes
+  Install | Essentials | Signals | Computed | Linked | Effects | Pipes
   | Components | Anatomy | Selectors | Styling | Inputs | Outputs | Projection | Host | Lifecycle | Directives | Layout
   | Injection | Tokens | Providers | Hierarchy | Layers
   | Templates | Routing | Attributes | Store | Resources | Forms | Rendering
@@ -37,7 +37,7 @@ export const SCENES: Map[Art, Scene]
 
 ## Algorithm
 
-`Art` is a closed union of 52 kinds, one per banner subject, and `SCENES` holds one `Scene` for each of them. A `Scene` carries no coordinates for the mascot: the bust's place is fixed by `Banners`, and the scene's objects are shrunk into the space left of it. `Notes` is the banner of the release-notes pages, shared by every page under `releases/`. `scene` builds a `Scene` from a mood and object groups, and `layers` flattens the groups in order into `things`. `calm` is `scene` with the `Calm` mood. The scenes that need another mood set it explicitly: `Love` for overview, providers, donate, and the others marked with a heart, and `Busy` for signals, effects, and performance. Shared helpers draw repeated pieces: `waves` opens three broadcast arcs for signals, `toggle` draws a switch track with its knob on or off, and `palette` draws a four-well paint palette for styling.
+`Art` is a closed union of 51 kinds, one per banner subject, and `SCENES` holds one `Scene` for each of them. The `Overview` subject (globe, monitor, card, star, and confetti with the `Love` mood) is removed: no page or card draws it any more. A `Scene` carries no coordinates for the mascot: the bust's place is fixed by `Banners`, and the scene's objects are shrunk into the space left of it. `Notes` is the banner of the release-notes pages, shared by every page under `releases/`. `scene` builds a `Scene` from a mood and object groups, and `layers` flattens the groups in order into `things`. `calm` is `scene` with the `Calm` mood. The scenes that need another mood set it explicitly: `Love` for providers, donate, and the others marked with a heart, and `Busy` for signals, effects, and performance. Shared helpers draw repeated pieces: `waves` opens three broadcast arcs for signals, `toggle` draws a switch track with its knob on or off, and `palette` draws a four-well paint palette for styling.
 
 Two lifecycle subjects draw the notices of API reference pages. `Deprecation` is a warning sign beside a crate, and `Gated` is a feature switch beside a sprout and a card. `Banners` writes them from `Pages.NOTICES`. `Banners.drawing` looks up each subject and falls back to a calm scene with no objects.
 

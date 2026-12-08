@@ -10,7 +10,7 @@ import Art.Things {magnifier, slabs, crate, cloud, rocket, bolt, braces, coin, c
 
 /** @Website.Art.Props.Art — one banner subject */
 export type Art =
-Overview | Install | Essentials | Signals | Computed | Linked | Effects | Pipes
+Install | Essentials | Signals | Computed | Linked | Effects | Pipes
   | Components | Anatomy | Selectors | Styling | Inputs | Outputs | Projection | Host | Lifecycle | Directives | Layout
   | Injection | Tokens | Providers | Hierarchy | Layers
   | Templates | Routing | Attributes | Store | Resources | Forms | Rendering
@@ -51,7 +51,6 @@ fn palette(cx: Int, cy: Int) -> Array[Part] {
 
 /// Each subject's scene, drawn on a 360 by 240 canvas.
 export const SCENES: Map[Art, Scene] = mapOf([
-    (Overview, scene(Love, [globe(132, 140, 52), monitor(170, 122, 120, 78, BLUE), card(262, 92, 60, 38, FUR), star(318, 66, FUR_LIGHT), confetti([(96, 70), (330, 160), (88, 206), (290, 40)])])),
     (Install, calm([crate(140, 142, 88, 70, FUR_LIGHT), terminal(232, 112, 100, 62), confetti([(110, 120), (318, 92), (250, 200)])])),
     (Essentials, calm([book(150, 170, 90, 36, BLUE), sprout(262, 194), star(290, 96, FUR), confetti([(120, 140), (330, 150), (240, 80)])])),
     (Signals, scene(Busy, [monitor(140, 122, 112, 74, FUR), waves(296, 128), [flat(rect(292, 128, 8, 72, 2, PAPER), PAPER)], confetti([(110, 100), (330, 70), (270, 210)])])),

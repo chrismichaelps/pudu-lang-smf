@@ -1,0 +1,47 @@
+/** @Website.Art.Logo — the Pudu P mark as vector parts: a rounded top bar over a short stem, in full colour or as a one-tone watermark */
+module Art.Logo
+
+import Std.Map as Map
+import Art.Ink {Part, Gradient, blob, linear, paint}
+
+/** @Website.Art.Logo.Finish — how the mark is painted: in brand colour, or as one flat tone with its two pieces apart */
+export type Finish = Full | Ghost
+
+/// Canvas the mark is drawn on; the mark keeps a 20 unit margin on its left, top, and bottom.
+export const VIEW_BOX: Str = "0 0 192 192"
+
+/// Red end of the top bar's gradient, at its square left edge.
+const BAR_FROM: Str = "#f31d29"
+
+/// Middle of the top bar's gradient.
+const BAR_MID: Str = "#ec0b54"
+
+/// Magenta end of the top bar's gradient, at its round right end.
+const BAR_TO: Str = "#cc098e"
+
+/// The stem.
+const STEM: Str = "#f87de5"
+
+/// The watermark's single tone, the deep brand blue: the home banner masks with it, where only coverage matters, and the band cards paint it at reduced opacity.
+const GHOST: Str = "#3346b8"
+
+/// The top bar: a rounded top left corner, a square bottom left corner where the stem meets it, and a fully round right end.
+const BAR_PATH: Str = "M48 19 H128 A37.5 37.5 0 0 1 128 94 H20 V47 A28 28 0 0 1 48 19 Z"
+
+/// The stem hanging from the bar's left end, rounded only at its bottom right corner.
+const STEM_PATH: Str = "M20 94 H76 V158 A20 20 0 0 1 56 178 H20 Z"
+
+/// The stem shortened at its top, so a gap separates it from the bar in the watermark.
+const STEM_APART_PATH: Str = "M20 103 H76 V158 A20 20 0 0 1 56 178 H20 Z"
+
+/// Id of the top bar's gradient.
+const BAR_GRADIENT: Str = "pudu-logo-bar"
+
+/// Gradients the full-colour mark paints with; a drawing defines them once.
+export const GRADIENTS: Array[Gradient] = [linear(BAR_GRADIENT, "0", "0", "1", "0", [("0", BAR_FROM), ("0.5", BAR_MID), ("1", BAR_TO)])]
+
+/// The parts each finish is drawn with, back to front.
+export const FINISHES: Map[Finish, Array[Part]] = mapOf([
+    (Full, [blob(STEM_PATH, STEM), blob(BAR_PATH, paint(BAR_GRADIENT))]),
+    (Ghost, [blob(STEM_APART_PATH, GHOST), blob(BAR_PATH, GHOST)])
+  ])

@@ -4,34 +4,28 @@ module Theme.Prose
 import Std.Web.Style as S
 import Theme.Rule {rule}
 
-/// The hero on top of every page, and the overview's gradient variant.
+/// The hero on top of every page: a card on the brand band holding the page title and its own drawing.
 fn heroRules() -> Array[S.Statement] {
   [
     rule(".main", [("padding", "0 48px 48px")]),
     rule(".main > *", [("max-width", "var(--content-width)"), ("margin-inline", "auto")]),
     rule(".page:not(:has(> .affix)) .main > *", [("max-width", "calc(var(--content-width) + var(--affix-width))")]),
-    rule(".smf-hero", [("position", "relative"), ("display", "grid"), ("grid-template-columns", "minmax(0, 1fr) minmax(200px, 46%)"), ("min-height", "236px"), ("margin-top", "48px"), ("margin-bottom", "32px"), ("border-radius", "10px"), ("background", "var(--septenary-contrast)"), ("overflow", "hidden")]),
+    rule(".smf-hero", [("position", "relative"), ("display", "grid"), ("grid-template-columns", "minmax(0, 1fr) minmax(200px, 46%)"), ("min-height", "236px"), ("margin-top", "48px"), ("margin-bottom", "32px"), ("border-radius", "10px"), ("background", "var(--banner)"), ("overflow", "hidden")]),
     rule(".smf-hero-copy", [("align-self", "center"), ("padding", "28px 8px 28px 36px")]),
-    rule(".smf-hero .breadcrumb ol", [("display", "flex"), ("flex-wrap", "wrap"), ("margin", "0 0 8px"), ("padding", "0"), ("list-style", "none"), ("font-size", "14px"), ("color", "var(--tertiary-contrast)")]),
+    rule(".smf-hero .breadcrumb ol", [("display", "flex"), ("flex-wrap", "wrap"), ("margin", "0 0 8px"), ("padding", "0"), ("list-style", "none"), ("font-size", "14px"), ("color", "var(--banner-lead)")]),
     rule(".smf-hero .breadcrumb li:nth-child(-n+2), .smf-hero .breadcrumb li:last-child", [("display", "none")]),
     rule(".smf-hero .breadcrumb li::after, .smf-hero .breadcrumb li::before", [("content", "none")]),
-    rule(".smf-hero .breadcrumb li:nth-child(n+4)::before", [("content", "\"›\""), ("margin", "0 10px"), ("color", "var(--quaternary-contrast)")]),
-    rule(".smf-hero .breadcrumb a", [("color", "var(--tertiary-contrast)"), ("text-decoration", "none")]),
-    rule(".smf-hero .breadcrumb a:hover", [("color", "var(--primary-contrast)")]),
-    rule(".smf-hero .breadcrumb span", [("color", "var(--primary-contrast)")]),
-    rule(".smf-hero-title", [("margin", "0 0 12px"), ("font", "500 36px/1.2 var(--font-display)"), ("letter-spacing", "-0.01em"), ("color", "var(--primary-contrast)"), ("text-wrap", "balance")]),
-    rule(".smf-hero-lead", [("max-width", "56ch"), ("margin", "0"), ("font-size", "14px"), ("line-height", "22.4px"), ("letter-spacing", "-0.14px"), ("color", "var(--secondary-contrast)")]),
+    rule(".smf-hero .breadcrumb li:nth-child(n+4)::before", [("content", "\"›\""), ("margin", "0 10px"), ("color", "var(--banner-lead)")]),
+    rule(".smf-hero .breadcrumb a", [("color", "var(--banner-lead)"), ("text-decoration", "none")]),
+    rule(".smf-hero .breadcrumb a:hover", [("color", "var(--banner-ink)")]),
+    rule(".smf-hero .breadcrumb span", [("color", "var(--banner-ink)")]),
+    rule(".smf-hero-title", [("margin", "0 0 12px"), ("font", "500 36px/1.2 var(--font-display)"), ("letter-spacing", "-0.01em"), ("color", "var(--banner-ink)"), ("text-wrap", "balance")]),
+    rule(".smf-hero-lead", [("max-width", "56ch"), ("margin", "0"), ("font-size", "14px"), ("line-height", "22.4px"), ("letter-spacing", "-0.14px"), ("color", "var(--banner-lead)")]),
     rule(".smf-hero-art", [("margin", "8px 8px 8px 0"), ("background-repeat", "no-repeat"), ("background-position", "right center"), ("background-size", "contain")]),
-    rule(".smf-hero-edit", [("position", "absolute"), ("top", "16px"), ("right", "16px"), ("display", "grid"), ("place-items", "center"), ("width", "36px"), ("height", "36px"), ("border-radius", "50%"), ("color", "var(--quaternary-contrast)"), ("transition", "color .2s var(--ease), background-color .2s var(--ease)")]),
+    rule(".smf-hero-edit", [("position", "absolute"), ("top", "16px"), ("right", "16px"), ("display", "grid"), ("place-items", "center"), ("width", "36px"), ("height", "36px"), ("border-radius", "50%"), ("color", "var(--banner-lead)"), ("transition", "color .2s var(--ease), background-color .2s var(--ease)")]),
     rule(".smf-hero[data-page^=\"releases/\"] .smf-hero-edit", [("display", "none")]),
     rule(".smf-hero-edit svg", [("width", "20px"), ("height", "20px"), ("fill", "none"), ("stroke", "currentColor"), ("stroke-width", "1.8"), ("stroke-linecap", "round"), ("stroke-linejoin", "round")]),
-    rule(".smf-hero-edit:hover", [("color", "var(--primary-contrast)"), ("background", "var(--senary-contrast)")]),
-    rule(".smf-hero[data-page=\"index.html\"]", [("min-height", "276px"), ("background", "var(--hero-gradient)")]),
-    rule(".smf-hero[data-page=\"index.html\"] .smf-hero-copy", [("padding", "72px 16px 72px 40px")]),
-    rule(".smf-hero[data-page=\"index.html\"] .breadcrumb", [("display", "none")]),
-    rule(".smf-hero[data-page=\"index.html\"] .smf-hero-title, .smf-hero[data-page=\"index.html\"] .smf-hero-lead", [("color", "#ffffff")]),
-    rule(".smf-hero[data-page=\"index.html\"] .smf-hero-edit", [("color", "rgb(255 255 255 / .7)")]),
-    rule(".smf-hero[data-page=\"index.html\"] .smf-hero-edit:hover", [("color", "#ffffff"), ("background", "rgb(255 255 255 / .12)")]),
+    rule(".smf-hero-edit:hover", [("color", "var(--banner-ink)"), ("background", "var(--banner-hover)")]),
     rule(".page-actions", [("display", "flex"), ("justify-content", "flex-end"), ("margin", "-20px auto 16px"), ("font-size", "13px"), ("color", "var(--quaternary-contrast)")]),
     rule(".content > h1:first-child, .content .smf-banner", [("display", "none")])
   ]
@@ -102,7 +96,6 @@ fn endRules() -> Array[S.Statement] {
         rule(".main", [("padding", "0 20px 40px")]),
         rule(".smf-hero", [("grid-template-columns", "minmax(0, 1fr) 140px"), ("min-height", "180px"), ("margin-top", "24px")]),
         rule(".smf-hero-title", [("font-size", "28px")]),
-        rule(".smf-hero[data-page=\"index.html\"] .smf-hero-copy", [("padding", "40px 8px 40px 24px")]),
         rule(".smf-footer-columns", [("grid-template-columns", "repeat(2, minmax(0, 1fr))")])
       ]),
     S.media("(max-width: 560px)", [rule(".smf-hero", [("grid-template-columns", "minmax(0, 1fr)")]), rule(".smf-hero-art", [("display", "none")])])
