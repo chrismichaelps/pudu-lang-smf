@@ -5,7 +5,7 @@ tags: [moc]
 
 # Website Generator
 
-- [[src/website/Art/Ink]] — Mascot palette, part record, and shape constructors.
+- [[src/website/Art/Ink]] — Mascot palette, part record, flat shape constructors.
 - [[src/website/Art/Mascot]] — The two-tone pudu and its mood extras.
 - [[src/website/Art/Props]] — Art kinds and the scene table of props and moods.
 - [[src/website/Art/Things]]: Line-art objects: paper fill, thin ink outline, one flat accent.
@@ -17,6 +17,7 @@ tags: [moc]
 - [[src/website/Theme/Tokens]] — Colour, type, and size tokens for both themes.
 - [[src/website/Theme/Shell]] — Top bar, columns, progress bar, and transitions.
 - [[src/website/Theme/Search]] — Top-bar search field, its floating dialog, and result rows.
+- [[src/website/Theme/Api]] — Reference page headings, stability badges, and lifecycle notices with mascot drawings.
 - [[src/website/Theme/Cards]]: Start panel, feature card grids, and the staggered load reveal.
 - [[src/website/Theme/Prose]] — Hero, reading type, code, tables, alerts, and footer.
 - [[src/website/build]] — Builds the docs site with the docgen generator.

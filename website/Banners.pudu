@@ -29,8 +29,20 @@ const SOCIAL_LEAD: Str = "Reactive state and architecture for Pudu"
 /// Banner canvas size, matching the scene coordinates.
 const VIEW_BOX: Str = "0 0 360 240"
 
-/// Mascot scale on the banner canvas, in hundredths.
-const MASCOT_SCALE: Int = 55
+/// Mascot scale on the banner canvas, in hundredths: the bust fills the right of the canvas and its neck runs off the bottom edge.
+const MASCOT_SCALE: Int = 160
+
+/// Canvas point the mascot drawing's left edge sits at.
+const MASCOT_X: Int = 95
+
+/// Canvas height the mascot drawing's top edge sits at; negative lifts the antlers toward the top edge.
+const MASCOT_Y: Int = -58
+
+/// Placement of the scene's objects on the canvas: shrunk into the space left of the mascot.
+const SCENE_PLACE: Str = "translate(-60 72) scale(0.66)"
+
+/// Offset of the shadow the scene's objects cast, in scene units.
+const SHADOW_SHIFT: Str = "translate(3 4)"
 
 /// Social card background, from deep navy to the brand blue.
 const SOCIAL_FROM: Str = "#141c45"
@@ -50,37 +62,58 @@ fn elementOf(p: &Ink.Part) -> H.Node {
 /// Parts as SVG elements.
 fn elements(parts: &Array[Ink.Part]) -> Array[H.Node] { parts.map(|p: Ink.Part| elementOf(&p)) }
 
-/// The clip keeping the mascot's right half, in mascot space.
-fn halfClip() -> H.Node {
-  let keep = H.tag("rect").at("x", show(Mascot.SPLIT_X)).at("y", "-60").at("width", "160").at("height", "280")
+/// One gradient as its SVG element.
+fn gradientOf(g: &Ink.Gradient) -> H.Node {
+  let tag = match Ink.SWEEP_TAGS.get(g.sweep) {
+    case Some(found) => found
+    case None => "linearGradient"
+  }
+  var node = H.tag(tag).id(g.id)
 
-  H.tag("defs").holding([H.tag("clipPath").id(Ink.HALF_CLIP).holding([keep])])
+  for (name, value) in g.geometry { node = node.at(name, value) }
+
+  node.holding(g.stops.map(|s: (Str, Str)| H.tag("stop").at("offset", s[0]).at("stop-color", s[1])))
 }
 
-/// The mascot wearing its mood, scaled so its hooves rest on `x`, `y`.
-fn mascotIn(mood: Mascot.Mood, x: Int, y: Int) -> H.Node {
+/// The gradients a drawing paints with: the mascot's and the props' shades.
+fn gradients() -> H.Node {
+  H.tag("defs").holding(Mascot.GRADIENTS.concat(Ink.SHADE_GRADIENTS).map(|g: Ink.Gradient| gradientOf(&g)))
+}
+
+/// Hundredths as decimal text: `153` reads `1.53`.
+fn decimal(cents: Int) -> Str {
+  let rest = cents % 100
+
+  show(cents / 100) + "." + (if rest < 10 { "0" } else { "" }) + show(rest)
+}
+
+/// The mascot wearing its mood, large on the right of the canvas.
+fn mascotIn(mood: Mascot.Mood) -> H.Node {
   let extra = match Mascot.MOODS.get(mood) {
     case Some(parts) => parts
     case None => []
   }
-  let cents = MASCOT_SCALE % 100
-  let scale = show(MASCOT_SCALE / 100) + "." + (if cents < 10 { "0" } else { "" }) + show(cents)
-  let left = x - Mascot.SPLIT_X * MASCOT_SCALE / 100
-  let top = y - Mascot.FOOT_Y * MASCOT_SCALE / 100
-  let place = "translate(" + show(left) + " " + show(top) + ") scale(" + scale + ")"
+  let place = "translate(" + show(MASCOT_X) + " " + show(MASCOT_Y) + ") scale(" + decimal(MASCOT_SCALE) + ")"
 
   H.tag("g").at("transform", place).holding(elements(&Mascot.MASCOT).concat(elements(&extra)))
 }
 
-/// The drawing for one subject: the clip, the scene's objects, then the mascot perched on them.
+/// The scene's objects as one translucent silhouette, shifted down and to the right, so each casts a soft shadow.
+fn castShadow(things: &Array[Ink.Part]) -> H.Node {
+  let shapes = things.map(|p: Ink.Part| Ink.silhouette(p))
+
+  H.tag("g").at("transform", SHADOW_SHIFT).at("opacity", Ink.SHADOW_OPACITY).holding(elements(&shapes))
+}
+
+/// The drawing for one subject: its gradients, the scene's objects with their shadow shrunk to the left, then the mascot in front of them.
 fn drawing(art: Props.Art) -> H.Node {
   let scene = match Props.SCENES.get(art) {
     case Some(found) => found
-    case None => Props.Scene{mood: Mascot.Calm, perchX: 180, perchY: 200, things: []}
+    case None => Props.Scene{mood: Mascot.Calm, things: []}
   }
-  let body = [halfClip()].concat(elements(&scene.things)).push(mascotIn(scene.mood, scene.perchX, scene.perchY))
+  let things = H.tag("g").at("transform", SCENE_PLACE).holding([castShadow(&scene.things)].concat(elements(&scene.things)))
 
-  H.tag("svg").at("xmlns", "http://www.w3.org/2000/svg").at("viewBox", VIEW_BOX).at("preserveAspectRatio", "xMaxYMid meet").holding(body)
+  H.tag("svg").at("xmlns", "http://www.w3.org/2000/svg").at("viewBox", VIEW_BOX).at("preserveAspectRatio", "xMaxYMid meet").holding([gradients(), things, mascotIn(scene.mood)])
 }
 
 /// Text set in the social card's type.
@@ -139,6 +172,8 @@ fn main() -> Int {
     ok = written(OUT_DIR + "/" + file, Html.render(&drawing(art).html()) + "\n") && ok
     rules = rules.push(placement(Sel.sel(".smf-hero" + Sel.attrIs("data-page", page).raw), file))
   }
+
+  for (file, art) in Pages.NOTICES { ok = written(OUT_DIR + "/" + file, Html.render(&drawing(art).html()) + "\n") && ok }
 
   ok = written(OUT_SOCIAL, Html.render(&socialCard().html()) + "\n") && ok
 

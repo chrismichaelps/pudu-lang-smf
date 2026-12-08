@@ -54,7 +54,7 @@
     "gitContribute": {
       "repo": "https://github.com/chrismichaelps/pudu-lang-smf",
       "branch": "dev",
-      "path": "website/docs"
+      "path": "website"
     },
     "globalMetadata": {
       "_appTitle": "Pudu SMF",

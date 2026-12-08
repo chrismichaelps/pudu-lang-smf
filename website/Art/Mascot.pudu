@@ -1,50 +1,107 @@
-/** @Website.Art.Mascot — the pudu in the logo's language: round flat shapes split into a darker left and lighter right half */
+/** @Website.Art.Mascot — the pudu as a front-facing bust: sparse gradients light it from the top left, hard-edged facets shade it, and thin slivers catch the light along its edges */
 module Art.Mascot
 
 import Std.Map as Map
-import Art.Ink {FUR, FUR_LIGHT, MUZZLE, MUZZLE_LIGHT, ANTLER, ANTLER_LIGHT, EAR, RED, INK, WHITE, BRAND}
-import Art.Ink {Part, rect, tilted, circle, ellipse, blob, stroke, twoTone, layers}
+import Art.Ink {Part, Gradient, rect, tilted, circle, ellipse, blob, stroke, layers, linear, radial, paint}
+import Art.Ink {RED, BRAND, WHITE}
 
 /** @Website.Art.Mascot.Mood — what the pudu shows besides its face */
 export type Mood = Calm | Love | Busy
 
-/// Height the hooves rest on, in mascot space; a scene's perch point meets it.
-export const FOOT_Y: Int = 177
+/// Fur base tone, the middle of every fur gradient.
+const FUR: Str = "#ec9338"
 
-/// Horizontal centre the two tones split at, in mascot space.
-export const SPLIT_X: Int = 100
+/// Fur in light, where the gradients start.
+const FUR_GLOW: Str = "#ffc56c"
 
-/// One eye: pupil and its two highlights.
-fn eye(x: Int) -> Array[Part] { [circle(x, 89, 6, INK), circle(x + 2, 87, 2, WHITE)] }
+/// Fur turned away from the light.
+const FUR_SHADE: Str = "#c96a22"
 
-/// The mascot, back to front: legs, body, ears, antlers, head, face.
-export const MASCOT: Array[Part] = layers([
-    [
-      rect(83, 148, 13, 29, 6, FUR),
-      rect(105, 148, 13, 29, 6, FUR_LIGHT),
-      rect(83, 169, 13, 8, 4, ANTLER),
-      rect(105, 169, 13, 8, 4, ANTLER_LIGHT)
-    ],
-    twoTone(rect(78, 108, 45, 54, 20, FUR), FUR, FUR_LIGHT),
-    [
-      ellipse(58, 75, 21, 13, -28, FUR),
-      ellipse(59, 75, 13, 6, -28, EAR),
-      ellipse(143, 75, 21, 13, 28, FUR_LIGHT),
-      ellipse(141, 75, 13, 6, 28, EAR),
-      tilted(84, 50, 9, 18, 4, -12, ANTLER),
-      tilted(108, 50, 9, 18, 4, 12, ANTLER_LIGHT)
-    ],
-    twoTone(rect(63, 60, 75, 68, 34, FUR), FUR, FUR_LIGHT),
-    eye(84),
-    eye(116),
-    [ellipse(75, 103, 6, 4, 0, EAR), ellipse(125, 103, 6, 4, 0, EAR)],
-    twoTone(ellipse(100, 110, 19, 14, 0, MUZZLE), MUZZLE, MUZZLE_LIGHT),
-    [ellipse(100, 104, 7, 5, 0, INK), ellipse(98, 103, 2, 1, 0, WHITE), stroke("M95 119 Q100 123 105 119", INK, 2)]
-  ])
+/// Hard-edged shadow the head casts on the neck.
+const NECK_FACET: Str = "#b65e1c"
 
-/// What each mood adds above the head, in mascot space.
+/// Hard-edged facet under the jaw and on the head's shadow side.
+const HEAD_FACET: Str = "#c1661f"
+
+/// Light sliver along the lit edges of the head and antlers.
+const GLINT: Str = "#ffd68e"
+
+/// Cheek blush.
+const BLUSH: Str = "#f4a59a"
+
+/// Eyes.
+const DARK: Str = "#17151a"
+
+/// Nose tip.
+const NOSE: Str = "#2a1a12"
+
+/// Light on the nose.
+const NOSE_GLINT: Str = "#7a5a48"
+
+/// Mouth line.
+const MOUTH: Str = "#5a3320"
+
+/// Gradients the mascot paints with; a drawing defines them once beside the shade gradients.
+export const GRADIENTS: Array[Gradient] = [
+  linear("pudu-fur", "0", "0", "1", "1", [("0", FUR_GLOW), ("0.45", FUR), ("1", FUR_SHADE)]),
+  radial("pudu-head", "0.36", "0.3", "0.78", [("0", FUR_GLOW), ("0.55", "#ee963a"), ("1", "#cf6f25")]),
+  linear("pudu-neck", "0", "0", "1", "0", [("0", "#f6a948"), ("0.5", FUR), ("1", FUR_SHADE)]),
+  linear("pudu-cream", "0", "0", "0", "1", [("0", "#fff6e6"), ("1", "#f2d6b0")]),
+  linear("pudu-ear", "0", "0", "1", "1", [("0", "#ffc4cf"), ("1", "#ec8fa4")]),
+  linear("pudu-antler", "0", "0", "0", "1", [("0", "#9a6a40"), ("1", "#6a3f20")])
+]
+
+/// One eye: the pupil, a large catch light, and a small one below it.
+fn eye(x: Int, y: Int) -> Array[Part] {
+  [ellipse(x, y, 6, 7, 0, DARK), circle(x + 2, y - 3, 2, WHITE), circle(x - 2, y + 3, 1, WHITE)]
+}
+
+/// The neck running off the bottom edge: the head's cast shadow and the cream throat.
+fn neck() -> Array[Part] {
+  [rect(79, 110, 43, 100, 20, paint("pudu-neck")), ellipse(100, 130, 21, 8, 0, NECK_FACET), ellipse(100, 170, 12, 22, 0, paint("pudu-cream"))]
+}
+
+/// Both ears with their pink insides, and the two short antlers, all behind the head.
+fn behindHead() -> Array[Part] {
+  [
+    ellipse(58, 75, 21, 13, -28, paint("pudu-fur")),
+    ellipse(59, 75, 13, 6, -28, paint("pudu-ear")),
+    ellipse(143, 75, 21, 13, 28, paint("pudu-fur")),
+    ellipse(141, 75, 13, 6, 28, paint("pudu-ear")),
+    tilted(84, 46, 9, 20, 4, -12, paint("pudu-antler")),
+    tilted(108, 46, 9, 20, 4, 12, paint("pudu-antler")),
+    tilted(86, 48, 2, 10, 1, -12, GLINT),
+    tilted(110, 48, 2, 10, 1, 12, GLINT)
+  ]
+}
+
+/// The head: its lit dome, the shadow facet along the lower right, and the glint on the upper left.
+fn head() -> Array[Part] {
+  [
+    ellipse(100, 94, 38, 35, 0, paint("pudu-head")),
+    blob("M138 94 C138 114 121 129 100 129 C90 129 81 126 74 120 C96 124 120 118 130 104 C134 99 136 92 136 84 C137 87 138 90 138 94 Z", HEAD_FACET),
+    blob("M68 84 C72 70 84 61 98 59 C86 64 77 73 73 88 Z", GLINT)
+  ]
+}
+
+/// The face: blush, eyes, muzzle, nose, and mouth.
+fn face() -> Array[Part] {
+  [
+    ellipse(73, 104, 7, 5, 0, BLUSH),
+    ellipse(127, 104, 7, 5, 0, BLUSH),
+    ellipse(100, 110, 20, 15, 0, paint("pudu-cream")),
+    ellipse(100, 104, 7, 5, 0, NOSE),
+    ellipse(98, 102, 2, 1, 0, NOSE_GLINT),
+    stroke("M94 117 Q100 122 106 117", MOUTH, 2)
+  ].concat(eye(84, 89)).concat(eye(116, 89))
+}
+
+/// The mascot, back to front.
+export const MASCOT: Array[Part] = layers([neck(), behindHead(), head(), face()])
+
+/// What each mood adds around the head, in mascot space.
 export const MOODS: Map[Mood, Array[Part]] = mapOf([
     (Calm, []),
-    (Love, [blob("M152 50C141 43 138 35 144 31C148 28 151 30 152 34C153 30 156 28 160 31C166 35 163 43 152 50Z", RED)]),
-    (Busy, [stroke("M147 62 L157 53 M152 75 L164 72 M53 62 L43 53 M48 75 L36 72", BRAND, 3)])
+    (Love, [blob("M152 56C141 49 138 41 144 37C148 34 151 36 152 40C153 36 156 34 160 37C166 41 163 49 152 56Z", RED)]),
+    (Busy, [stroke("M147 58 L157 49 M154 68 L166 65 M53 58 L43 49 M46 68 L34 65", BRAND, 3)])
   ])

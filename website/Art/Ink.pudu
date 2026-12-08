@@ -1,5 +1,7 @@
-/** @Website.Art.Ink — the mascot palette, the part record every drawing is made of, and its constructors */
+/** @Website.Art.Ink — the palette, the part and gradient records every drawing is made of, and their constructors */
 module Art.Ink
+
+import Std.Map as Map
 
 /// Darker fur, the left half of every round shape.
 export const FUR: Str = "#fbb040"
@@ -46,17 +48,77 @@ export const GREEN_SOFT: Str = "#def59a"
 /// Brand blue for motion marks.
 export const BRAND: Str = "#4f6df0"
 
-/// Paper fill of line-art objects.
+/// Tone of the shadow each object casts down and to the right.
+export const SHADOW: Str = "#1b2a5c"
+
+/// Opacity of the cast shadow layer.
+export const SHADOW_OPACITY: Str = "0.14"
+
+/// Opacity of the light arcs along lit edges.
+const SHEEN_OPACITY: Str = "0.7"
+
+/// Paper fill of flat objects.
 export const PAPER: Str = "#ffffff"
 
-/// Ink width of line-art outlines, in canvas units.
-export const LINE: Str = "1.5"
+/// Width of the soft detail lines inside flat objects, in canvas units.
+export const LINE: Str = "2"
 
-/// Id of the clip that keeps the right half of the mascot; one drawing per file, so one id.
-export const HALF_CLIP: Str = "pudu-right-half"
+/// Tone of the soft detail lines inside flat objects.
+export const LINE_SOFT: Str = "#c3cae0"
 
 /** @Website.Art.Ink.Part — one SVG element: its tag and its attributes */
 export type Part = { tag: Str, attrs: Array[(Str, Str)] }
+
+/** @Website.Art.Ink.Sweep — how a gradient spreads: along a line or out from a centre */
+export type Sweep = Linear | Radial
+
+/** @Website.Art.Ink.Gradient — one gradient definition: its id, sweep, geometry attributes, and `(offset, colour)` stops */
+export type Gradient = { id: Str, sweep: Sweep, geometry: Array[(Str, Str)], stops: Array[(Str, Str)] }
+
+/** @Website.Art.Ink.Shade — a flat colour drawn as a soft gradient: lighter toward the top left, darker toward the bottom right */
+type Shade = { base: Str, light: Str, dark: Str }
+
+/// SVG element of each gradient sweep.
+export const SWEEP_TAGS: Map[Sweep, Str] = mapOf([(Linear, "linearGradient"), (Radial, "radialGradient")])
+
+/// Prop colours and the light and dark ends of the gradient each is drawn with.
+const SHADES: Array[Shade] = [
+  Shade{base: "#6686fc", light: "#a3b6ff", dark: "#3a52cc"},
+  Shade{base: "#c4dffb", light: "#f0f7ff", dark: "#8fb2e2"},
+  Shade{base: "#4fae5a", light: "#8fd98f", dark: "#2c7a37"},
+  Shade{base: "#def59a", light: "#f8ffdc", dark: "#aacb5c"},
+  Shade{base: "#fbb040", light: "#ffd68a", dark: "#d27d1c"},
+  Shade{base: "#fdd27a", light: "#fff0c6", dark: "#e5a646"},
+  Shade{base: "#fc5a42", light: "#ff9c86", dark: "#c93524"},
+  Shade{base: "#d08a45", light: "#eab07a", dark: "#9c5f26"},
+  Shade{base: "#b8742f", light: "#d99a5c", dark: "#844e1a"},
+  Shade{base: "#ffffff", light: "#ffffff", dark: "#d6deec"}
+]
+
+/// Id of the gradient a colour is shaded with.
+fn shadeId(colour: Str) -> Str { "shade-" + colour.replace("#", "") }
+
+/// Colours drawn shaded, mapped to the paint that shades them.
+const SHADED: Map[Str, Str] = mapOf(SHADES.map(|s: Shade| (s.base, "url(#" + shadeId(s.base) + ")")))
+
+/// Prop colours mapped to the dark end of their shade, for recesses and grooves.
+const DEEP: Map[Str, Str] = mapOf(SHADES.map(|s: Shade| (s.base, s.dark)))
+
+/// The gradients every shaded colour needs; each drawing defines them once.
+export const SHADE_GRADIENTS: Array[Gradient] = SHADES.map(|s: Shade| linear(shadeId(s.base), "0", "0", "1", "1", [("0", s.light), ("0.45", s.base), ("1", s.dark)]))
+
+/// A gradient along the line from `x1`, `y1` to `x2`, `y2`, in fractions of the shape's box.
+export fn linear(id: Str, x1: Str, y1: Str, x2: Str, y2: Str, stops: Array[(Str, Str)]) -> Gradient {
+  Gradient{id: id, sweep: Linear, geometry: [("x1", x1), ("y1", y1), ("x2", x2), ("y2", y2)], stops: stops}
+}
+
+/// A gradient spreading from `cx`, `cy` out to radius `r`, in fractions of the shape's box.
+export fn radial(id: Str, cx: Str, cy: Str, r: Str, stops: Array[(Str, Str)]) -> Gradient {
+  Gradient{id: id, sweep: Radial, geometry: [("cx", cx), ("cy", cy), ("r", r)], stops: stops}
+}
+
+/// Paint referring to the gradient `id`.
+export fn paint(id: Str) -> Str { "url(#" + id + ")" }
 
 /// Number text for an attribute.
 fn n(value: Int) -> Str { show(value) }
@@ -98,37 +160,50 @@ export fn dotted(d: Str, colour: Str, width: Int) -> Part {
   Part{tag: "path", attrs: stroke(d, colour, width).attrs.push(("stroke-dasharray", "0 " + n(width * 2)))}
 }
 
-/// Gear teeth: a thick dashed ring around a centre.
-export fn teeth(cx: Int, cy: Int, r: Int, colour: Str, size: Int) -> Part {
-  Part{tag: "circle", attrs: [("cx", n(cx)), ("cy", n(cy)), ("r", n(r)), ("fill", "none"), ("stroke", colour), ("stroke-width", n(size)), ("stroke-dasharray", n(size - 2) + " " + n(size - 3))]}
-}
-
-/// A ring drawn as a thick outline.
-export fn hoop(cx: Int, cy: Int, r: Int, colour: Str, width: Int) -> Part {
-  Part{tag: "circle", attrs: [("cx", n(cx)), ("cy", n(cy)), ("r", n(r)), ("fill", "none"), ("stroke", colour), ("stroke-width", n(width))]}
-}
-
-/// A rounded rectangle drawn as a thick outline.
-export fn frame(x: Int, y: Int, w: Int, h: Int, r: Int, colour: Str, width: Int) -> Part {
-  Part{tag: "rect", attrs: [("x", n(x)), ("y", n(y)), ("width", n(w)), ("height", n(h)), ("rx", n(r)), ("fill", "none"), ("stroke", colour), ("stroke-width", n(width))]}
-}
-
-/// A shape filled with `fill` and outlined in thin ink; `none` leaves it open.
-export fn inked(part: Part, fill: Str) -> Part {
+/// A shape filled with `fill`, without an outline; a prop colour is drawn as its soft gradient, and an open shape (`none`) becomes a soft detail line along its edge.
+export fn flat(part: Part, fill: Str) -> Part {
   let base = part.attrs.filter(|kv: (Str, Str)| kv[0] != "fill")
 
-  Part{tag: part.tag, attrs: base.concat([("fill", fill), ("stroke", INK), ("stroke-width", LINE), ("stroke-linejoin", "round"), ("stroke-linecap", "round")])}
+  if fill == "none" {
+    Part{tag: part.tag, attrs: base.concat([("fill", "none"), ("stroke", LINE_SOFT), ("stroke-width", LINE), ("stroke-linejoin", "round"), ("stroke-linecap", "round")])}
+  } else {
+    let painted = match SHADED.get(fill) {
+      case Some(shaded) => shaded
+      case None => fill
+    }
+
+    Part{tag: part.tag, attrs: base.push(("fill", painted))}
+  }
 }
 
-/// A thin open ink line along a path.
-export fn line(d: Str) -> Part { inked(blob(d, "none"), "none") }
-
-/// A shape drawn twice: whole in the darker tone, then clipped to its right half in the lighter tone.
-export fn twoTone(part: Part, dark: Str, light: Str) -> Array[Part] {
-  let base = part.attrs.filter(|kv: (Str, Str)| kv[0] != "fill")
-
-  [Part{tag: part.tag, attrs: base.push(("fill", dark))}, Part{tag: part.tag, attrs: base.push(("fill", light)).push(("clip-path", "url(#" + HALF_CLIP + ")"))}]
+/// The dark end of a prop colour's shade; other colours stay as they are.
+export fn deep(colour: Str) -> Str {
+  match DEEP.get(colour) {
+    case Some(found) => found
+    case None => colour
+  }
 }
+
+/// A light arc along a lit edge, drawn over a shaded shape.
+export fn sheen(d: Str, width: Int) -> Part {
+  Part{tag: "path", attrs: stroke(d, WHITE, width).attrs.push(("stroke-opacity", SHEEN_OPACITY))}
+}
+
+/// The light arc along the top-left quarter of a circle.
+export fn rim(cx: Int, cy: Int, r: Int, width: Int) -> Part {
+  sheen("M" + n(cx - r) + " " + n(cy) + " A" + n(r) + " " + n(r) + " 0 0 1 " + n(cx) + " " + n(cy - r), width)
+}
+
+/// The same shape in the shadow tone: its fill and its stroke, when it has them.
+export fn silhouette(part: Part) -> Part {
+  let toned = part.attrs.map(|kv: (Str, Str)| if (kv[0] == "fill" || kv[0] == "stroke") && kv[1] != "none" { (kv[0], SHADOW) } else { kv })
+  let lit = toned.filter(|kv: (Str, Str)| kv[0] != "stroke-opacity")
+
+  Part{tag: part.tag, attrs: lit}
+}
+
+/// A soft open detail line along a path.
+export fn line(d: Str) -> Part { flat(blob(d, "none"), "none") }
 
 /// Groups of parts drawn in order, back to front.
 export fn layers(groups: Array[Array[Part]]) -> Array[Part] {
