@@ -1,0 +1,283 @@
+/** @Test.SecurityAdvisory.Suite — table-driven checks of published vulnerability classes: URL parser differentials, SSRF host forms, credential leaks across origins, sink forgery, element confusion, and hydration state lookup */
+module PuduLangSmf.SecurityAdvisoryTest
+
+import Std.Html.Build as H
+import Std.Html as Html
+import Std.Http as Http
+import Std.Io as Io
+import Std.Option as Option
+import Std.Test as Test
+import PuduLangHttpClient.Client as HttpClient
+import PuduLangHttpClient.Stub as Stub
+import PuduLangSmf.Core.Security as Security
+import PuduLangSmf.Resource.HttpResource as HttpResource
+import PuduLangSmf.Resource.Resource as Resource
+import PuduLangSmf.Signals.Signal as Signal
+import PuduLangSmf as Smf
+import PuduLangSmf.Web.BridgeScript as Bridge
+import PuduLangSmf.Web.Hydration as Hydration
+import PuduLangValidator.Validator as Validator
+
+/// In-app route paths and whether each is safe; dot segments and hidden characters change what a parser navigates to.
+const ROUTE_CASES: Array[(Str, Bool)] = [
+  ("/ok", true),
+  ("/ok?next=/a", true),
+  ("/a#b", true),
+  ("/.well-known/x", true),
+  ("/a/.../b", true),
+  ("/.//evil.test", false),
+  ("/./x", false),
+  ("/a/.", false),
+  ("/%2e/x", false),
+  ("/%2E%2E/x", false),
+  ("/.%2e/x", false),
+  ("/a/..?x", false),
+  ("/a/.#x", false),
+  (" /x", false),
+  ("/x ", false),
+  ("\u{FEFF}/x", false),
+  ("\u{00A0}/x", false),
+  ("/x\u{200B}", false),
+  ("/x\u{0000}", false),
+  ("/x\u{007F}", false),
+  ("/x\u{0085}", false),
+  ("/x\u{202E}", false),
+  ("/x\u{2028}", false)
+]
+
+/// Outbound HTTP targets and whether each reaches a public host.
+const HTTP_CASES: Array[(Str, Bool)] = [
+  ("https://api.example.test/x", true),
+  ("https://API.Example.test/x", true),
+  ("/api/x", true),
+  ("http://8.8.8.8/", true),
+  ("http://172.32.0.1/", true),
+  ("http://[2001:db8::1]/", true),
+  ("http://api.example.test:8080/", true),
+  ("http://xn--xample-9ua.test/", true),
+  ("http://127.0.0.1/", false),
+  ("http://127.1/", false),
+  ("http://0x7f.1/", false),
+  ("http://0x7f000001/", false),
+  ("http://2130706433/", false),
+  ("http://0177.0.0.1/", false),
+  ("http://localhost/", false),
+  ("http://localhost./", false),
+  ("http://api.example.test./", false),
+  ("http://a.localhost/", false),
+  ("http://printer.local/", false),
+  ("http://svc.internal/", false),
+  ("http://router.home.arpa/", false),
+  ("http://metadata/", false),
+  ("http://10.0.0.5/", false),
+  ("http://172.16.0.1/", false),
+  ("http://192.168.1.1/", false),
+  ("http://169.254.1.1/", false),
+  ("http://100.64.0.1/", false),
+  ("http://0.0.0.0/", false),
+  ("http://224.0.0.1/", false),
+  ("http://255.255.255.255/", false),
+  ("http://[::1]/", false),
+  ("http://[::]/", false),
+  ("http://[::ffff:127.0.0.1]/", false),
+  ("http://[::ffff:7f00:1]/", false),
+  ("http://[fd00::1]/", false),
+  ("http://[fe80::1]/", false),
+  ("http://[fe80::1%25eth0]/", false),
+  ("http://evil.test:80:80/p", false),
+  ("http://evil.test:99999/", false),
+  ("http://evil.test:/", false),
+  ("http://:80/", false),
+  ("http://", false),
+  ("http://user@evil.test/", false),
+  ("http://exa mple.test/", false),
+  ("http://éxample.test/", false),
+  ("http://evil\u{00AD}.test/", false),
+  (" https://api.example.test", false),
+  ("https://api.example.test\u{FEFF}", false),
+  ("ftp://api.example.test/", false),
+  ("//evil.test/", false),
+  ("/\\evil.test", false)
+]
+
+/// Component selectors and whether each can only name a custom element.
+const SELECTOR_CASES: Array[(Str, Bool)] = [
+  ("smf-card", true),
+  ("Smf-Card", true),
+  ("x-a.b_c", true),
+  ("a", false),
+  ("set", false),
+  ("animate", false),
+  ("form", false),
+  ("script", false),
+  ("font-face", false),
+  ("annotation-xml", false),
+  ("missing-glyph", false),
+  ("smf-", false),
+  ("1-x", false),
+  ("-x", false)
+]
+
+/// Host attribute names and values, and whether the pair may be written.
+const ATTR_CASES: Array[(Str, Str, Bool)] = [
+  ("href", "/ok", true),
+  ("data-id", "7", true),
+  ("aria-label", "Save", true),
+  ("data-smf-state", "true", false),
+  ("data-smf-action", "save", false),
+  ("data-smf-text", "token", false),
+  ("data-smf-value", "token", false),
+  ("xmlns", "http://www.w3.org/2000/svg", false),
+  ("xmlns:xlink", "http://www.w3.org/1999/xlink", false),
+  ("xml:base", "https://evil.test/", false),
+  ("codebase", "javascript:alert(1)", false),
+  ("manifest", "javascript:alert(1)", false),
+  ("icon", "javascript:alert(1)", false),
+  ("archive", "javascript:alert(1)", false),
+  ("classid", "javascript:alert(1)", false),
+  ("usemap", "javascript:alert(1)", false),
+  ("imagesrcset", "javascript:alert(1)", false),
+  ("HREF", "javascript:alert(1)", false),
+  ("href", " javascript:alert(1)", false),
+  ("href", "\u{FEFF}javascript:alert(1)", false),
+  ("href", "java\u{0000}script:alert(1)", false),
+  ("onclick", "go()", false)
+]
+
+/** @Test.SecurityAdvisory.Facts — every table's mismatches, plus the single-scenario facts */
+type Facts = {
+  routes: Array[Str],
+  http: Array[Str],
+  selectors: Array[Str],
+  attrs: Array[Str],
+  stateHtml: Str,
+  bridge: Str,
+  crossOrigin: Option[Str],
+  sameOrigin: Option[Str],
+  relative: Option[Str],
+  noHeaders: Option[Str]
+}
+
+/// Whether an outcome is a successful body.
+fn loaded(value: Option[Str]) -> Bool { value == Some("ok") }
+
+/// Every table holds and every scenario keeps its boundary.
+fn schema() -> Validator.Validator[Facts] {
+  Security.schema([
+      Security.check("routes", |f: Facts| f.routes, |m: Array[Str]| m.isEmpty(), "RouteDifferential", "Dot segments and hidden characters must not pass the route check."),
+      Security.check("http", |f: Facts| f.http, |m: Array[Str]| m.isEmpty(), "HostClass", "Only relative targets and public hosts may be fetched."),
+      Security.check("selectors", |f: Facts| f.selectors, |m: Array[Str]| m.isEmpty(), "CustomElement", "A component host must be a valid custom element name."),
+      Security.check("attrs", |f: Facts| f.attrs, |m: Array[Str]| m.isEmpty(), "AttrSink", "Reserved names and URL sinks must be refused."),
+      Security.check("stateAmp", |f: Facts| f.stateHtml, |html: Str| html.contains("\\u0026") && !html.contains("&x"), "StateEscape", "The state payload must escape ampersands."),
+      Security.check("stateBreakout", |f: Facts| f.stateHtml, |html: Str| !html.contains("</script><script>"), "StateBreakout", "The state payload must not close its script."),
+      Security.check("bridge", |f: Facts| f.bridge, |js: Str| js.contains("script[type=\\\"application/json\\\"][data-smf-state=\\\"true\\\"]"), "StateLookup", "The bridge must read state only from a JSON script."),
+      Security.check("crossOrigin", |f: Facts| f.crossOrigin, |e: Option[Str]| Option.unwrapOr(e, "").contains("Default headers would leave"), "HeaderLeak", "Default headers must not travel to another origin."),
+      Security.check("sameOrigin", |f: Facts| f.sameOrigin, |e: Option[Str]| e == None, "SameOrigin", "An absolute target on the base origin must load."),
+      Security.check("relative", |f: Facts| f.relative, |e: Option[Str]| e == None, "Relative", "A relative target must load."),
+      Security.check("noHeaders", |f: Facts| f.noHeaders, |e: Option[Str]| e == None, "NoHeaders", "A client without default headers may reach any public host.")
+    ])
+}
+
+/// Route paths whose verdict differs from the table.
+fn routeMisses() -> Array[Str] {
+  var out: Array[Str] = []
+
+  for c in ROUTE_CASES {
+    if Security.isSafeRoutePath(c[0]) != c[1] { out = out.push("route " + show(c[0])) }
+  }
+
+  out
+}
+
+/// HTTP targets whose verdict differs from the table.
+fn httpMisses() -> Array[Str] {
+  var out: Array[Str] = []
+
+  for c in HTTP_CASES {
+    if Security.isSafeHttpUrl(c[0]) != c[1] { out = out.push("http " + show(c[0])) }
+  }
+
+  out
+}
+
+/// Selectors whose verdict differs from the table.
+fn selectorMisses() -> Array[Str] {
+  var out: Array[Str] = []
+
+  for c in SELECTOR_CASES {
+    if Security.isSafeComponentSelector(c[0]) != c[1] { out = out.push("selector " + show(c[0])) }
+  }
+
+  out
+}
+
+/// Attribute pairs whose verdict differs from the table.
+fn attrMisses() -> Array[Str] {
+  var out: Array[Str] = []
+
+  for c in ATTR_CASES {
+    if Security.isSafeHostAttr(c[0], c[1]) != c[2] { out = out.push("attr " + c[0] + "=" + show(c[1])) }
+  }
+
+  out
+}
+
+/// Prints each mismatch so a failing table names its cases.
+fn report(found: Array[Str]) -> Array[Str] {
+  for line in found {
+    let _ = Io.writeErrorLine(line)
+  }
+
+  found
+}
+
+/// The error a load of `url` through `client` settles with, or `None` when it loads.
+fn loadError(client: HttpClient.Client, url: Str) -> Option[Str] {
+  let env = Smf.createEnvironment("advisory-http", [])
+  let target = Smf.signal(&env, url)
+  let http = HttpResource.create(&env.rt, "probe", client, Signal.asReadonly(&target))
+  let res = HttpResource.asResource(&http)
+
+  if let Some(load) = HttpResource.reload(&http) {
+    let _ = Resource.wait(&load)
+  }
+
+  if loaded(Resource.value(&res)) { None } else { Some(Option.unwrapOr(Resource.error(&res), "no value")) }
+}
+
+/// Verifies every advisory-class table and scenario.
+fn checkAdvisories() -> Bool {
+  let stub = Stub.create()
+  Stub.respond(&stub, Http.Get, "/me", 200, "ok")
+  let plain = HttpClient.create(Stub.send(&stub))
+  let credentialed = plain.withBaseAddress("https://api.example.test/").withDefaultHeader("Authorization", "Bearer secret")
+  let env = Smf.createEnvironment("advisory-state", [])
+  let payload = Smf.signal(&env, "</script><script>&x")
+  let entries = [Hydration.entry("payload", "signal", Signal.asReadonly(&payload))]
+  let facts = Facts {
+    routes: report(routeMisses()),
+    http: report(httpMisses()),
+    selectors: report(selectorMisses()),
+    attrs: report(attrMisses()),
+    stateHtml: Html.render(&H.div().holding([Hydration.stateScript(&env.rt, &entries)]).html()),
+    bridge: Bridge.RUNTIME_SCRIPT,
+    crossOrigin: loadError(credentialed, "https://evil.example.test/me"),
+    sameOrigin: loadError(credentialed, "https://API.example.test/me"),
+    relative: loadError(credentialed, "/me"),
+    noHeaders: loadError(plain, "https://other.example.test/me")
+  }
+
+  Validator.validate(&schema(), facts).isValid
+}
+
+/// Runs the security advisory suite.
+fn main() -> Int {
+  let checks = Test.suite("SecurityAdvisory", &[Test.that("Published vulnerability classes are refused at every SMF boundary", checkAdvisories())])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}

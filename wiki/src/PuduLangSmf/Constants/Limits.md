@@ -21,6 +21,7 @@ fixed runtime limits, cancellation reasons, hydration attributes, and inspector 
 export const DEFAULT_HISTORY_LIMIT: Int
 export const MAX_ALIAS_DEPTH: Int
 export const ATTR_STATE_SCRIPT: Str
+export const FALLBACK_SELECTOR: Str
 export const ATTR_BIND_TEXT: Str
 export const ATTR_BIND_VALUE: Str
 export const ATTR_BIND_ACTION: Str
@@ -61,6 +62,8 @@ Route pattern constants sit here so the parser, the ranking, and the validator a
 
 `MAX_ERROR_REPORTS` (256) bounds the reports an `ErrorHandler` keeps; the oldest are dropped first.
 
+`FALLBACK_SELECTOR` (`"smf-host"`, since 0.1.2) is the custom element a component host renders as when its selector is refused. `Core.Security.sanitizeSelector` returns it for an unsafe selector. The value is a valid custom element name, so it passes the selector policy itself and sanitizing an already sanitized selector changes nothing.
+
 `MAX_ALIAS_DEPTH` is deprecated in 0.1.2: dependency resolution bounds cycles by the resolution path, so no depth limit is read.
 
 `MAX_SETTLE_PASSES` (8) bounds how many tick-and-wait passes `View.renderToString` runs. Each pass renders the view once and waits for its pending work. A view that is still changing after the last pass is reported with that bound in its message.
@@ -82,7 +85,9 @@ Route pattern constants sit here so the parser, the ranking, and the validator a
 - **Q:** Why are cancel reasons named constants rather than free strings?
   **A:** A reason is read by whoever observes the token, so the three causes must match exactly everywhere they are fired. One named value per cause prevents a typo from producing an unmatched reason.
 - **Q:** Why 64 query pairs and 10 redirects?
-  **A:** Both bound work per navigation for URLs that come from outside the application. Legitimate routes use a handful of query keys and a redirect chain of one or two hops, so the limits do not constrain real use.
+  **A:** Both bound work per navigation for URLs that come from outside the application.
+- **Q:** Why is the fallback selector `smf-host` rather than `div`?
+  **A:** A refused selector must still produce a host, and the fallback has to survive the same policy it stands in for. `div` is a built-in element that carries no component identity, while `smf-host` is a hyphenated custom name, so it is accepted by `SelectorContext` and `sanitizeSelector` returns the same value when applied twice. _Rejected:_ `div`, which is not a custom element name and so would fail the policy it is the fallback for. Legitimate routes use a handful of query keys and a redirect chain of one or two hops, so the limits do not constrain real use.
 - **Q:** Why is the rank of a trailing `**` below the end of a pattern?
   **A:** A pattern that ends exactly at a URL is more specific than one that swallows the rest of it. Ranking the trailing `**` at -2 and the exact end at -1 makes an exact route win over a catch-all at the same position, whatever the declaration order. _Rejected:_ giving the catch-all no rank, which would make ties depend on declaration order.
 - **Q:** Why is the effect pass bound 100?
@@ -103,11 +108,13 @@ Route pattern constants sit here so the parser, the ranking, and the validator a
 - [[src/PuduLangSmf/Web/Flow]] — uses `ATTR_KEY` to tag each repeat item.
 - [[src/PuduLangSmf/App/ErrorHandler]] — bounds the retained reports with `MAX_ERROR_REPORTS`.
 - [[src/PuduLangSmf/Web/View]] — bounds its settle passes with `MAX_SETTLE_PASSES`.
+- [[src/PuduLangSmf/Core/Security]] — `sanitizeSelector` returns `FALLBACK_SELECTOR`.
 
 ## Referenced by
 
 [[src/PuduLangSmf/Constants/_MOC]]
 [[src/PuduLangSmf/Core/Schedule]]
+[[src/PuduLangSmf/Core/Security]]
 [[src/PuduLangSmf/Di/Injector]]
 [[src/PuduLangSmf/Web/Flow]]
 [[src/PuduLangSmf/Resource/Resource]]

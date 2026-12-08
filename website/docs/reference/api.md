@@ -28,6 +28,7 @@ The facade module `PuduLangSmf` re-exports the common entry points. It provides 
 | [PuduLangSmf.Core.Kind](xref:PuduLangSmf.Core.Kind) | Closed `Kind` sum types, the const factory tables that describe them, and `canonicalInt` for the one accepted integer form. |
 | [PuduLangSmf.Core.Schedule](xref:PuduLangSmf.Core.Schedule) | Runs a runtime's effects after signal writes, with batching, holds, and a pass limit. |
 | [PuduLangSmf.Core.Security](xref:PuduLangSmf.Core.Security) | Policy engine for URLs, route paths, HTTP targets, attributes, and identifiers. |
+| [PuduLangSmf.Core.UrlShape](xref:PuduLangSmf.Core.UrlShape) | Pure URL shape checks: hidden characters, public outbound hosts, origins, and custom element names. |
 
 ## Di
 

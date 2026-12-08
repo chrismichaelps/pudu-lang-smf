@@ -4,12 +4,14 @@
 module PuduLangSmf.Resource.HttpResource
 
 import Std.Concurrent.Cancel as Cancel
+import Std.Option as Option
 import PuduLangHttpClient.Client as HttpClientImpl
 import PuduLangHttpClient as HttpClient
 import PuduLangHttpClient.Request as HttpRequest
 import PuduLangHttpClient.Response as HttpResponse
 import PuduLangSmf.Core.Epoch as Epoch
 import PuduLangSmf.Core.Security as Security
+import PuduLangSmf.Core.UrlShape as UrlShape
 import PuduLangSmf.Resource.Resource as Resource
 import PuduLangSmf.Signals.Signal as Signal
 
@@ -43,7 +45,7 @@ export fn create(rt: &Epoch.Runtime, name: Str, client: HttpClientImpl.Client, u
 
 /// Starts a background `GET` of the current reactive URL, superseding any load in flight.
 ///
-/// @param httpRes HTTP resource to reload; unsafe URLs fail without a request
+/// @param httpRes HTTP resource to reload; unsafe URLs, and absolute URLs that would carry default headers to another origin, fail without a request
 /// @returns the pending load, or `None` when the URL is empty
 @since("0.1.0")
 @unstable("http-resource")
@@ -56,12 +58,29 @@ export fn reload(httpRes: &HttpResource) -> Option[Resource.Pending] {
 
   Some(Resource.fetch(&httpRes.resource, fn(stop: Cancel.Token) -> Result[Str, Str] {
         if !Security.isSafeHttpUrl(target) { return Err("Unsafe HTTP URL rejected: " + target) }
+        if !headersStayHome(&client, target) { return Err("Default headers would leave the client's origin: " + target) }
 
         match bodyText(&client, target, stop) {
           case Ok(body) => Ok(body)
           case Err(failure) => Err(HttpClient.describe(&failure))
         }
       }))
+}
+
+/// Whether a request to `target` keeps the client's default headers at the client's own origin.
+///
+/// A relative target resolves against the base address. An absolute target carries default headers, such as
+/// credentials, only when it names the base address's origin.
+fn headersStayHome(client: &HttpClientImpl.Client, target: Str) -> Bool {
+  if client.defaultHeaders.isEmpty() { return true }
+
+  match UrlShape.originOf(target) {
+    case None => true
+    case Some(origin) => match client.baseAddress {
+      case Some(base) => Option.unwrapOr(UrlShape.originOf(base), "") == origin
+      case None => false
+    }
+  }
 }
 
 /// The body of a successful `GET` to `target`, cancelled when `stop` fires.

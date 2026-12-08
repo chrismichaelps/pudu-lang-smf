@@ -134,3 +134,7 @@ export const MAX_ERROR_REPORTS: Int = 256
 /// Most tick-and-wait passes `View.renderToString` runs before it gives up on a view that keeps changing.
 @since("0.1.1")
 export const MAX_SETTLE_PASSES: Int = 8
+
+/// Custom element a component host renders as when its selector is refused; a valid custom element name, so the fallback passes the selector policy itself.
+@since("0.1.2")
+export const FALLBACK_SELECTOR: Str = "smf-host"

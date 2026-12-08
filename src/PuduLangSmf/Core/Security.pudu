@@ -3,7 +3,9 @@
 module PuduLangSmf.Core.Security
 
 import Std.Regex as Regex
+import PuduLangSmf.Constants.Limits as Limits
 import PuduLangSmf.Core.Callback {Mapper}
+import PuduLangSmf.Core.UrlShape as UrlShape
 import PuduLangValidator.Result as Validation
 import PuduLangValidator.Rule as Rule
 import PuduLangValidator.Rules.Text as TextRules
@@ -70,10 +72,17 @@ export fn check[T, V](
   Rule.build(b3)
 }
 
-/// Builds a fluent `PuduLangValidator.Validator[Subject]` enforcing length, allowlist, and denylist rules.
-fn policyValidator(code: Str, maxLen: Int, allowPattern: Str, denyPattern: Str) -> Validator.Validator[Subject] {
+/// Builds a fluent `PuduLangValidator.Validator[Subject]` enforcing length, plain text, shape, allowlist, and denylist rules.
+///
+/// The raw value must be plain (`UrlShape.isPlain`), so the trimmed value the allowlist reads is the raw
+/// value itself and no parser can see a different string than the one checked.
+fn policyValidator(code: Str, maxLen: Int, allowPattern: Str, denyPattern: Str, shape: Mapper[Str, Bool]) -> Validator.Validator[Subject] {
   let allow = compilePattern(allowPattern)
   let deny = compilePattern(denyPattern)
+  let h0 = Rule.must(Rule.ruleFor("raw", |s: Subject| s.raw), UrlShape.isPlain)
+  let hiddenRule = Rule.build(Rule.withMessage(Rule.withCode(h0, code + "_HIDDEN"), "Value has surrounding whitespace or a hidden character"))
+  let s0 = Rule.must(Rule.ruleFor("raw", |s: Subject| s.raw), shape)
+  let shapeRule = Rule.build(Rule.withMessage(Rule.withCode(s0, code + "_SHAPE"), "Value does not have the required shape"))
   let r0 = TextRules.maximumLength(Rule.ruleFor("raw", |s: Subject| s.raw), maxLen)
   let r1 = Rule.must(r0, fn(v: Str) -> Bool { !Regex.isMatch(&deny, v) })
   let r2 = Rule.withCode(r1, code + "_DENIED")
@@ -83,7 +92,7 @@ fn policyValidator(code: Str, maxLen: Int, allowPattern: Str, denyPattern: Str) 
   let t2 = Rule.withCode(t1, code + "_INVALID")
   let trimmedRule = Rule.build(Rule.withMessage(t2, "Value does not match the allowed security grammar"))
 
-  Validator.stopOnFirst(schema([rawRule, trimmedRule]))
+  Validator.stopOnFirst(schema([rawRule, hiddenRule, trimmedRule, shapeRule]))
 }
 
 /// Maximum URL length accepted by URL, route, and HTTP validators.
@@ -101,43 +110,50 @@ const VALIDATORS: Map[SecurityContext, Validator.Validator[Subject]] = mapOf([
         "SMF_URL",
         MAX_URL_LEN,
         "(?i)^(?:/[^/\\\\]|/$|#|\\?|https?://[^@/\\s\\\\]+|mailto:|tel:)",
-        "(?i)[\\t\\n\\r\\\\]|^//|^(?:javascript|vbscript|data|blob|filesystem|file):|^https?://[^/]*@"
+        "(?i)[\\t\\n\\r\\\\]|^//|^(?:javascript|vbscript|data|blob|filesystem|file):|^https?://[^/]*@",
+        UrlShape.isPlain
       )),
     (RouteContext, policyValidator(
         "SMF_ROUTE",
         MAX_URL_LEN,
         "^/(?:[^/\\\\]|$)",
-        "(?i)[\\t\\n\\r\\\\]|^//|(?:^|/)\\.\\.(?:/|$|\\?)|%2e%2e|%2f%2f|%5c"
+        "(?i)[\\t\\n\\r\\\\]|^//|(?:^|/)(?:\\.|%2e)(?:\\.|%2e)?(?:/|$|\\?|#)|%2e%2e|%2f%2f|%5c",
+        UrlShape.isPlain
       )),
     (HttpTargetContext, policyValidator(
         "SMF_HTTP",
         MAX_URL_LEN,
         "(?i)^(?:https?://[^@/\\s\\\\]+|/[^/\\\\]|/$)",
-        "(?i)[\\t\\n\\r\\\\]|^//|^https?://[^/]*@|^https?://(?:169\\.254\\.169\\.254|metadata\\.google\\.internal|0\\.0\\.0\\.0|\\[::1\\])"
+        "(?i)[\\t\\n\\r\\\\]|^//|^https?://[^/]*@|^https?://(?:169\\.254\\.169\\.254|metadata\\.google\\.internal|0\\.0\\.0\\.0|\\[::1\\])",
+        UrlShape.isPublicTarget
       )),
     (SelectorContext, policyValidator(
         "SMF_SELECTOR",
         MAX_IDENT_LEN,
-        "^[a-z][a-z0-9-]*$",
-        "^(?:script|style|iframe|object|embed|applet|base|link|meta|head|html|body|title|noscript|svg|math|template|portal|frame|frameset)$"
+        "^[a-z][a-z0-9._-]*$",
+        "^(?:script|style|iframe|object|embed|applet|base|link|meta|head|html|body|title|noscript|svg|math|template|portal|frame|frameset)$",
+        UrlShape.isCustomElementName
       )),
     (StyleContext, policyValidator(
         "SMF_STYLE",
         MAX_STYLE_LEN,
         "^[^\\t\\n\\r]*$",
-        "(?i)(?:javascript:|vbscript:|data:|expression\\s*\\(|@import|behavior\\s*:|-moz-binding)"
+        "(?i)(?:javascript:|vbscript:|data:|expression\\s*\\(|@import|behavior\\s*:|-moz-binding)",
+        UrlShape.isPlain
       )),
     (AttrNameContext, policyValidator(
         "SMF_ATTR",
         MAX_IDENT_LEN,
         "^[a-z][a-z0-9_:-]*$",
-        "^(?:on[a-z0-9_:-]*|srcdoc|formaction|attributename|xmlns|dynsrc|lowsrc|background)$"
+        "^(?:on[a-z0-9_:-]*|srcdoc|formaction|attributename|xmlns(?::[a-z0-9_-]*)?|xml:base|dynsrc|lowsrc|background|data-smf-[a-z0-9_:-]*)$",
+        UrlShape.isPlain
       )),
     (DomIdContext, policyValidator(
         "SMF_DOM_ID",
         MAX_IDENT_LEN,
         "^[a-zA-Z0-9_:-]+$",
-        "(?i)^(?:__proto__|constructor|prototype|__smf|window|document|location|top|parent|self)$"
+        "(?i)^(?:__proto__|constructor|prototype|__smf|window|document|location|top|parent|self)$",
+        UrlShape.isPlain
       ))
   ])
 
@@ -153,6 +169,14 @@ const ATTR_SINK_CONTEXTS: Map[Str, SecurityContext] = mapOf([
     ("data", UrlContext),
     ("cite", UrlContext),
     ("longdesc", UrlContext),
+    ("codebase", UrlContext),
+    ("manifest", UrlContext),
+    ("icon", UrlContext),
+    ("archive", UrlContext),
+    ("classid", UrlContext),
+    ("profile", UrlContext),
+    ("usemap", UrlContext),
+    ("imagesrcset", UrlContext),
     ("style", StyleContext),
     ("id", DomIdContext),
     ("name", DomIdContext)
@@ -220,13 +244,13 @@ export fn isSafeComponentSelector(selector: Str) -> Bool {
   validate(SelectorContext, selector.trim().toLower())
 }
 
-/// Returns `selector` trimmed when safe, or `"div"` when rejected by `SelectorContext`.
+/// Returns `selector` trimmed when safe, or `Limits.FALLBACK_SELECTOR` when rejected by `SelectorContext`.
 ///
 /// @param selector custom element tag candidate
-/// @returns the trimmed selector, or `"div"` when unsafe
+/// @returns the trimmed selector, or `Limits.FALLBACK_SELECTOR` when unsafe
 @since("0.1.0")
 export fn sanitizeSelector(selector: Str) -> Str {
-  if isSafeComponentSelector(selector) { selector.trim() } else { "div" }
+  if isSafeComponentSelector(selector) { selector.trim() } else { Limits.FALLBACK_SELECTOR }
 }
 
 /// Returns whether a component or directive host attribute `(name, value)` passes both name and sink policies.
