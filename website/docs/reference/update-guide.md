@@ -10,7 +10,7 @@ description: How to move a project to a new SMF release, the changes recorded in
 
 Read the changelog entries for every release between your version and the target. The changes that break callers are listed in the table in [Changes recorded in the changelog](#changes-recorded-in-the-changelog) below. Check the compiler range in [Version compatibility](versions.md) before you change anything else.
 
-Every entry in the changelog is dated, and the package is still on the `0.1.0` line, so the changelog has one release line to read.
+Every entry in the changelog is dated, and the package is still on the `0.1.x` line, so the changelog has one release line to read. Upgrading from `0.1.0` to `0.1.1` needs only the dependency bump in step 2.
 
 ## 1. Check the compiler
 
@@ -28,7 +28,7 @@ Change the SMF constraint in `pudu.toml` to the new version, then fetch the depe
 
 ```toml
 [dependencies]
-"@chrismichaelps/pudu-lang-smf" = "^0.1.0"
+"@chrismichaelps/pudu-lang-smf" = "^0.1.1"
 ```
 
 ```bash

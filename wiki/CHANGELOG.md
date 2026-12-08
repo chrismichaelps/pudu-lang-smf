@@ -5,6 +5,12 @@ tags: [changelog]
 
 # Changelog
 
+## 2026-12-07 — v0.1.1 Pre-release
+
+- The package version is 0.1.1 in `pudu.toml`, and the `^0.1.1` dependency line in the install guides matches it.
+- `website/release-notes/v0.1.1.md` records the second pre-release, with the highlights, the computed race fix, the unstable features, and the install steps; the index and table of contents list it.
+- The docs version references (the home page, installation, versions, releases, and the update guide) now name 0.1.1 as current, with 0.1.0 listed as the previous pre-release.
+
 ## 2026-12-07 — Live Views and Connected Application Services
 
 - Fixed a race in `Signals.Computed`: a dependency written while a computed was deriving is now stamped unseen, so the next read recomputes instead of serving the stale value; covered by a new `SignalsTest` check.
