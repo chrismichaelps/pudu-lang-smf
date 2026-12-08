@@ -1,0 +1,138 @@
+/** @Website.Catalogue.Render — the API catalogue markup: a filter toolbar, then layers of modules, each a list of declarations with a kind token and a one-line description */
+module Catalogue.Render
+
+import Std.Html.Build as H
+import Std.Html as Html
+import Catalogue.Kind as K
+import Catalogue.Scan as Scan
+
+/// The package's root module, shown faded before each module's own path.
+const ROOT: Str = "PuduLangSmf"
+
+/// Where the generated API pages live, relative to the catalogue page.
+const API_DIR: Str = "../api/"
+
+/// Each layer in dependency order, with the line that introduces it.
+export const LAYERS: Array[(Str, Str)] = [
+  ("Facade", "The one import most applications need: environment setup and the layer helpers."),
+  ("Constants", "Fixed limits, attribute names, diagnostic codes, and the error catalogue."),
+  ("Core", "The runtime underneath: epochs, scheduling, lifecycle, security policy, and shared callback types."),
+  ("Signals", "Writable, computed, and linked signals, effects, bindings, pipes, and keyed tracking."),
+  ("Di", "Tokens, injectors, and layers that wire services into a graph."),
+  ("Store", "Signal-backed stores and normalised entity collections."),
+  ("Resource", "Asynchronous values that load, reload, and fail as signals."),
+  ("Forms", "Signal forms with validation, asynchronous checks, and submission."),
+  ("App", "Application start-up, services, render hooks, pending tasks, and error handling."),
+  ("Web", "Components, templates, routing, deferred blocks, hydration, and the inspector."),
+  ("Testing", "A test bed and fixtures for isolated injectors, components, and effects.")
+]
+
+/// The line shown when the filter leaves nothing.
+const EMPTY_NOTE: Str = "Nothing in the API matches this filter."
+
+/// `text` with its first letter in upper case.
+fn sentence(text: Str) -> Str { text.slice(0, 1).toUpper() + text.slice(1, text.length()) }
+
+/// A one-line description, read as a sentence, with backtick spans set as code.
+fn prose(text: Str) -> Array[H.Node] {
+  let parts = sentence(text).split("`")
+  var out: Array[H.Node] = []
+  var at = 0
+
+  while at < parts.length() {
+    let piece = parts[at]
+
+    if at % 2 == 1 { out = out.push(H.code().says(piece)) } else if piece != "" { out = out.push(H.words(piece)) }
+
+    at = at + 1
+  }
+
+  out
+}
+
+/// The coloured token naming `kind`.
+fn glyph(kind: K.Kind) -> H.Node {
+  let spec = K.kindSpec(kind)
+
+  H.span().class("smf-api-glyph").class("is-" + spec.slug).title(spec.label).says(spec.token)
+}
+
+/// The badge marking a status other than stable.
+fn badge(status: K.Status) -> H.Node {
+  let spec = K.statusSpec(status)
+
+  if status == K.Stable { H.nothing() } else { H.span().class("smf-api-badge").class("is-" + spec.slug).says(spec.label) }
+}
+
+/// Where the declaration `entry` of module `owner` is documented: its own page for types and traits, an anchor on the module page otherwise.
+fn entryLink(owner: Str, entry: &Scan.Entry) -> Str {
+  if K.kindSpec(entry.kind).ownPage { API_DIR + owner + "." + entry.name + ".html" } else { API_DIR + owner + ".html#" + entry.name }
+}
+
+/// One declaration row: its token, name, and status over its description. Its second and third classes name its kind and status, which the filter reads.
+fn row(owner: Str, entry: &Scan.Entry) -> H.Node {
+  let kind = K.kindSpec(entry.kind)
+  let status = K.statusSpec(entry.status)
+  let head = H.a().class("smf-api-item-head").href(entryLink(owner, entry)).holding([glyph(entry.kind), H.code().class("smf-api-item-name").says(entry.name), badge(entry.status)])
+
+  H.li().class("smf-api-item").class("is-" + kind.slug).class("is-" + status.slug).holding([head, H.p().class("smf-api-item-note").holding(prose(entry.summary))])
+}
+
+/// A module's path with the root faded, or the root alone for the facade.
+fn modulePath(name: Str) -> Array[H.Node] {
+  let prefix = ROOT + "."
+
+  if name.startsWith(prefix) { [H.span().class("smf-api-module-root").says(prefix), H.words(name.slice(prefix.length(), name.length()))] } else { [H.words(name)] }
+}
+
+/// One module: its linked path and status, its summary, and its declarations.
+fn moduleBlock(unit: &Scan.Unit) -> H.Node {
+  let owner = unit.name
+  let head = H.header().class("smf-api-module-head").holding([H.a().class("smf-api-module-name").href(API_DIR + owner + ".html").holding(modulePath(owner)), badge(unit.status)])
+  let rows = unit.entries.map(|e: Scan.Entry| row(owner, &e))
+
+  H.article().class("smf-api-module").holding([head, H.p().class("smf-api-module-note").holding(prose(unit.summary)), H.ul().class("smf-api-items").holding(rows)])
+}
+
+/// One layer: its heading, its introduction, and its modules.
+fn layerBlock(layer: (Str, Str), units: &Array[Scan.Unit]) -> H.Node {
+  let held = units.filter(|u: Scan.Unit| u.layer == layer[0])
+  let head = [H.tag("h2").id("layer-" + layer[0].toLower()).says(layer[0]), H.p().class("smf-api-group-note").says(layer[1])]
+
+  H.section().class("smf-api-group").holding(head.concat(held.map(|u: Scan.Unit| moduleBlock(&u))))
+}
+
+/// A chip for one filter value; its second class names the value. The page script turns it into a pressed toggle button.
+fn chip(slug: Str, mark: H.Node, label: Str) -> H.Node {
+  H.span().class("smf-api-chip").class("is-" + slug).holding([mark, H.span().says(label)])
+}
+
+/// A labelled row of chips.
+fn facet(label: Str, chips: Array[H.Node]) -> H.Node {
+  H.div().class("smf-api-facet").role("group").at("aria-label", label).holding([H.span().class("smf-api-facet-label").says(label)].concat(chips))
+}
+
+/// The place the page script fills with the search field and the layer menu; the page generator keeps no form controls in authored markup.
+fn tools() -> H.Node { H.div().class("smf-api-tools") }
+
+/// The kind and status chips, and the count of what is shown.
+fn facets(total: Int) -> H.Node {
+  let kinds = K.KIND_ORDER.map(|k: K.Kind| chip(K.kindSpec(k).slug, glyph(k), K.kindSpec(k).label))
+  let statuses = K.STATUS_ORDER.map(|s: K.Status| chip(K.statusSpec(s).slug, H.span().class("smf-api-dot").class("is-" + K.statusSpec(s).slug).at("aria-hidden", "true"), K.statusSpec(s).label))
+  let count = H.p().class("smf-api-count").says(show(total) + " declarations")
+
+  H.div().class("smf-api-facets").holding([facet("Kind", kinds), facet("Status", statuses), count])
+}
+
+/// The whole catalogue for `units`, rendered on one line so the page generator keeps it as a single block.
+export fn catalogue(units: &Array[Scan.Unit]) -> Str {
+  var total = 0
+
+  for unit in units { total = total + unit.entries.length() }
+
+  let groups = LAYERS.map(|l: (Str, Str)| layerBlock(l, units))
+  let empty = H.p().class("smf-api-empty").says(EMPTY_NOTE)
+  let root = H.div().class("smf-api").holding([tools(), facets(total)].concat(groups).push(empty))
+
+  Html.render(&root.html())
+}

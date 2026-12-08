@@ -18,9 +18,9 @@ Reference page headings with stability badges (stable, unstable, deprecated), an
 ### Signatures
 
 ```pudu
-const DEPRECATED_TONE: Str
-const UNSTABLE_TONE: Str
-const STABLE_TONE: Str
+export const DEPRECATED_TONE: Str
+export const UNSTABLE_TONE: Str
+export const STABLE_TONE: Str
 const NOTICE_ART: Str
 fn headingRules() -> Array[S.Statement]
 fn noticeRules() -> Array[S.Statement]
@@ -28,6 +28,8 @@ export fn sheet() -> Array[S.Statement]
 ```
 
 ## Algorithm
+
+The three tone constants are exported because `Theme.Catalogue` uses them for the catalogue's status dots and badges, so both pages share one palette.
 
 `sheet` concatenates `headingRules` and `noticeRules`, in that order. `headingRules` lays the heading out as a wrapping flex row: the kind line takes the full width above the page name, and the name and its badges share the rest. Each badge is a pill with its tone: `.api-badge-stable` uses `STABLE_TONE`, `.api-badge-unstable` uses `UNSTABLE_TONE`, and `.api-badge-deprecated` uses `DEPRECATED_TONE`, each mixed with the page background so the badge reads on both themes. A `.api-since` chip shows the version a declaration appeared in, and member badges inside the summary tables shrink to fit a table row.
 
@@ -58,3 +60,4 @@ export fn sheet() -> Array[S.Statement]
 
 [[src/website/_MOC]]
 [[src/website/Styles]]
+[[src/website/Theme/Catalogue]]

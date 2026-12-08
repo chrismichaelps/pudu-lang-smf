@@ -5,13 +5,13 @@ import Std.Web.Style as S
 import Theme.Rule {rule}
 
 /// Badge and notice tone of a deprecated declaration.
-const DEPRECATED_TONE: Str = "#d81b72"
+export const DEPRECATED_TONE: Str = "#d81b72"
 
 /// Badge and notice tone of a feature-gated declaration.
-const UNSTABLE_TONE: Str = "#b26a00"
+export const UNSTABLE_TONE: Str = "#b26a00"
 
 /// Badge tone of a stable declaration.
-const STABLE_TONE: Str = "#2e7d3a"
+export const STABLE_TONE: Str = "#2e7d3a"
 
 /// Width kept free on a notice's right for its drawing.
 const NOTICE_ART: Str = "168px"

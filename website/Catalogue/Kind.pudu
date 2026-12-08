@@ -1,0 +1,52 @@
+/** @Website.Catalogue.Kind — the kinds and stability states of an exported declaration, each described once in a factory table */
+module Catalogue.Kind
+
+import Std.Option as Option
+
+/// What an exported declaration is.
+export type Kind = Function | Constant | Record | Union | Alias | Trait
+
+/// How a kind looks and links: its token, its legend label, its filter slug, its token colour in each theme, and whether it has a page of its own.
+export type KindSpec = { token: Str, label: Str, slug: Str, light: Str, dark: Str, ownPage: Bool }
+
+/// Every kind's description.
+export const KINDS: Map[Kind, KindSpec] = mapOf([
+    (Function, KindSpec{token: "fn", label: "Function", slug: "function", light: "#2f4fd1", dark: "#a9b9ff", ownPage: false}),
+    (Constant, KindSpec{token: "const", label: "Constant", slug: "constant", light: "#b1306b", dark: "#f7a1c8", ownPage: false}),
+    (Record, KindSpec{token: "rec", label: "Record", slug: "record", light: "#0c7656", dark: "#74dbb7", ownPage: true}),
+    (Union, KindSpec{token: "union", label: "Union", slug: "union", light: "#94520a", dark: "#ffc27d", ownPage: true}),
+    (Alias, KindSpec{token: "alias", label: "Alias", slug: "alias", light: "#6a4bbd", dark: "#cbb9ff", ownPage: true}),
+    (Trait, KindSpec{token: "trait", label: "Trait", slug: "trait", light: "#04708a", dark: "#86d8ec", ownPage: true})
+  ])
+
+/// The kinds in legend order.
+export const KIND_ORDER: Array[Kind] = [Function, Constant, Record, Union, Alias, Trait]
+
+/// How settled an exported declaration is, from least to most restricted.
+export type Status = Stable | Preview | Deprecated
+
+/// How a status reads and filters, and its rank: a declaration takes the higher rank of its own status and its module's.
+export type StatusSpec = { label: Str, slug: Str, rank: Int }
+
+/// Every status's description.
+export const STATUSES: Map[Status, StatusSpec] = mapOf([
+    (Stable, StatusSpec{label: "Stable", slug: "stable", rank: 0}),
+    (Preview, StatusSpec{label: "Preview", slug: "preview", rank: 1}),
+    (Deprecated, StatusSpec{label: "Deprecated", slug: "deprecated", rank: 2})
+  ])
+
+/// The statuses in legend order.
+export const STATUS_ORDER: Array[Status] = [Stable, Preview, Deprecated]
+
+/// The description of `kind`.
+export fn kindSpec(kind: Kind) -> KindSpec {
+  Option.unwrapOr(KINDS.get(kind), KindSpec{token: "fn", label: "Function", slug: "function", light: "#2f4fd1", dark: "#a9b9ff", ownPage: false})
+}
+
+/// The description of `status`.
+export fn statusSpec(status: Status) -> StatusSpec { Option.unwrapOr(STATUSES.get(status), StatusSpec{label: "Stable", slug: "stable", rank: 0}) }
+
+/// The more restricted of two statuses.
+export fn stricter(left: Status, right: Status) -> Status {
+  if statusSpec(right).rank > statusSpec(left).rank { right } else { left }
+}
