@@ -5,6 +5,16 @@ tags: [changelog]
 
 # Changelog
 
+## 2026-12-08 — Security Hardening
+
+- New `Core.UrlShape` (since 0.1.2): `isPlain` refuses surrounding whitespace and hidden characters, `isPublicTarget` accepts only relative paths and absolute http(s) targets on public hosts, `originOf` reads an origin, and `isCustomElementName` requires a hyphen and excludes the reserved SVG and MathML names.
+- `Core.Security` adds a `_HIDDEN` and a `_SHAPE` rule to every context. The raw value must be plain, so the allowlist reads the value that is used. `HttpTargetContext` uses the public-host rule, `SelectorContext` uses the custom element rule, and route paths refuse plain and `%2e`-encoded dot segments, so `/.//evil.test` no longer passes. `sanitizeSelector` returns `Constants.Limits.FALLBACK_SELECTOR` (`smf-host`, a valid custom element name) instead of `div`, so the fallback passes the same policy and the function is idempotent.
+- `Core.Security` attribute names refuse `xmlns`, `xmlns:*`, `xml:base`, and reserved `data-smf-*` names. The URL sink table adds `codebase`, `manifest`, `icon`, `archive`, `classid`, `profile`, `usemap`, and `imagesrcset`.
+- `Resource.HttpResource` keeps default headers at the base origin: an absolute target with a different origin, or any absolute target without a base address, is refused before the request.
+- `Web.Hydration.stateScript` also escapes `&` as `&`.
+- `Web.BridgeScript` reads state only from `script[type="application/json"][data-smf-state="true"]`.
+- New test `test/PuduLangSmf/SecurityAdvisoryTest.pudu` covers routes, HTTP hosts, selectors, attribute names, state escaping, the bridge lookup, and header origin scenarios.
+
 ## 2026-12-08 — Route Parameter Edges
 
 - `Core.Kind.canonicalInt(value)` (since 0.1.2) reads an integer only in its canonical decimal form: optional `-`, no `+`, no leading zeros, no `-0`, within 64 bits. The `int` kind uses the same rule, so `/users/+7`, `/users/007`, `/users/-0`, and out-of-range values fall through to a looser sibling instead of matching `:id<int>`. The predicate in `PARAM_SPECS` inlines the check, since a const-table function cannot call its module in 0.1.4 (filed upstream).

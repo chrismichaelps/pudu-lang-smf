@@ -81,6 +81,7 @@ export fn encodeSnapshot(rt: &Epoch.Runtime, entries: &Array[SignalEntry]) -> St
 @since("0.1.0")
 export fn stateScript(rt: &Epoch.Runtime, entries: &Array[SignalEntry]) -> H.Node {
   let safeJson = encodeSnapshot(rt, entries)
+    .replace("&", "\\u0026")
     .replace("<", "\\u003c")
     .replace(">", "\\u003e")
     .replace("\u{2028}", "\\u2028")
