@@ -37,7 +37,7 @@ let page = Html.render(&Router.outlet(&router).html())
 ```pudu
 let admin = Route.Route {
   ..Route.route("/admin", "Admin", fn(ctx: &Route.RouteContext) -> H.Node { H.h1().says("Admin") }),
-  canActivate: [fn(_ctx: &Route.RouteContext) -> Bool { isSignedIn() }]
+  canActivate: [Route.allowIf(fn(_ctx: &Route.RouteContext) -> Bool { isSignedIn() })]
 }
 ```
 
@@ -133,17 +133,45 @@ let docs = Route.lazy("/docs", "Docs", orgShell, fn() -> Array[Route.Route] {
 
 ## Guards
 
-Guards are predicates over `&Route.RouteContext`. They return `true` to allow the navigation.
+Guards are functions of type `Route.Guard = fn(&Route.RouteContext) -> Route.Verdict`. Each guard returns a verdict that decides the navigation.
 
-- **`canActivate`** runs for every level that is entered, before its resolvers. A false result rejects the navigation with `GuardRejected("canActivate:<pattern>")`.
-- **`canDeactivate`** runs only for levels that are being left. A false result rejects the navigation with `GuardRejected("canDeactivate:<pattern>")`.
+- **`canActivate`** runs for every level that is entered, before its resolvers. It is an `Array[Route.Guard]`.
+- **`canDeactivate`** runs only for levels that are being left. It is an `Array[Route.Guard]`.
+
+A guard that only checks a condition can be wrapped in `Route.allowIf(check)`, which returns `Allow` when the check holds and `Deny` otherwise. A `Deny` rejects the navigation with `GuardRejected("canActivate:<pattern>")` or `GuardRejected("canDeactivate:<pattern>")`, depending on the array that holds the guard.
 
 ```pudu
 let editor = Route.Route {
   ..Route.route("/edit", "Edit", editPage),
-  canDeactivate: [fn(ctx: &Route.RouteContext) -> Bool { !hasUnsavedChanges(ctx) }]
+  canDeactivate: [Route.allowIf(fn(ctx: &Route.RouteContext) -> Bool { !hasUnsavedChanges(ctx) })]
 }
 ```
+
+### Guard verdicts
+
+`Route.Verdict` has three cases.
+
+| Verdict | Effect |
+| --- | --- |
+| `Allow` | The guard passes, and the next guard in the array runs. |
+| `Deny` | The navigation is rejected with `GuardRejected("canActivate:<path>")` or `GuardRejected("canDeactivate:<path>")`. |
+| `RedirectTo(target)` | The same navigation continues to `target`. |
+
+Guards run in order, and the first verdict other than `Allow` decides the navigation. A guard that needs a different destination, such as a sign-in page, returns `RedirectTo` instead of `Deny`. `Route.redirectUnless(check, target)` is the shorter form of that pattern: it returns `Allow` when the check holds and `RedirectTo(target)` otherwise.
+
+```pudu
+let signedIn = fn(ctx: &Route.RouteContext) -> Bool { Result.isOk(Injector.inject(&ctx.injector, &sessionTok)) }
+
+Route.Route {
+  ..Route.route("/account", "Account", accountPage),
+  canActivate: [Route.redirectUnless(signedIn, "/login")]
+}
+```
+
+A redirect target follows the same rules as a redirect route. The target must pass the safe-path check, or the navigation is rejected with `GuardRejected("unsafe-url:<target>")`. Each guard redirect counts toward `Limits.MAX_REDIRECTS`, and exceeding it reports `GuardRejected("redirect-loop:<target>")`. When the target is reached, the outcome is `Redirected(finalUrl)`.
+
+> [!WARNING]
+> A `canDeactivate` guard that redirects runs again during the diverted navigation, because the route it guards is still active. A leave guard that always redirects therefore ends in `redirect-loop`. Redirect once, for example to a confirmation page, and let the confirmed navigation pass. Or return `Deny` when the navigation should not continue.
 
 `canDeactivate` is checked against the levels that the navigation changes. Moving between two children of the same parent leaves only the child, so the parent's guard does not run. The initial navigation, which happens in `Smf.createRouter`, skips `canDeactivate` because nothing is being left.
 
@@ -189,7 +217,7 @@ let tab = Map.getOr(&ctx.query, "tab", "overview")
 | Outcome | Meaning |
 | --- | --- |
 | `Navigated(url)` | The branch activated at `url`. |
-| `Redirected(url)` | A redirect route sent the navigation to `url`, which activated. |
+| `Redirected(url)` | A redirect route or a guard `RedirectTo` sent the navigation to `url`, which activated. |
 | `GuardRejected(reason)` | A guard, resolver, or safety check stopped the navigation. The reason names the cause, such as `canActivate:/admin` or `unsafe-url:...`. |
 | `NotFound(path)` | No route matched the path. |
 | `Cancelled(url)` | The navigation was superseded or aborted before it activated. |

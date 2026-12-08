@@ -22,6 +22,8 @@ export type Params = Map[Str, Str]
 export type RouteContext
 export type Resolver = fn(&RouteContext) -> Str
 export type Renderer = fn(&RouteContext) -> H.Node
+export type Verdict = Allow | Deny | RedirectTo(Str)
+export type Guard = fn(&RouteContext) -> Verdict
 export type LazyChildren
 export type Route
 export fn route(path: Str, title: Str, render: Renderer) -> Route
@@ -30,7 +32,11 @@ export fn lazy(path: Str, title: Str, render: Renderer, load: Thunk[Array[Route]
 export fn childrenOf(parent: &Route) -> Array[Route]
 export fn isParent(r: &Route) -> Bool
 export fn intParam(ctx: &RouteContext, name: Str) -> Option[Int]
+export fn allowIf(check: Predicate[RouteContext]) -> Guard
+export fn redirectUnless(check: Predicate[RouteContext], target: Str) -> Guard
 ```
+
+`Route.canActivate` and `Route.canDeactivate` are `Array[Guard]`.
 
 ## Algorithm
 
@@ -42,6 +48,8 @@ A route pattern is a path of segments. A segment is static text, `:name` (text p
 
 `isParent` is true when a route has eager children or a lazy table. `intParam` reads a bound parameter as an integer; it returns `None` when the parameter is absent or does not parse.
 
+A guard answers with a `Verdict`. `Allow` lets the navigation through, `Deny` refuses it, and `RedirectTo(target)` sends it to another URL. The router reads the verdicts in order and the first non-`Allow` verdict decides. Two adapters cover the common shapes. `allowIf(check)` returns `Allow` when the predicate holds and `Deny` otherwise. `redirectUnless(check, target)` returns `Allow` when the predicate holds and `RedirectTo(target)` otherwise. Both return a plain `fn` value, so they are stored in `canActivate` or `canDeactivate` like any other guard. The router, not this module, applies the verdict.
+
 `RouteContext` carries the matched path, parameters, query, resolved data, the route-scoped injector, `stop`, and `outlet`. `stop` is a `Cancel.Token` that fires when the navigation is superseded or cancelled, or when the route is left. `outlet` is the rendered content of the active child route; it is empty for leaf routes, guards, and resolvers.
 
 Route table validation is not part of this module. It lives in [[src/PuduLangSmf/Web/RouteCheck]].
@@ -52,6 +60,7 @@ Route table validation is not part of this module. It lives in [[src/PuduLangSmf
 - Never import `PuduLangSmf.Web.Router`; the dependency runs one way, from the router to the route definitions.
 - Never build a lazy child table outside `childrenOf`; the cache and lock exist so the loader runs once.
 - Never spell a route renderer or resolver as an inline `fn(...) -> R` type; use `Renderer` and `Resolver`.
+- Never redirect from a guard by starting a second navigation; return `RedirectTo` so the redirect stays inside the bound and the safe-path check.
 - Never import effectful `Std.*` modules; every shipped layer is pure.
 - Never violate the layer catalog in `tools/Layers/Catalog.pudu`.
 
@@ -59,6 +68,10 @@ Route table validation is not part of this module. It lives in [[src/PuduLangSmf
 
 - **Q:** Why split route definitions out of `Web.Router`?
   **A:** Route tables are needed by the facade and by callers that validate or build them before any router exists. Keeping them in the router module forced those callers to depend on router state. The split makes the dependency one way. _Rejected:_ keeping one module that holds both the definitions and the navigation state.
+- **Q:** Why is a guard's answer a three-way verdict instead of a Bool?
+  **A:** The most common guard sends a signed-out visitor to sign in. With a Bool the caller had to catch the rejection and start a second navigation, outside the redirect bound and after the refused state was visible. A verdict keeps the redirect inside the navigation that asked. _Rejected:_ a separate redirect callback list, which splits one decision across two fields.
+- **Q:** Why keep `allowIf` instead of accepting predicates directly?
+  **A:** One field type keeps guards uniform for the router and for readers; `allowIf` wraps an existing check in one call. _Rejected:_ two guard lists per direction.
 - **Q:** Why does `RouteContext` carry `stop`?
   **A:** Work started for a route, such as a long fetch in a renderer, should end when that navigation is replaced or the route is left. Passing the token through the context lets route code observe the cancel without a separate registry. The token fires with `Limits.CANCEL_SUPERSEDED`, `CANCEL_ABORTED`, or `CANCEL_DEACTIVATED` depending on the cause.
 - **Q:** Why do resolvers return `Str` rather than a richer value?

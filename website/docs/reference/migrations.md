@@ -73,6 +73,8 @@ let plugins = Injector.injectMulti(&env, &pluginsTok)
 
 **0.1.2:** `AliasCycle(id)` → `Cycle(path)`; match on the path or call `Diagnostics.describe`.
 
+**0.1.2:** Guards return `Route.Verdict`; wrap an existing `fn(&RouteContext) -> Bool` guard in `Route.allowIf`.
+
 ## Manual hydration entries to state attributes
 
 Building hydration entries by hand risks serializing a private field or forgetting to rename one.

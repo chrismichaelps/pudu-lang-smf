@@ -5,6 +5,13 @@ tags: [changelog]
 
 # Changelog
 
+## 2026-12-08 — Guard Verdicts
+
+- `Web.Route.Verdict` (`Allow`, `Deny`, `RedirectTo`) and `Web.Route.Guard`; `canActivate` and `canDeactivate` hold guards.
+- A guard that answers `RedirectTo` continues the same navigation to its target through the safe-path check and the redirect limit, and the navigation reports `Redirected`.
+- `Route.allowIf` adapts a yes-or-no check; `Route.redirectUnless` sends the navigation elsewhere unless a check holds.
+- `Testing.Fixtures.refuse` is a guard answering `Deny`.
+
 ## 2026-12-08 — Dependency Resolution Integrity
 
 - `Di.Injector` tracks the resolution path: a factory or alias that reaches a token already being built answers `DiError.Cycle` with the full path instead of recursing, and a cycle fails the whole top-level request. The factory that closes it receives `Cycle`, no factory in the request memoizes its value, and the caller receives `Cycle` with the full path; `Cycle` replaces `AliasCycle`.

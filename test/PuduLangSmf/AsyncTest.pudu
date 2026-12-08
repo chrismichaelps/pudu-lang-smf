@@ -50,10 +50,10 @@ fn slowLoader(label: Str) -> Resource.Loader[Str] {
 }
 
 /// Guard that waits for its navigation's token, or `PATIENCE`, before allowing entry.
-fn slowGuard(ctx: &Route.RouteContext) -> Bool {
+fn slowGuard(ctx: &Route.RouteContext) -> Route.Verdict {
   let _ = Cancel.pause(&ctx.stop, PATIENCE)
 
-  true
+  Route.Allow
 }
 
 /// A route rendering `label`.

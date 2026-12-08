@@ -165,7 +165,7 @@ When a check fails, the failing rule's message is the one that identifies the br
 | --- | --- | --- |
 | `Fixtures.holds` | `Bool -> Bool` | Accepts a fact that must hold, as a rule predicate. |
 | `Fixtures.fails` | `Bool -> Bool` | Accepts a fact that must not hold. |
-| `Fixtures.refuse` | `&Route.RouteContext -> Bool` | A route guard that always refuses. |
+| `Fixtures.refuse` | `&Route.RouteContext -> Route.Verdict` | A route guard that always returns `Deny`. |
 | `Fixtures.page(label)` | `Str -> Route.Renderer` | A route renderer showing a fixed paragraph. |
 | `Fixtures.view(label)` | `Str -> Component.Renderer` | A component renderer showing a fixed paragraph. |
 | `Fixtures.text(label)` | `Str -> Thunk[H.Node]` | A node thunk showing a fixed span. |

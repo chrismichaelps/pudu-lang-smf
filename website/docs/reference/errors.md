@@ -97,10 +97,11 @@ These guards report through panics or through a `NavOutcome`, not through a `Val
 | Outcome | Cause | Fix |
 | --- | --- | --- |
 | `Navigated(url)` | The navigation committed to `url`. | None. This is the success case. |
-| `Redirected(url)` | A redirect moved the navigation to `url`. | Update links that point at the old path. |
-| `GuardRejected("canActivate:<path>")` | An activation guard returned `false` for `<path>`. | Satisfy the guard, or redirect to a route the guard allows. |
-| `GuardRejected("canDeactivate:<path>")` | A deactivation guard returned `false` while the router was leaving `<path>`. | Save or discard the pending change before navigating. |
-| `GuardRejected("redirect-loop:<url>")` | Redirects exceeded `Limits.MAX_REDIRECTS` (10). | Remove the circular redirect so every chain ends at a route. |
+| `Redirected(url)` | A redirect moved the navigation to `url`. A guard that returns `RedirectTo` lands the same way. | Update links that point at the old path. |
+| `GuardRejected("canActivate:<path>")` | An activation guard returned `Deny` for `<path>`. | Satisfy the guard, or return `RedirectTo` to a route the guard allows. |
+| `GuardRejected("canDeactivate:<path>")` | A deactivation guard returned `Deny` while the router was leaving `<path>`. | Save or discard the pending change before navigating. |
+| `GuardRejected("redirect-loop:<url>")` | Redirects, including guard `RedirectTo` redirects, exceeded `Limits.MAX_REDIRECTS` (10). A leave guard that always redirects causes this. | Remove the circular redirect so every chain ends at a route. Redirect a leave guard once, or return `Deny`. |
+| `GuardRejected("unsafe-url:<url>")` | A redirect target, including a guard `RedirectTo` target, failed the safe-path check. | Redirect only to an in-app path that starts with a single slash. |
 | `NotFound(path)` | No route matched `path`. | Add a route for the path, or add a `**` fallback route. |
 | `Cancelled(url)` | A newer navigation, `Router.cancelNavigation`, or a route left during resolution stopped this navigation. | Await the newer navigation instead of this one. |
 
