@@ -40,6 +40,7 @@ export const ATTR_FILTER: Str
 export const CANCEL_SUPERSEDED: Str
 export const CANCEL_ABORTED: Str
 export const CANCEL_DEACTIVATED: Str
+export const RESOLVER_FAILED: Str
 export const MAX_QUERY_PAIRS: Int
 export const MAX_REDIRECTS: Int
 export const REST_SEGMENT: Str
@@ -54,7 +55,7 @@ export const MAX_SETTLE_PASSES: Int
 
 ## Algorithm
 
-Implements `PuduLangSmf.Constants.Limits` within its assigned pure dependency layer, preserving typed contracts, lifecycle attributes, and zero upward dependencies. The three cancel reasons are the strings a stop token carries: `CANCEL_SUPERSEDED` when a newer load or navigation replaces the work, `CANCEL_ABORTED` when an explicit abort or cancel stops it, and `CANCEL_DEACTIVATED` when a route is left or disposed. `MAX_QUERY_PAIRS` bounds query parsing in `Web.RoutePath`, and `MAX_REDIRECTS` bounds redirect chains in `Web.Router`.
+Implements `PuduLangSmf.Constants.Limits` within its assigned pure dependency layer, preserving typed contracts, lifecycle attributes, and zero upward dependencies. The three cancel reasons are the strings a stop token carries: `CANCEL_SUPERSEDED` when a newer load or navigation replaces the work, `CANCEL_ABORTED` when an explicit abort or cancel stops it, and `CANCEL_DEACTIVATED` when a route is left or disposed. `MAX_QUERY_PAIRS` bounds query parsing in `Web.RoutePath`, and `MAX_REDIRECTS` bounds redirect chains in `Web.Router`. `RESOLVER_FAILED` (`"resolver-failed"`) is the reason `Web.Router` reports when a resolver's thread fails before it returns a `Result`.
 
 Route pattern constants sit here so the parser, the ranking, and the validator agree. `REST_SEGMENT` (`"**"`) is both the trailing pattern segment and the parameter key that holds the remaining URL segments. The ranks order segments from most to least specific: `RANK_STATIC` (4) for static text, which sits above every typed parameter kind; `RANK_END` (-1) where a pattern has no more segments, so an exact end outranks a trailing `**`; and `RANK_REST` (-2) for the trailing `**` itself. `MAX_ROUTE_DEPTH` (16) bounds nesting: matching returns no match below it, and `Web.RouteCheck` rejects an eager tree that exceeds it.
 

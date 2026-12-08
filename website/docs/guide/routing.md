@@ -177,20 +177,31 @@ A redirect target follows the same rules as a redirect route. The target must pa
 
 ## Resolvers
 
-A resolver loads one named value before its level activates. The value is stored in `ctx.data` under its name, and is visible to the level's render function and to the levels below it.
+A resolver loads one named value before its level activates. A resolver returns `Result[Str, Str]`. `Ok(value)` stores the value in `ctx.data` under its name, and it is visible to the level's render function and to the levels below it.
 
 ```pudu
 let profile = Route.Route {
   ..Route.route("/users/:id<int>", "Profile", profilePage),
   resolvers: [
-    ("bio", fn(ctx: &Route.RouteContext) -> Str {
-      "bio-" + Map.getOr(&ctx.params, "id", "")
+    ("bio", fn(ctx: &Route.RouteContext) -> Result[Str, Str] {
+      Ok("bio-" + Map.getOr(&ctx.params, "id", ""))
     })
   ]
 }
 ```
 
-When a level has two or more resolvers, they run concurrently through `Concurrent.mapBounded`. Every resolver receives the same snapshot of the route context taken before the resolvers start.
+A resolver that cannot load its value returns `Err(reason)`. The navigation stops, and the outcome is `ResolveFailed(path, reason)`, where `path` is the pattern of the route whose resolver failed. Levels entered earlier in that navigation are torn down, and the active route and its data stay as they were.
+
+```pudu
+let loader = fn(ctx: &Route.RouteContext) -> Result[Str, Str] {
+  match fetchBio(Map.getOr(&ctx.params, "id", "")) {
+    case Some(text) => Ok(text)
+    case None => Err("bio-unavailable")
+  }
+}
+```
+
+When a level has two or more resolvers, they run concurrently through `Concurrent.mapBounded`. Every resolver receives the same snapshot of the route context taken before the resolvers start. Once all of them finish, the first `Err` in declaration order is reported. A resolver thread that fails before returning reports `ResolveFailed(path, "resolver-failed")`.
 
 ## Redirects
 
@@ -218,11 +229,12 @@ let tab = Map.getOr(&ctx.query, "tab", "overview")
 | --- | --- |
 | `Navigated(url)` | The branch activated at `url`. |
 | `Redirected(url)` | A redirect route or a guard `RedirectTo` sent the navigation to `url`, which activated. |
-| `GuardRejected(reason)` | A guard, resolver, or safety check stopped the navigation. The reason names the cause, such as `canActivate:/admin` or `unsafe-url:...`. |
+| `GuardRejected(reason)` | A guard or safety check stopped the navigation. The reason names the cause, such as `canActivate:/admin` or `unsafe-url:...`. |
+| `ResolveFailed(path, reason)` | A resolver returned `Err(reason)` for the route at `path`, or its thread failed with `resolver-failed`. |
 | `NotFound(path)` | No route matched the path. |
 | `Cancelled(url)` | The navigation was superseded or aborted before it activated. |
 
-Rejected and cancelled navigations leave the current branch in place, so the page keeps showing what it showed before.
+Rejected, failed, and cancelled navigations leave the current branch in place, so the page keeps showing what it showed before.
 
 ## Async navigation and cancellation
 

@@ -20,7 +20,7 @@ declarative route definitions, nested and lazily built children, and the navigat
 ```pudu
 export type Params = Map[Str, Str]
 export type RouteContext
-export type Resolver = fn(&RouteContext) -> Str
+export type Resolver = fn(&RouteContext) -> Result[Str, Str]
 export type Renderer = fn(&RouteContext) -> H.Node
 export type Verdict = Allow | Deny | RedirectTo(Str)
 export type Guard = fn(&RouteContext) -> Verdict
@@ -50,6 +50,8 @@ A route pattern is a path of segments. A segment is static text, `:name` (text p
 
 A guard answers with a `Verdict`. `Allow` lets the navigation through, `Deny` refuses it, and `RedirectTo(target)` sends it to another URL. The router reads the verdicts in order and the first non-`Allow` verdict decides. Two adapters cover the common shapes. `allowIf(check)` returns `Allow` when the predicate holds and `Deny` otherwise. `redirectUnless(check, target)` returns `Allow` when the predicate holds and `RedirectTo(target)` otherwise. Both return a plain `fn` value, so they are stored in `canActivate` or `canDeactivate` like any other guard. The router, not this module, applies the verdict.
 
+A resolver answers with a `Result[Str, Str]`. `Ok(value)` stores the value in `RouteContext.data` under the resolver's name, where the route's renderer, its child routes, and later resolvers can read it. `Err(reason)` stops the navigation; the router reports the reason with the route's path. The router, not this module, runs resolvers and decides what a failure means.
+
 `RouteContext` carries the matched path, parameters, query, resolved data, the route-scoped injector, `stop`, and `outlet`. `stop` is a `Cancel.Token` that fires when the navigation is superseded or cancelled, or when the route is left. `outlet` is the rendered content of the active child route; it is empty for leaf routes, guards, and resolvers.
 
 Route table validation is not part of this module. It lives in [[src/PuduLangSmf/Web/RouteCheck]].
@@ -76,6 +78,8 @@ Route table validation is not part of this module. It lives in [[src/PuduLangSmf
   **A:** Work started for a route, such as a long fetch in a renderer, should end when that navigation is replaced or the route is left. Passing the token through the context lets route code observe the cancel without a separate registry. The token fires with `Limits.CANCEL_SUPERSEDED`, `CANCEL_ABORTED`, or `CANCEL_DEACTIVATED` depending on the cause.
 - **Q:** Why do resolvers return `Str` rather than a richer value?
   **A:** Resolved route data is stored in the same `Params` map as path and query values, so one shape serves every reader. _Rejected:_ a typed resolver result, which would need a separate map per route.
+- **Q:** Why does a resolver now return `Result[Str, Str]`?
+  **A:** The value stays text for the reasons above, but a loader must be able to say it failed. A placeholder string rendered as real data, and a panic surfaced as a guard refusal with no reason. `Err` carries the reason to `NavOutcome.ResolveFailed`. _Rejected:_ a separate error callback per resolver.
 - **Q:** Why does `redirect` render the private `blank` renderer instead of leaving `render` unset?
   **A:** `Route.render` is a required field. A redirect never activates, so its renderer is never called; the blank renderer keeps the record total and the type honest without a sentinel.
 - **Q:** Why are `Renderer` and `Resolver` named types?

@@ -45,9 +45,9 @@ export type Verdict = Allow | Deny | RedirectTo(Str)
 @since("0.1.2")
 export type Guard = fn(&RouteContext) -> Verdict
 
-/** @Smf.Web.Route.Resolver — loads one named value for `RouteContext.data` before the route activates */
+/** @Smf.Web.Route.Resolver — loads one named value for `RouteContext.data` before the route activates; `Err` stops the navigation with its reason */
 @since("0.1.0")
-export type Resolver = fn(&RouteContext) -> Str
+export type Resolver = fn(&RouteContext) -> Result[Str, Str]
 
 /** @Smf.Web.Route.Renderer — renders a route body from its `RouteContext` */
 @since("0.1.0")

@@ -19,9 +19,15 @@ import PuduLangSmf.Signals.Signal as Signal
 import PuduLangSmf.Web.Route as Route
 import PuduLangSmf.Web.RoutePath as RoutePath
 
-/** @Smf.Web.Router.NavOutcome — outcome of a router navigation attempt */
+/** @Smf.Web.Router.NavOutcome — outcome of a router navigation attempt; `ResolveFailed` carries the route path and the resolver's reason */
 @since("0.1.0")
-export type NavOutcome = Navigated(Str) | Redirected(Str) | GuardRejected(Str) | NotFound(Str) | Cancelled(Str)
+export type NavOutcome
+  = Navigated(Str)
+  | Redirected(Str)
+  | GuardRejected(Str)
+  | NotFound(Str)
+  | Cancelled(Str)
+  | ResolveFailed(Str, Str)
 
 /** @Smf.Web.Router.Level — one activated level of the route tree
  *
@@ -181,19 +187,32 @@ fn leaveBlocked(current: &Array[Level], keep: Int) -> Option[NavOutcome] {
   None
 }
 
+/// Resolver values keyed by name, or the first failure in declaration order as `ResolveFailed`.
+fn collectData(path: Str, settled: &Array[(Str, Result[Str, Str])]) -> Result[Route.Params, NavOutcome] {
+  var data: Route.Params = Map.empty()
+
+  for pair in *settled {
+    if let Err(reason) = pair[1] { return Err(ResolveFailed(path, reason)) }
+
+    data = data.insert(pair[0], Result.unwrapOr(pair[1], ""))
+  }
+
+  Ok(data)
+}
+
 /// Runs every resolver of `matched` against `ctx`, concurrently when there is more than one.
-fn resolveAll(matched: &Route.Route, ctx: &Route.RouteContext) -> Result[Route.Params, Str] {
+fn resolveAll(matched: &Route.Route, ctx: &Route.RouteContext) -> Result[Route.Params, NavOutcome] {
   let shared = *ctx
-  let resolveOne = fn(pair: (Str, Route.Resolver)) -> (Str, Str) {
+  let resolveOne = fn(pair: (Str, Route.Resolver)) -> (Str, Result[Str, Str]) {
     let load = pair[1]
 
     (pair[0], load(&shared))
   }
-  if matched.resolvers.length() < 2 { return Ok(mapOf(matched.resolvers.map(resolveOne))) }
+  if matched.resolvers.length() < 2 { return collectData(matched.path, &matched.resolvers.map(resolveOne)) }
 
   match Concurrent.mapBounded(&matched.resolvers, matched.resolvers.length(), resolveOne) {
-    case Ok(found) => Ok(mapOf(found))
-    case Err(_) => Err(matched.path)
+    case Ok(settled) => collectData(matched.path, &settled)
+    case Err(_) => Err(ResolveFailed(matched.path, Limits.RESOLVER_FAILED))
   }
 }
 
@@ -204,7 +223,7 @@ fn admit(matched: &Route.Route, ctx: &Route.RouteContext, targetUrl: Str, stop: 
     if Cancel.stopped(stop) { return Err(Cancelled(targetUrl)) }
   }
 
-  Result.mapErr(resolveAll(matched, ctx), |path: Str| GuardRejected("resolver:" + path))
+  resolveAll(matched, ctx)
 }
 
 /// Enters every level below the shared ones: a child injector under the level above, guards, then resolvers.

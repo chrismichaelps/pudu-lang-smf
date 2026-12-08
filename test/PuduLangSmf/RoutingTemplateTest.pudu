@@ -141,7 +141,7 @@ fn checkRouter() -> Bool {
           H.article().says(uid + ":" + tab + ":" + bio + ":" + role)
         }),
       providers: [Injector.useValue(&roleTok, "member")],
-      resolvers: [("bio", fn(ctx: &Route.RouteContext) -> Str { "bio-" + Map.getOr(&ctx.params, "id", "") })]
+      resolvers: [("bio", fn(ctx: &Route.RouteContext) -> Result[Str, Str] { Ok("bio-" + Map.getOr(&ctx.params, "id", "")) })]
     },
     Route.Route {
       ..Route.route("/admin", "Admin", Fixtures.page("Secret")),

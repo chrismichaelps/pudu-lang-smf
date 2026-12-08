@@ -103,6 +103,7 @@ These guards report through panics or through a `NavOutcome`, not through a `Val
 | `GuardRejected("redirect-loop:<url>")` | Redirects, including guard `RedirectTo` redirects, exceeded `Limits.MAX_REDIRECTS` (10). A leave guard that always redirects causes this. | Remove the circular redirect so every chain ends at a route. Redirect a leave guard once, or return `Deny`. |
 | `GuardRejected("unsafe-url:<url>")` | A redirect target, including a guard `RedirectTo` target, failed the safe-path check. | Redirect only to an in-app path that starts with a single slash. |
 | `NotFound(path)` | No route matched `path`. | Add a route for the path, or add a `**` fallback route. |
+| `ResolveFailed(path, reason)` | A resolver on the route at `path` returned `Err(reason)`. A resolver thread that fails reports `ResolveFailed(path, "resolver-failed")` (`Limits.RESOLVER_FAILED`). Levels entered earlier in the navigation are torn down, and the active route stays. | Fix the loader behind the named resolver, or show an error state for the route. Do not treat the active page as the result of this navigation. |
 | `Cancelled(url)` | A newer navigation, `Router.cancelNavigation`, or a route left during resolution stopped this navigation. | Await the newer navigation instead of this one. |
 
 ## Limits that end an operation
@@ -154,6 +155,7 @@ fn describe(outcome: Router.NavOutcome) -> Str {
     case Router.Navigated(url) => "ok: " + url
     case Router.Redirected(url) => "redirected: " + url
     case Router.GuardRejected(reason) => "blocked: " + reason
+    case Router.ResolveFailed(path, reason) => "failed: " + path + " (" + reason + ")"
     case Router.NotFound(path) => "missing: " + path
     case Router.Cancelled(url) => "cancelled: " + url
   }
