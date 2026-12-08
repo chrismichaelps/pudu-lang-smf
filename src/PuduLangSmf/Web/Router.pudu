@@ -171,15 +171,17 @@ fn stopWith(verdict: Route.Verdict, label: Str) -> Option[NavOutcome] {
   }
 }
 
-/// The outcome of the deepest level below `keep` whose `canDeactivate` guard does not allow leaving it.
-fn leaveBlocked(current: &Array[Level], keep: Int) -> Option[NavOutcome] {
+/// The outcome of the deepest level below `keep` whose `canDeactivate` guard does not allow leaving it; each guard sees
+/// its level's context with `destination` set to `targetUrl`.
+fn leaveBlocked(current: &Array[Level], keep: Int, targetUrl: Str) -> Option[NavOutcome] {
   var idx = current.length() - 1
 
   while idx >= keep {
     let level = current[idx]
+    let leaving = Route.RouteContext{..level.context, destination: targetUrl}
 
     for guard in level.route.canDeactivate {
-      if let Some(stopped) = stopWith(guard(&level.context), "canDeactivate:" + level.route.path) { return Some(stopped) }
+      if let Some(stopped) = stopWith(guard(&leaving), "canDeactivate:" + level.route.path) { return Some(stopped) }
     }
 
     idx = idx - 1
@@ -221,7 +223,7 @@ fn enterLevels(
   while idx < hits.length() {
     let hit = hits[idx]
     let inj = Injector.createChild(&parent, "route:" + hit.route.path, hit.route.providers)
-    let ctx = Route.RouteContext{path: split[0], params: hit.params, query: split[1], data: data, injector: inj, stop: *stop, outlet: H.nothing()}
+    let ctx = Route.RouteContext{path: split[0], params: hit.params, query: split[1], data: data, injector: inj, stop: *stop, outlet: H.nothing(), destination: targetUrl}
     let admitted = admit(&hit.route, &ctx, targetUrl, stop)
 
     if let Err(outcome) = admitted {
@@ -235,7 +237,7 @@ fn enterLevels(
     let levelStop = Cancel.token()
 
     data = Map.merge(&data, &loaded[0])
-    entered = entered.push(Level{route: hit.route, injector: inj, stop: levelStop, context: Route.RouteContext{..ctx, data: data, stop: levelStop, injector: reader}})
+    entered = entered.push(Level{route: hit.route, injector: inj, stop: levelStop, context: Route.RouteContext{..ctx, data: data, stop: levelStop, injector: reader, destination: ""}})
     parent = reader
     idx = idx + 1
   }
@@ -310,7 +312,7 @@ fn follow(
   let keep = sharedDepth(&current, hits)
 
   if !initial {
-    if let Some(stopped) = leaveBlocked(&current, keep) { return steer(router, stopped, initial, depth, stop) }
+    if let Some(stopped) = leaveBlocked(&current, keep, targetUrl) { return steer(router, stopped, initial, depth, stop) }
   }
 
   match enterLevels(router, &current, keep, hits, split, targetUrl, stop) {

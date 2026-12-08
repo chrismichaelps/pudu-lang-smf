@@ -26,6 +26,7 @@ export type Params = Map[Str, Str]
  * @field injector route-scoped injector owning route providers
  * @field stop     fires when the navigation is superseded or cancelled, or the active route is left
  * @field outlet   rendered content of the active child route; empty for leaf routes, guards, and resolvers
+ * @field destination URL the navigation is heading to while guards and resolvers run; empty once the route is active
  */
 
 @since("0.1.0")
@@ -36,7 +37,8 @@ export type RouteContext = {
   data: Params,
   injector: Injector.Injector,
   stop: Cancel.Token,
-  outlet: H.Node
+  outlet: H.Node,
+  destination: Str
 }
 
 /** @Smf.Web.Route.Verdict — a guard's answer: let the navigation through, refuse it, or send it to another URL */
@@ -202,6 +204,47 @@ export fn intParam(ctx: &RouteContext, name: Str) -> Option[Int] { Kind.canonica
 /// @returns the integer value, or `None` when absent or not written in canonical decimal form
 @since("0.1.2")
 export fn queryInt(ctx: &RouteContext, name: Str) -> Option[Int] { Kind.canonicalInt(&Map.getOr(&ctx.query, name, "")) }
+
+/// Reads a value only when it has the shape of `kind`, under the same rule a typed `:name<kind>` segment matches.
+fn shaped(values: &Params, name: Str, kind: Kind.ParamKind) -> Option[Str] {
+  let value = Map.get(values, name) ?
+  let accepts = Kind.paramSpec(kind).accepts
+
+  if accepts(&value) { Some(value) } else { None }
+}
+
+/// Reads a path parameter when it has the shape of `kind`.
+///
+/// @param ctx  route context holding the bound parameters
+/// @param name parameter name
+/// @param kind shape the value must have
+/// @returns the decoded value, or `None` when absent or not of that shape
+@since("0.1.2")
+export fn kindParam(ctx: &RouteContext, name: Str, kind: Kind.ParamKind) -> Option[Str] { shaped(&ctx.params, name, kind) }
+
+/// Reads a query value when it has the shape of `kind`.
+///
+/// @param ctx  route context holding the decoded query
+/// @param name query key
+/// @param kind shape the value must have
+/// @returns the decoded value, or `None` when absent or not of that shape
+@since("0.1.2")
+export fn kindQuery(ctx: &RouteContext, name: Str, kind: Kind.ParamKind) -> Option[Str] { shaped(&ctx.query, name, kind) }
+
+/// Query spellings read as yes-or-no answers; a key present with an empty value reads as yes.
+const FLAG_VALUES: Map[Str, Bool] = mapOf([("", true), ("1", true), ("true", true), ("0", false), ("false", false)])
+
+/// Reads a query value as a yes-or-no flag.
+///
+/// @param ctx  route context holding the decoded query
+/// @param name query key
+/// @returns `Some(true)` for `?name`, `?name=1`, or `?name=true`; `Some(false)` for `0` or `false`; `None` otherwise
+@since("0.1.2")
+export fn queryFlag(ctx: &RouteContext, name: Str) -> Option[Bool] {
+  let value = Map.get(&ctx.query, name) ?
+
+  FLAG_VALUES.get(value)
+}
 
 /// Adapts a yes-or-no check into a guard.
 ///

@@ -20,6 +20,31 @@ export type ProducerRef = { id: Int, readVersion: Thunk[Int] }
 /** @Smf.Core.Epoch.CaptureFrame — deduplicated producer capture bucket */
 type CaptureFrame = { seen: Set[Int], list: Array[ProducerRef] }
 
+/** @Smf.Core.Epoch.CaptureScope — restores the capture stack to its entry depth when a capture or untracked scope ends
+ *
+ * Dropping runs on normal exit and while a panic unwinds, so a failed consumer never leaves its frame on the stack.
+ *
+ * @field stack capture stack of the owning runtime
+ * @field depth stack length before the scope pushed its frame
+ */
+
+type CaptureScope = { stack: Sync.Cell[Array[Option[CaptureFrame]]], depth: Int }
+
+impl Drop for CaptureScope {
+  /// Pops every frame above the scope's entry depth.
+  fn drop(self: &mut Self) -> () {
+    var frames = Result.unwrapOr(Sync.get(&self.stack), [])
+
+    if frames.length() <= self.depth { return () }
+
+    while frames.length() > self.depth {
+      frames = frames.pop()
+    }
+
+    let _ = Sync.set(&self.stack, frames)
+  }
+}
+
 /** @Smf.Core.Epoch.Runtime — isolated per-environment reactive clock, consumer capture stack, and effect schedule
  *
  * @field epoch        monotonically advancing global version counter
@@ -122,6 +147,7 @@ export fn recordRead(rt: &Runtime, producer: ProducerRef) -> () {
 export fn capture[T](rt: &Runtime, action: Thunk[T]) -> (T, Array[ProducerRef]) {
   let before = Result.unwrapOr(Sync.get(&rt.captureStack), [])
   let emptyFrame = CaptureFrame{seen: setOf([]), list: []}
+  let _scope = CaptureScope{stack: rt.captureStack, depth: before.length()}
   let _ = Sync.set(&rt.captureStack, before.push(Some(emptyFrame)))
   let outcome = action()
   let after = Result.unwrapOr(Sync.get(&rt.captureStack), [])
@@ -147,6 +173,7 @@ export fn capture[T](rt: &Runtime, action: Thunk[T]) -> (T, Array[ProducerRef]) 
 @since("0.1.0")
 export fn untracked[T](rt: &Runtime, action: Thunk[T]) -> T {
   let before = Result.unwrapOr(Sync.get(&rt.captureStack), [])
+  let _scope = CaptureScope{stack: rt.captureStack, depth: before.length()}
   let _ = Sync.set(&rt.captureStack, before.push(None))
   let outcome = action()
   let after = Result.unwrapOr(Sync.get(&rt.captureStack), [])

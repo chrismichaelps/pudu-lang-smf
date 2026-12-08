@@ -1,0 +1,159 @@
+/** @Test.RouteContext.Suite — leave guards see the destination URL; kind-shaped and flag readers match their tables */
+module PuduLangSmf.RouteContextTest
+
+import Std.Html.Build as H
+import Std.Html as Html
+import Std.Io as Io
+import Std.Result as Result
+import Std.Sync as Sync
+import Std.Test as Test
+import PuduLangSmf.Core.Kind as Kind
+import PuduLangSmf.Core.Security as Security
+import PuduLangSmf.Signals.Signal as Signal
+import PuduLangSmf as Smf
+import PuduLangSmf.Testing.Fixtures as Fixtures
+import PuduLangSmf.Web.Route as Route
+import PuduLangSmf.Web.Router as Router
+import PuduLangValidator.Validator as Validator
+
+/** @Test.RouteContext.LeaveFacts — outcomes and observations of an unsaved-changes guard on a two-step form
+ *
+ * @field within   moving from one form step to the next
+ * @field leaving  moving from the form to another section
+ * @field seen     destinations the leave guard observed, in order
+ * @field settled  markup of the active route, which shows its destination
+ * @field stayed   active path after the refused navigation
+ */
+
+type LeaveFacts = { within: Router.NavOutcome, leaving: Router.NavOutcome, seen: Array[Str], settled: Str, stayed: Str }
+
+/** @Test.RouteContext.ReaderFacts — reader table mismatches */
+type ReaderFacts = { readers: Array[Str] }
+
+/// URL and the rendered `slug|int|text|query-int|flag` readings expected for it.
+const READER_CASES: Array[(Str, Str)] = [
+  ("/items/abc-1?f", "s:abc-1 i:- t:abc-1 qi:- f:yes"),
+  ("/items/42?k=7&f=0", "s:42 i:42 t:42 qi:7 f:no"),
+  ("/items/-3?k=-3&f=true", "s:- i:-3 t:-3 qi:-3 f:yes"),
+  ("/items/Abc?k=abc&f=false", "s:- i:- t:Abc qi:- f:no"),
+  ("/items/007?k=007&f=yes", "s:007 i:- t:007 qi:- f:-"),
+  ("/items/a%20b?f=1", "s:- i:- t:a b qi:- f:yes"),
+  ("/items/x-?f=TRUE", "s:- i:- t:x- qi:- f:-"),
+  ("/items/x?f=1&f=0", "s:x i:- t:x qi:- f:yes"),
+  ("/items/x", "s:x i:- t:x qi:- f:-")
+]
+
+/// An unsaved form allows moves between its steps, refuses leaving, and the active route carries no destination.
+fn leaveSchema() -> Validator.Validator[LeaveFacts] {
+  Security.schema([
+      Security.check("within", |f: LeaveFacts| f.within, |o: Router.NavOutcome| o == Router.Navigated("/form/b"), "WithinForm", "A move inside the form must be allowed."),
+      Security.check("leaving", |f: LeaveFacts| f.leaving, isRejected, "LeaveForm", "Leaving the form must be refused."),
+      Security.check("seen", |f: LeaveFacts| f.seen, |s: Array[Str]| s == ["/form/b", "/other?tab=2"], "Destinations", "The guard must see each navigation's full URL."),
+      Security.check("settled", |f: LeaveFacts| f.settled, |html: Str| html.contains("dest:[]"), "SettledEmpty", "An active route must carry no destination."),
+      Security.check("stayed", |f: LeaveFacts| f.stayed, |p: Str| p == "/form/b", "Stayed", "A refused navigation must keep the form active.")
+    ])
+}
+
+/// Every reader row renders as the table expects.
+fn readerSchema() -> Validator.Validator[ReaderFacts] {
+  Security.schema([Security.check("readers", |f: ReaderFacts| f.readers, |m: Array[Str]| m.isEmpty(), "Readers", "Readers must match their table.")])
+}
+
+/// Whether a navigation was refused by a guard.
+fn isRejected(outcome: Router.NavOutcome) -> Bool {
+  match outcome {
+    case Router.GuardRejected(_) => true
+    case _ => false
+  }
+}
+
+/// Renders the route's destination between brackets.
+fn destinationPage(ctx: &Route.RouteContext) -> H.Node { H.p().says("dest:[" + ctx.destination + "]") }
+
+/// Renders an optional reading, or `-` when absent.
+fn shown(value: Option[Str]) -> Str {
+  match value {
+    case Some(v) => v
+    case None => "-"
+  }
+}
+
+/// Renders an optional flag as `yes`, `no`, or `-`.
+fn flag(value: Option[Bool]) -> Str {
+  match value {
+    case Some(true) => "yes"
+    case Some(false) => "no"
+    case None => "-"
+  }
+}
+
+/// Renders every kind reader over the `id` parameter and the `k` and `f` query keys.
+fn readerPage(ctx: &Route.RouteContext) -> H.Node {
+  let s = shown(Route.kindParam(ctx, "id", Kind.SlugParam))
+  let i = shown(Route.kindParam(ctx, "id", Kind.IntParam))
+  let t = shown(Route.kindParam(ctx, "id", Kind.TextParam))
+  let qi = shown(Route.kindQuery(ctx, "k", Kind.IntParam))
+
+  H.p().says("s:" + s + " i:" + i + " t:" + t + " qi:" + qi + " f:" + flag(Route.queryFlag(ctx, "f")))
+}
+
+/// Verifies a leave guard can tell a move within its form from leaving it.
+fn checkLeaveDestination() -> Bool {
+  let env = Smf.createEnvironment("leave-destination", [])
+  let seen: Sync.Cell[Array[Str]] = Sync.cell([])
+  let unsaved = fn(ctx: &Route.RouteContext) -> Route.Verdict {
+    let _ = Sync.set(&seen, Result.unwrapOr(Sync.get(&seen), []).push(ctx.destination))
+
+    if ctx.destination.startsWith("/form/") { Route.Allow } else { Route.Deny }
+  }
+  let step = |path: Str| Route.Route{..Route.route(path, "Step", destinationPage), canDeactivate: [unsaved]}
+  let router = Smf.createRouter(&env, [step("/form/a"), step("/form/b"), Route.route("/other", "Other", Fixtures.page("other"))], "/form/a")
+  let within = Router.navigate(&router, "/form/b")
+  let leaving = Router.navigate(&router, "/other?tab=2")
+  let facts = LeaveFacts {
+    within: within,
+    leaving: leaving,
+    seen: Result.unwrapOr(Sync.get(&seen), []),
+    settled: Html.render(&Router.outlet(&router).html()),
+    stayed: Signal.peek(&router.currentPath)
+  }
+
+  Validator.validate(&leaveSchema(), facts).isValid
+}
+
+/// Navigations whose rendered readings differ from the table.
+fn readerMisses() -> Array[Str] {
+  let env = Smf.createEnvironment("kind-readers", [])
+  let router = Smf.createRouter(&env, [Route.route("/", "Home", Fixtures.page("home")), Route.route("/items/:id", "Item", readerPage)], "/")
+  var out: Array[Str] = []
+
+  for c in READER_CASES {
+    let _ = Router.navigate(&router, c[0])
+    let html = Html.render(&Router.outlet(&router).html())
+
+    if !html.contains(c[1]) {
+      out = out.push(c[0] + " => " + html + " (want " + c[1] + ")")
+      let _ = Io.writeErrorLine("reader: " + c[0] + " => " + html + " (want " + c[1] + ")")
+    }
+  }
+
+  out
+}
+
+/// Verifies the kind-shaped and flag readers against their table.
+fn checkReaders() -> Bool { Validator.validate(&readerSchema(), ReaderFacts{readers: readerMisses()}).isValid }
+
+/// Runs the route context suite.
+fn main() -> Int {
+  let checks = Test.suite("RouteContext", &[
+      Test.that("A leave guard sees the destination and tells moves within its form from leaving it", checkLeaveDestination()),
+      Test.that("Kind-shaped and flag readers match their table", checkReaders())
+    ])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}
