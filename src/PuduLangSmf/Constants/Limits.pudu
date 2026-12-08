@@ -8,6 +8,7 @@ export const DEFAULT_HISTORY_LIMIT: Int = 64
 
 /// Maximum alias resolution depth inside an injector before aborting.
 @since("0.1.0")
+@deprecated("0.1.2", "Dependency resolution bounds cycles by its resolution path, so no depth limit is read.")
 export const MAX_ALIAS_DEPTH: Int = 16
 
 /// HTML data attribute carrying the serialized hydration state script tag.

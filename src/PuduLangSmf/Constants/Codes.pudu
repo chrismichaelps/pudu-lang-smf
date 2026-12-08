@@ -1,4 +1,4 @@
-/** @Smf.Constants.Codes — stable diagnostic codes reported by template control flow */
+/** @Smf.Constants.Codes — stable diagnostic codes reported by template control flow and dependency resolution */
 @since("0.1.1")
 module PuduLangSmf.Constants.Codes
 
@@ -9,3 +9,15 @@ export const FLOW_DUPLICATE_KEY: Str = "SMF_FLOW_DUPLICATE_KEY"
 /// A repeat block produced an empty track key.
 @since("0.1.1")
 export const FLOW_EMPTY_KEY: Str = "SMF_FLOW_EMPTY_KEY"
+
+/// A required token has no provider and no default factory.
+@since("0.1.2")
+export const DI_NOT_FOUND: Str = "SMF_DI_NOT_FOUND"
+
+/// A resolution reached a token already being built further up its path.
+@since("0.1.2")
+export const DI_CYCLE: Str = "SMF_DI_CYCLE"
+
+/// A resolution ran against an injector that has been destroyed.
+@since("0.1.2")
+export const DI_DESTROYED: Str = "SMF_DI_DESTROYED"

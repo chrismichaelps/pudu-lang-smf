@@ -60,6 +60,8 @@ Route pattern constants sit here so the parser, the ranking, and the validator a
 
 `MAX_ERROR_REPORTS` (256) bounds the reports an `ErrorHandler` keeps; the oldest are dropped first.
 
+`MAX_ALIAS_DEPTH` is deprecated in 0.1.2: dependency resolution bounds cycles by the resolution path, so no depth limit is read.
+
 `MAX_SETTLE_PASSES` (8) bounds how many tick-and-wait passes `View.renderToString` runs. Each pass renders the view once and waits for its pending work. A view that is still changing after the last pass is reported with that bound in its message.
 
 `MAX_EFFECT_PASSES` (100) bounds how many passes `Core.Schedule` runs for one settle. A pass runs every watched effect; the bound stops an effect that writes a signal it reads from looping forever, and the drain resumes on the next write.

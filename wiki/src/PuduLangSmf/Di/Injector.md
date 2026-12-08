@@ -11,18 +11,18 @@ aliases: [PuduLangSmf.Di.Injector]
 
 ## Purpose
 
-hierarchical dependency injection with multi-providers, modifiers, and isolated runtime
+typed hierarchical dependency injection with multi-providers, modifiers, scoped defaults, cycle and teardown checks, and isolated runtime
 
 ## Interface
 
 ### Signatures
 
 ```pudu
-export type DiError
+export type DiError = NotFound(Str) | Cycle(Array[Str]) | Destroyed(Str)
 export type Factory[T] = fn(&Injector) -> T
 export type Provider
 export type Injector
-# private (not exported): type Deliver = fn(&Injector, Str, Int) -> Result[(), DiError]
+# private (not exported): type Deliver = fn(&Injector, Str) -> Result[(), DiError]
 export fn useValue[T](tok: &Token.InjectionToken[T], value: T) -> Provider
 export fn useFactory[T](tok: &Token.InjectionToken[T], make: Factory[T]) -> Provider
 export fn useExisting[T](tok: &Token.InjectionToken[T], target: &Token.InjectionToken[T]) -> Provider
@@ -39,16 +39,20 @@ export fn runInInjectionContext[T](inj: &Injector, action: Factory[T]) -> T
 export fn runtime(inj: &Injector) -> Epoch.Runtime
 export fn destroyRef(inj: &Injector) -> DestroyRef.DestroyRef
 export fn destroy(inj: &Injector) -> ()
+export fn describe(err: &DiError) -> Str
 ```
 
 ## Algorithm
 
-A `Provider` is an erased recipe; `buildLayer` calls its `bind` once per layer, so each layer gets its own binding and its own factory memo. Resolution walks layers from local to root honoring `self`, `skipSelf`, and `host`, then delivers from the found layer through a view of the injector that starts at that layer, so a factory's dependencies resolve from where it is bound, never from the requester. `useExisting` resolves its target through the same path with a depth counter bounded by `Limits.MAX_ALIAS_DEPTH`, reporting `AliasCycle`. An unbound token with a default factory is memoized in the layer chosen by `SCOPE_ANCHORS`, a const table keyed by `Kind.ProvidedIn`: `Root` uses the outermost layer, `Environment` the nearest environment layer, `Feature` the requesting injector's own layer, and `Transient` builds on every request. Multi providers append into the request's array from root to local.
+A `Provider` is an erased recipe; `buildLayer` calls its `bind` once per layer, so each layer gets its own binding and its own factory memo. Every layer carries its own teardown handle (`owner`); the injector's `destroyHandle` is its local layer's owner. Resolution walks layers from local to root honoring `self`, `skipSelf`, and `host`, then delivers from the found layer through a view of the injector that starts at that layer, uses that layer's teardown handle, and extends the resolution `path` with the token being built. A factory's dependencies therefore resolve from where it is bound, and teardown it registers through `destroyRef(view)` runs when the layer that holds it is destroyed, never when the requester is. Before any lookup, a destroyed injector answers `Destroyed(name)`, and a token already on the path answers `Cycle(path)` with the full chain, for example `[a, b, a]`; aliases follow the same path, so one rule bounds factory and alias cycles. A factory memo and a scoped default memo are filled first-writer-wins under a lock: two concurrent first resolutions may both run the factory, but every caller receives the value stored first. An unbound token with a default factory is memoized in the layer chosen by `SCOPE_ANCHORS`, a const table keyed by `Kind.ProvidedIn`: `Root` uses the outermost layer, `Environment` the nearest environment layer, `Feature` the requesting injector's own layer, and `Transient` builds on every request. Multi providers append into the request's array from root to local; a multi factory that collects its own token sees an empty array instead of recursing, and a destroyed injector collects nothing. `describe` renders an error as its stable code from `Constants.Codes` followed by the token or path, such as `SMF_DI_CYCLE: a -> b -> a`.
 
 ## Negative Logic (Prohibited Paths)
 
 - Never import effectful `Std.*` modules; every shipped layer is pure.
 - Never violate the layer catalog in `tools/Layers/Catalog.pudu`.
+- Never resolve from a destroyed injector; answer `Destroyed`.
+- Never hand a factory the requester's teardown handle; a view carries the bound layer's handle.
+- Never recurse into a token already on the resolution path; answer `Cycle` with the path.
 
 ## Grill Log
 
@@ -66,13 +70,22 @@ A `Provider` is an erased recipe; `buildLayer` calls its `bind` once per layer, 
   **A:** `Factory[T] = fn(&Injector) -> T` names the builder role shared by `useFactory`, `useMultiFactory`, `runInInjectionContext`, and the layer builders. _Rejected:_ repeating the inline function type at each site.
 - **Q:** Why does Provider no longer have a multi field?
   **A:** `Kind.ProviderKind` alone decides single versus multi dispatch, so a separate flag could disagree with the kind. _Rejected:_ a redundant `multi` field on Provider.
+- **Q:** Why does a cycle carry the whole path instead of one token?
+  **A:** The token that closes a cycle is rarely the one to fix; the path names every hop, so the reader sees which provider to break. _Rejected:_ a depth counter, which only bounded aliases and let factory cycles recurse until the stack overflowed.
+- **Q:** Why does `Cycle` replace `AliasCycle`?
+  **A:** Aliases and factories now share one path check, so a separate alias variant would describe a subset of the same failure. _Rejected:_ keeping both, which splits one failure into two names.
+- **Q:** Why first-writer-wins rather than holding the lock while the factory runs?
+  **A:** A factory may resolve other tokens bound at the same layer; holding a non-reentrant lock across it would deadlock. Storing the first finished value keeps one shared instance for every caller. _Rejected:_ building under the lock.
+- **Q:** Why does each layer own a teardown handle?
+  **A:** A root service registering cleanup through the requester's handle was torn down when that requester died while the memo still served it. _Rejected:_ registering on the environment root, which would delay feature-scoped cleanup to shutdown.
 
 ## Related
 
 - [[src/PuduLangSmf/Web/Router]] — the router resolves route-scoped providers through this injector.
 - [[src/PuduLangSmf/Web/Route]] — route definitions carry the providers for a route child injector.
 - [[src/PuduLangSmf/Core/Callback]] — `Thunk` for default factories.
-- [[src/PuduLangSmf/Constants/Limits]] — `MAX_ALIAS_DEPTH`.
+- [[src/PuduLangSmf/Constants/Limits]] — `MAX_ALIAS_DEPTH`, deprecated since 0.1.2; the resolution path bounds cycles.
+- [[src/PuduLangSmf/Constants/Codes]] — `DI_NOT_FOUND`, `DI_CYCLE`, `DI_DESTROYED` used by `describe`.
 - [[src/PuduLangSmf/Testing/Fixtures]] — provides named injector factories for specs.
 - [[src/PuduLangSmf]] — the facade builds environments with this module.
 

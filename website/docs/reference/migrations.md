@@ -69,7 +69,9 @@ let env = Smf.createEnvironment("app", [
 let plugins = Injector.injectMulti(&env, &pluginsTok)
 ```
 
-`DiError` no longer has a `MultiMismatch` variant. Code that matched on it must match on `NotFound` and `AliasCycle` instead.
+`DiError` no longer has a `MultiMismatch` variant. Code that matched on it must match on `NotFound` and `Cycle` instead (see the 0.1.2 note below).
+
+**0.1.2:** `AliasCycle(id)` → `Cycle(path)`; match on the path or call `Injector.describe`.
 
 ## Manual hydration entries to state attributes
 
