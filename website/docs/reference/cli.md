@@ -289,7 +289,7 @@ The script runs these steps in order:
 | `pudu run website/Banners.pudu` | Writes the banner images under `website/template/public/banners`. |
 | `pudu run website/Styles.pudu` | Generates the site CSS from typed Pudu values. |
 | `pudu run website/Scripts.pudu` | Generates the site client scripts. |
-| `rsvg-convert` | Renders `social.svg` to the 1200 by 630 `social.png`. This needs `rsvg-convert` on the path. |
+| `rsvg-convert` | Renders `share.svg` to the 1200 by 630 `share.png`. This needs `rsvg-convert` on the path. |
 | Docgen build | Copies the generator into `website/.cache`, applies a one-line patch to its server module, and writes the site to `website/_site`. |
 
 The build deletes `website/_site` and `website/.docgen/cache` before it runs. Do not keep manual edits in those folders.
