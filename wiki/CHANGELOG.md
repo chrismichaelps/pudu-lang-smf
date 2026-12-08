@@ -5,6 +5,23 @@ tags: [changelog]
 
 # Changelog
 
+## 2026-12-08 — v0.1.2 Pre-release
+
+- The package version is 0.1.2: `Core.Version.VERSION` carries `0.1.2`, and `tools/Smf/Constants` requires `^0.1.2` for a new project (refs #38).
+- The `smf explain <code>` command (alias `e`) is listed in the command help, so each numbered error can be looked up from the terminal (refs #38).
+
+## 2026-12-08 — Numbered Error Catalog
+
+- New `Constants.ErrorCatalog` (since 0.1.2) (refs #35): 42 numbered errors across seven areas, each area owning one block of one hundred numbers. Every entry carries its title, area, phase, legacy validation codes, cause, and fix, and the validators keep their mnemonic codes through `legacy`.
+- New `Core.Fault` (since 0.1.2) (refs #36): the `Fault` type, `spec`, `areaSpec`, `phaseLabel`, `id`, `reference`, `message`, `fault`, `describe`, `raise`, `lookup`, `ofFailure`, and `inArea`. A message reads `SMF0201: No provider found: svc.cart. See https://www.pudu-lang-smf.dev/errors/SMF0201`.
+- Runtime errors carry their numbered code: `Signals.Signal`, `Signals.Linked`, and `Signals.Computed` raise `SMF0101`, `SMF0103`, `SMF0102`, and `SMF0100` through `Fault.raise`; `Signals.Binding` reports `SMF0104`; `Resource.HttpResource` reports `SMF0510` and `SMF0511`; `Web.View.renderToString` reports `SMF0600` and `SMF0601` (refs #36).
+- New `Web.NavFault` (since 0.1.2) (refs #36): `of` classifies a `NavOutcome` as a numbered fault, leaving `NavOutcome` and its string reasons unchanged.
+- `Di.Diagnostics` gains `fault` and `layerFault` (refs #36). `describe` now renders the numbered message, such as `SMF0200: Circular dependency in injection: a -> b -> a. See https://www.pudu-lang-smf.dev/errors/SMF0200`. The unreleased `SMF_DI_NOT_FOUND`, `SMF_DI_CYCLE`, and `SMF_DI_DESTROYED` codes are removed from `Constants.Codes`.
+- `Constants.Limits` gains five rejection prefixes: `REJECT_ENTER`, `REJECT_LEAVE`, `REJECT_UNSAFE_URL`, `REJECT_REDIRECT_LOOP`, and `REJECT_NAVIGATION_FAILED`. `Web.Router` builds its rejection reasons from them, with the same text as before (refs #36).
+- `tools/ErrorPages.pudu` renders one reference page per code, plus the index and navigation, from the catalog, under `website/docs/errors`. `tools/ErrorPagesTest.pudu` checks that the committed pages match the catalog, that every code has a page, and that `smf explain` describes each code, and a CI step runs that suite (refs #37).
+- `smf explain <code>` prints a code's title, cause, fix, legacy codes, and reference address. A code that names no error exits with status 2 (refs #37).
+- New suite `test/PuduLangSmf/ErrorCatalogTest.pudu` covers catalog integrity, the message format, lookup by printed code and legacy name, the failures and outcomes the runtime reports, and parity with the codes the source emits (refs #37).
+
 ## 2026-12-08 — Route Context Readers, Leave Destinations, and Computed Recovery
 
 - Leave guards see the destination URL (refs #31): `RouteContext` gains `destination: Str`, the URL the navigation is heading to, query included, while guards and resolvers run and empty once the route is active. `Router.leaveBlocked` runs each `canDeactivate` guard against its level's context with `destination` set to the target. Entered levels store `destination: ""`, and the `Guard` type is unchanged.

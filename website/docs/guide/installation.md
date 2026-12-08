@@ -22,7 +22,7 @@ The facade re-exports the common constructors. Specialized types, such as `Signa
 | --- | --- |
 | Pudu language | `>=0.1.4 <0.2.0` |
 | Package name | `@chrismichaelps/pudu-lang-smf` |
-| Package version | `0.1.1` |
+| Package version | `0.1.2` |
 
 The package declares its own dependencies in `pudu.toml`: the validator, log, resilience, mediator, and HTTP client packages. You do not need to add them yourself to use the core signals, injection, and store APIs.
 
@@ -38,7 +38,7 @@ language = ">=0.1.4 <0.2.0"
 root = "MyApp"
 
 [dependencies]
-"@chrismichaelps/pudu-lang-smf" = "^0.1.1"
+"@chrismichaelps/pudu-lang-smf" = "^0.1.2"
 ```
 
 Then fetch and lock the dependencies:

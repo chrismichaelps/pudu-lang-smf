@@ -35,7 +35,7 @@ export const SOURCE_EXTENSION: Str = ".pudu"
 export const PACKAGE: Str = "@chrismichaelps/pudu-lang-smf"
 
 /// Dependency requirement a new project declares on this framework.
-export const PACKAGE_REQUIREMENT: Str = "^0.1.1"
+export const PACKAGE_REQUIREMENT: Str = "^0.1.2"
 
 /// Compiler range a new project declares, matching this framework's own.
 export const LANGUAGE_RANGE: Str = ">=0.1.4 <0.2.0"

@@ -10,12 +10,12 @@ For the notes of each pre-release and release, see the [Release notes](../../rel
 
 ## Current version
 
-The package version is `0.1.1`, declared in `pudu.toml`. It requires Pudu `>=0.1.4 <0.2.0`. There is one earlier pre-release, `0.1.0`, and the [Release notes](../../release-notes/index.md) describe both. The changelog at `wiki/CHANGELOG.md` records changes by date.
+The package version is `0.1.2`, declared in `pudu.toml`. It requires Pudu `>=0.1.4 <0.2.0`. There are two earlier pre-releases, `0.1.0` and `0.1.1`, and the [Release notes](../../release-notes/index.md) describe all three. The changelog at `wiki/CHANGELOG.md` records changes by date.
 
 ```toml
 [package]
 name = "@chrismichaelps/pudu-lang-smf"
-version = "0.1.1"
+version = "0.1.2"
 language = ">=0.1.4 <0.2.0"
 ```
 

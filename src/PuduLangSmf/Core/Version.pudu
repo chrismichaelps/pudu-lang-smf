@@ -15,7 +15,7 @@ export type Version = { full: Str, major: Int, minor: Int, patch: Int }
 
 /// The release this package build carries.
 @since("0.1.1")
-export const VERSION: Version = Version{full: "0.1.1", major: 0, minor: 1, patch: 1}
+export const VERSION: Version = Version{full: "0.1.2", major: 0, minor: 1, patch: 2}
 
 /// Parses `major.minor.patch`; a pre-release or build suffix after `-` or `+` is kept in `full` and ignored for ordering.
 ///
