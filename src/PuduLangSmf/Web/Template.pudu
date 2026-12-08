@@ -1,4 +1,4 @@
-/** @Smf.Web.Template — declarative HTML control flow (when, each with track key, switchOn, classMap) */
+/** @Smf.Web.Template — template helpers: scoped bindings, class maps, guarded attributes, and the eager control flow that `Flow` blocks replace */
 @since("0.1.0")
 module PuduLangSmf.Web.Template
 
@@ -7,6 +7,7 @@ import Std.Map as Map
 import PuduLangSmf.Constants.Limits as Limits
 import PuduLangSmf.Core.Callback {KeyOf, Mapper, Thunk}
 import PuduLangSmf.Core.Security as Security
+import PuduLangSmf.Web.Flow as Flow
 
 /// Declarative conditional rendering (`when` / `else`), returning `thenNode` or `elseNode`.
 ///
@@ -15,6 +16,8 @@ import PuduLangSmf.Core.Security as Security
 /// @param elseNode  node rendered when `condition` is false
 /// @returns the selected node
 @since("0.1.0")
+@deprecated("0.1.1", "Both nodes are built before the condition is read. Guarded blocks build only the branch they show.")
+@use_instead("PuduLangSmf.Web.Flow.guard")
 export fn when(condition: Bool, thenNode: H.Node, elseNode: H.Node) -> H.Node {
   if condition { thenNode } else { elseNode }
 }
@@ -25,6 +28,8 @@ export fn when(condition: Bool, thenNode: H.Node, elseNode: H.Node) -> H.Node {
 /// @param node      node rendered when `condition` is true
 /// @returns `node`, or an empty node when `condition` is false
 @since("0.1.0")
+@deprecated("0.1.1", "The node is built even when it is hidden. Guarded blocks build only the branch they show.")
+@use_instead("PuduLangSmf.Web.Flow.guard")
 export fn showIf(condition: Bool, node: H.Node) -> H.Node {
   if condition { node } else { H.nothing() }
 }
@@ -41,6 +46,8 @@ export type ItemRenderer[T] = fn(&T, Int) -> H.Node
 /// @param emptyNode  fallback rendered when `items` is empty
 /// @returns rendered item nodes, or `[emptyNode]`
 @since("0.1.0")
+@deprecated("0.1.1", "Items render without their slot context and return a bare array. Repeat blocks add the slot and close into one node.")
+@use_instead("PuduLangSmf.Web.Flow.repeat")
 export fn each[T](
   items: &Array[T],
   keyOf: KeyOf[T],
@@ -71,6 +78,8 @@ export fn each[T](
 /// @param fallback render function used when `key` is absent
 /// @returns the selected branch's node
 @since("0.1.0")
+@deprecated("0.1.1", "Cases need a map built for every render. Keyed choices chain their cases directly.")
+@use_instead("PuduLangSmf.Web.Flow.choose")
 export fn switchOn(key: Str, branches: &Map[Str, Thunk[H.Node]], fallback: Thunk[H.Node]) -> H.Node {
   match branches.get(key) {
     case Some(render) => render()

@@ -11,7 +11,7 @@ aliases: [Art.Things]
 
 ## Purpose
 
-The line-art object vocabulary the banner scenes are built from: a white paper fill, a thin ink outline, and one flat accent colour per object.
+The flat object vocabulary the banner scenes are built from: paper shapes with no outline, soft detail lines, and one flat accent colour per object.
 
 ## Interface
 
@@ -60,20 +60,21 @@ export fn spool(x: Int, y: Int, h: Int) -> Array[Part]
 
 ## Algorithm
 
-Each object is a list of `Part` values from `Art.Ink`. Shapes that take a fill go through `inked`, which adds the thin ink outline and drops any fill it was given before applying its own. Open strokes use `line` or `stroke`. Paper pieces (cards, windows, page blocks) use the `paper` helper, which is `inked` with `PAPER`, so a scene's accent colour appears only on the object it names. `turned` appends a `rotate` transform to a group of parts, and `gear` places eight teeth from `TEETH` around a wheel, with a paper hub. `slabs`, `calendar`, `clipboard`, and `braces` loop over their counts and push one part per step. Each object takes its position in the scene's own canvas (360 by 240), so a scene composes objects by coordinates alone.
+Each object is a list of `Part` values from `Art.Ink`. A filled shape goes through `flat`, which drops any fill it was given and applies its own, with no outline. An open stroke goes through `line` or `stroke` and takes the soft detail tone. Paper pieces (cards, windows, page blocks) use the `paper` helper, which is `flat` with `PAPER`, so a scene's accent colour appears only on the object it names. `turned` appends a `rotate` transform to a group of parts, and `gear` places eight teeth from `TEETH` around a wheel, scaled to the radius, then a recessed groove in the `deep` tone, a paper hub with an axle hole, and a `rim` arc on the lit edge. `coin` is a shaded face with a stamped inner ring in the `deep` tone and a `rim` arc. `globe` is a `BLUE_SOFT` shaded sphere with meridians, parallels, and a `rim` arc. `confetti` scatters small paper squares. `slabs`, `calendar`, `clipboard`, and `braces` loop over their counts and push one part per step. Each object takes its position in the scene's own canvas (360 by 240), so a scene composes objects by coordinates alone.
 
 ## Negative Logic (Prohibited Paths)
 
 - Never give an object a colour outside `Art.Ink`; each accent comes from the palette constants.
 - Never fill a paper object with anything but `PAPER`; the flat white fill is what keeps the drawings uniform.
+- Never outline a filled object with a stroke; only open strokes take the soft detail tone.
 - Never add an exported object that no `Art.Props` scene uses; an unused object is dead code.
 
 ## Grill Log
 
 - **Q:** Why build the banners from a shared object vocabulary instead of one drawing per page?
-  **A:** Forty-nine scenes reuse about thirty objects, so a stroke or outline change lands in every banner at once and a new scene is a list of coordinates. _Rejected:_ hand-drawn SVG per page.
-- **Q:** Why one flat accent colour per object rather than a gradient?
-  **A:** A single accent keeps each object legible at banner size and matches the flat split-tone mascot. _Rejected:_ gradient fills on the objects.
+  **A:** Forty-nine scenes reuse about thirty objects, so a change to an object lands in every banner at once and a new scene is a list of coordinates. _Rejected:_ hand-drawn SVG per page.
+- **Q:** Why flat objects with no outline rather than line art?
+  **A:** Without outlines the objects sit beside the bust as solid shapes and read at small size. _Rejected:_ thin ink outlines on every object, which competed with the mascot's face.
 
 ## Referenced by
 

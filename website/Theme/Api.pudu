@@ -1,0 +1,52 @@
+/** @Website.Theme.Api — reference page headings, stability badges, and lifecycle notices with their mascot drawings */
+module Theme.Api
+
+import Std.Web.Style as S
+import Theme.Rule {rule}
+
+/// Badge and notice tone of a deprecated declaration.
+const DEPRECATED_TONE: Str = "#d81b72"
+
+/// Badge and notice tone of a feature-gated declaration.
+const UNSTABLE_TONE: Str = "#b26a00"
+
+/// Badge tone of a stable declaration.
+const STABLE_TONE: Str = "#2e7d3a"
+
+/// Width kept free on a notice's right for its drawing.
+const NOTICE_ART: Str = "168px"
+
+/// The heading: kind above, name and badges on one line.
+fn headingRules() -> Array[S.Statement] {
+  [
+    rule(".api-heading", [("display", "flex"), ("flex-wrap", "wrap"), ("align-items", "center"), ("column-gap", "14px"), ("margin", "8px 0 20px")]),
+    rule(".api-kind", [("flex-basis", "100%"), ("margin", "0 0 6px"), ("color", "var(--tertiary-contrast)"), ("font-size", "15px"), ("font-weight", "400")]),
+    rule(".api-heading h1", [("margin", "0"), ("font", "500 40px/1.15 var(--font-display)"), ("letter-spacing", "-0.01em"), ("color", "var(--primary-contrast)")]),
+    rule(".api-badges", [("display", "inline-flex"), ("align-items", "stretch"), ("margin", "0"), ("border-radius", "6px"), ("overflow", "hidden"), ("font-size", "13px"), ("line-height", "26px")]),
+    rule(".api-badge", [("display", "inline-block"), ("padding", "0 10px"), ("font-weight", "500")]),
+    rule(".api-badge-stable", [("color", STABLE_TONE), ("background", "color-mix(in srgb, " + STABLE_TONE + " 12%, var(--page-background))")]),
+    rule(".api-badge-unstable", [("color", UNSTABLE_TONE), ("background", "color-mix(in srgb, " + UNSTABLE_TONE + " 12%, var(--page-background))")]),
+    rule(".api-badge-deprecated", [("color", DEPRECATED_TONE), ("background", "color-mix(in srgb, " + DEPRECATED_TONE + " 10%, var(--page-background))")]),
+    rule(".api-since", [("padding", "0 10px"), ("color", "var(--secondary-contrast)"), ("background", "var(--septenary-contrast)")]),
+    rule(".api-table .api-badge", [("margin-left", "6px"), ("border-radius", "999px"), ("font-size", "11px"), ("line-height", "18px")]),
+    rule(".api-member > .api-badges", [("margin", "0 0 12px")])
+  ]
+}
+
+/// Lifecycle notices: a tinted panel with a bar on the left and the mascot drawing on the right.
+fn noticeRules() -> Array[S.Statement] {
+  [
+    rule(".api-notice", [("position", "relative"), ("margin", "0 0 28px"), ("padding", "20px " + NOTICE_ART + " 20px 56px"), ("min-height", "96px"), ("border-left", "4px solid " + UNSTABLE_TONE), ("border-radius", "2px"), ("background-color", "color-mix(in srgb, " + UNSTABLE_TONE + " 7%, var(--page-background))"), ("background-repeat", "no-repeat"), ("background-position", "right 12px center"), ("background-size", "auto 112px"), ("background-image", "url(\"banners/notice-unstable.svg\")")]),
+    rule(".api-notice-deprecated", [("border-left-color", DEPRECATED_TONE), ("background-color", "color-mix(in srgb, " + DEPRECATED_TONE + " 6%, var(--page-background))"), ("background-image", "url(\"banners/notice-deprecated.svg\")")]),
+    rule(".api-notice::before", [("content", "\"!\""), ("position", "absolute"), ("left", "24px"), ("top", "18px"), ("color", UNSTABLE_TONE), ("font", "700 24px/1 var(--font-display)")]),
+    rule(".api-notice-deprecated::before", [("color", DEPRECATED_TONE)]),
+    rule(".api-notice-title", [("margin", "0 0 6px"), ("color", "var(--primary-contrast)"), ("font-size", "16px"), ("font-weight", "500")]),
+    rule(".api-notice .api-doc", [("color", "var(--secondary-contrast)")]),
+    rule(".api-notice .api-doc > :last-child", [("margin-bottom", "0")]),
+    rule(".api-notice code", [("color", DEPRECATED_TONE)]),
+    S.media("(max-width: 560px)", [rule(".api-notice", [("padding-right", "20px"), ("background-image", "none")])])
+  ]
+}
+
+/// Every API rule, in cascade order.
+export fn sheet() -> Array[S.Statement] { headingRules().concat(noticeRules()) }

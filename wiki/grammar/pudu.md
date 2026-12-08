@@ -52,3 +52,6 @@ Doc comments carry plain `@` tags that `pudu doc` preserves verbatim and IDE hov
 [[src/website/Theme/Tokens]]
 [[src/website/build]]
 [[src/website/vercel]]
+[[src/PuduLangSmf/Constants/Codes]]
+[[src/PuduLangSmf/Web/Flow]]
+[[src/website/Theme/Api]]

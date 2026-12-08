@@ -9,6 +9,7 @@ fn heroRules() -> Array[S.Statement] {
   [
     rule(".main", [("padding", "0 48px 48px")]),
     rule(".main > *", [("max-width", "var(--content-width)"), ("margin-inline", "auto")]),
+    rule(".page:not(:has(> .affix)) .main > *", [("max-width", "calc(var(--content-width) + var(--affix-width))")]),
     rule(".smf-hero", [("position", "relative"), ("display", "grid"), ("grid-template-columns", "minmax(0, 1fr) minmax(200px, 46%)"), ("min-height", "236px"), ("margin-top", "48px"), ("margin-bottom", "32px"), ("border-radius", "10px"), ("background", "var(--septenary-contrast)"), ("overflow", "hidden")]),
     rule(".smf-hero-copy", [("align-self", "center"), ("padding", "28px 8px 28px 36px")]),
     rule(".smf-hero .breadcrumb ol", [("display", "flex"), ("flex-wrap", "wrap"), ("margin", "0 0 8px"), ("padding", "0"), ("list-style", "none"), ("font-size", "14px"), ("color", "var(--tertiary-contrast)")]),

@@ -1,0 +1,273 @@
+/** @Smf.Web.Flow — template control-flow blocks: guarded branches, keyed repeats with slot context, and keyed choices
+ *
+ * Every block renders lazily: a branch, case, or empty block runs only when it is the one shown,
+ * so work and reads inside the others never happen. Blocks close into one `H.Node` fragment that
+ * sits anywhere a child node does.
+ */
+
+@since("0.1.1")
+module PuduLangSmf.Web.Flow
+
+import Std.Html.Build as H
+import Std.Set as Set
+import PuduLangSmf.Constants.Codes as Codes
+import PuduLangSmf.Constants.Limits as Limits
+import PuduLangSmf.Core.Callback {KeyOf, Mapper, Thunk}
+import PuduLangSmf.Core.Security as Security
+import PuduLangValidator.Result as Validation
+import PuduLangValidator.Validator as Validator
+
+/** @Smf.Web.Flow.Branch — an open guarded block: the first branch whose guard held, waiting for further guards or a closing fallback */
+@since("0.1.1")
+export type Branch = { chosen: Option[Thunk[H.Node]] }
+
+/** @Smf.Web.Flow.Slot — where an item sits in its repeat: its position, the total, and the edge and parity flags derived from them */
+@since("0.1.1")
+export type Slot = { index: Int, count: Int, first: Bool, last: Bool, even: Bool, odd: Bool }
+
+/** @Smf.Web.Flow.SlotRenderer — renders one repeated item from the item and its slot */
+@since("0.1.1")
+export type SlotRenderer[T] = fn(&T, &Slot) -> H.Node
+
+/** @Smf.Web.Flow.Repeat — an open repeat block: the rendered items, each carrying its track key, waiting for an empty block or a close */
+@since("0.1.1")
+export type Repeat = { items: Array[H.Node], keys: Array[Str] }
+
+/** @Smf.Web.Flow.Choice — an open keyed choice: the key under test and the first case that matched it */
+@since("0.1.1")
+export type Choice = { key: Str, chosen: Option[Thunk[H.Node]] }
+
+/** @Smf.Web.Flow.KeyReport — the track keys of a repeat checked for identity: repeated keys and empty keys, in first-seen order */
+@since("0.1.1")
+export type KeyReport = { duplicates: Array[Str], empties: Int }
+
+/** @Smf.Web.Flow.Branching — continues or closes a guarded block */
+@since("0.1.1")
+export trait Branching {
+  /// Adds a branch shown when no earlier guard held and `condition` does.
+  fn orGuard(self: &Self, condition: Bool, render: Thunk[H.Node]) -> Self
+
+  /// Closes the block, showing `render` when no guard held.
+  fn otherwise(self: &Self, render: Thunk[H.Node]) -> H.Node
+
+  /// Closes the block, showing nothing when no guard held.
+  fn end(self: &Self) -> H.Node
+}
+
+/** @Smf.Web.Flow.Repeating — closes a repeat block */
+@since("0.1.1")
+export trait Repeating {
+  /// Closes the block, showing `render` in place of the items when there are none.
+  fn orEmpty(self: &Self, render: Thunk[H.Node]) -> H.Node
+
+  /// Closes the block, showing nothing when there are no items.
+  fn end(self: &Self) -> H.Node
+}
+
+/** @Smf.Web.Flow.Choosing — adds cases to or closes a keyed choice */
+@since("0.1.1")
+export trait Choosing {
+  /// Adds a case shown when the key equals `value` and no earlier case matched.
+  fn on(self: &Self, value: Str, render: Thunk[H.Node]) -> Self
+
+  /// Adds one case shared by several values; it shows when the key equals any of them and no earlier case matched.
+  fn onAny(self: &Self, values: Array[Str], render: Thunk[H.Node]) -> Self
+
+  /// Closes the choice, showing `render` when no case matched.
+  fn fallback(self: &Self, render: Thunk[H.Node]) -> H.Node
+
+  /// Closes the choice, showing nothing when no case matched.
+  fn end(self: &Self) -> H.Node
+}
+
+/// One node holding `children` with no element of its own; it renders as its children in order.
+fn fragment(children: Array[H.Node]) -> H.Node { H.tag("").holding(children) }
+
+/// The node a chosen render produces, or nothing.
+fn shown(chosen: &Option[Thunk[H.Node]]) -> H.Node {
+  match *chosen {
+    case Some(render) => render()
+    case None => H.nothing()
+  }
+}
+
+/// Opens a guarded block whose first branch shows when `condition` holds.
+///
+/// @param condition guard of the first branch
+/// @param render    renders the first branch; runs only when it is shown
+/// @returns the open block, closed by `otherwise` or `end`
+@since("0.1.1")
+export fn guard(condition: Bool, render: Thunk[H.Node]) -> Branch {
+  Branch{chosen: if condition { Some(render) } else { None }}
+}
+
+/// Opens a guarded block whose first branch shows when `value` holds something, rendering from what it holds.
+///
+/// @param value  value whose presence is the guard
+/// @param render renders the branch from the held value; runs only when it is shown
+/// @returns the open block, closed by `otherwise` or `end`
+@since("0.1.1")
+export fn guardSome[T](value: Option[T], render: Mapper[T, H.Node]) -> Branch {
+  match value {
+    case Some(held) => Branch{chosen: Some(|| render(held))}
+    case None => Branch{chosen: None}
+  }
+}
+
+@since("0.1.1")
+impl Branching for Branch {
+  /// Adds a branch shown when no earlier guard held and `condition` does.
+  fn orGuard(self: &Self, condition: Bool, render: Thunk[H.Node]) -> Self {
+    match self.chosen {
+      case Some(_) => *self
+      case None => guard(condition, render)
+    }
+  }
+
+  /// Closes the block, showing `render` when no guard held.
+  fn otherwise(self: &Self, render: Thunk[H.Node]) -> H.Node {
+    match self.chosen {
+      case Some(found) => found()
+      case None => render()
+    }
+  }
+
+  /// Closes the block, showing nothing when no guard held.
+  fn end(self: &Self) -> H.Node { shown(&self.chosen) }
+}
+
+/// The slot of the item at `index` among `count` items.
+///
+/// @param index position of the item, from zero
+/// @param count number of items in the repeat
+/// @returns the slot with its edge and parity flags
+@since("0.1.1")
+export fn slotAt(index: Int, count: Int) -> Slot {
+  Slot{index: index, count: count, first: index == 0, last: index == count - 1, even: index % 2 == 0, odd: index % 2 == 1}
+}
+
+/// Opens a repeat block rendering every item with its slot, each tagged with its track key for keyed patching.
+///
+/// @param items  items to render in order
+/// @param keyOf  track key of an item: stable and unique within the repeat
+/// @param render renders one item from the item and its slot
+/// @returns the open block, closed by `orEmpty` or `end`
+@since("0.1.1")
+export fn repeat[T](items: &Array[T], keyOf: KeyOf[T], render: SlotRenderer[T]) -> Repeat {
+  let count = items.length()
+  var nodes: Array[H.Node] = []
+  var keys: Array[Str] = []
+  var index = 0
+
+  while index < count {
+    let item = items[index]
+    let key = keyOf(&item)
+    let slot = slotAt(index, count)
+
+    nodes = nodes.push(render(&item, &slot).at(Limits.ATTR_KEY, key))
+    keys = keys.push(key)
+    index = index + 1
+  }
+
+  Repeat{items: nodes, keys: keys}
+}
+
+@since("0.1.1")
+impl Repeating for Repeat {
+  /// Closes the block, showing `render` in place of the items when there are none.
+  fn orEmpty(self: &Self, render: Thunk[H.Node]) -> H.Node {
+    if self.items.isEmpty() { render() } else { fragment(self.items) }
+  }
+
+  /// Closes the block, showing nothing when there are no items.
+  fn end(self: &Self) -> H.Node { fragment(self.items) }
+}
+
+/// The track keys of a repeat checked for identity.
+///
+/// @param keys track keys in item order, as `Repeat.keys` holds them
+/// @returns every key seen more than once, listed once in first-seen order, and the number of empty keys
+@since("0.1.1")
+export fn keyReport(keys: &Array[Str]) -> KeyReport {
+  var seen: Set[Str] = Set.empty()
+  var repeated: Set[Str] = Set.empty()
+  var duplicates: Array[Str] = []
+  var empties = 0
+
+  for key in *keys {
+    if key.isEmpty() {
+      empties = empties + 1
+    } else if Set.contains(&seen, key) {
+      if !Set.contains(&repeated, key) {
+        duplicates = duplicates.push(key)
+        repeated = Set.insert(&repeated, key)
+      }
+    } else {
+      seen = Set.insert(&seen, key)
+    }
+  }
+
+  KeyReport{duplicates: duplicates, empties: empties}
+}
+
+/// Whether no key repeats.
+fn hasNoDuplicates(report: KeyReport) -> Bool { report.duplicates.isEmpty() }
+
+/// Whether no key is empty.
+fn hasNoEmpties(report: KeyReport) -> Bool { report.empties == 0 }
+
+/// The schema a key report must satisfy for keyed patching to address every item.
+fn keyValidator() -> Validator.Validator[KeyReport] {
+  Security.schema([
+      Security.check("duplicates", |r: KeyReport| r, hasNoDuplicates, Codes.FLOW_DUPLICATE_KEY, "Repeat track keys must be unique; a repeated key makes keyed patching reuse the wrong item"),
+      Security.check("empties", |r: KeyReport| r, hasNoEmpties, Codes.FLOW_EMPTY_KEY, "Repeat track keys must not be empty")
+    ])
+}
+
+/// Validates the track keys of a repeat for unique, non-empty identity.
+///
+/// @param keys track keys in item order, as `Repeat.keys` holds them
+/// @returns a validation result naming duplicate and empty keys
+@since("0.1.1")
+export fn validateKeys(keys: &Array[Str]) -> Validation.ValidationResult {
+  let validator = keyValidator()
+
+  Validator.validate(&validator, keyReport(keys))
+}
+
+/// Opens a keyed choice over `key`; cases compare by equality, the first match wins, and later matches are ignored.
+///
+/// @param key value the cases are compared against
+/// @returns the open choice, closed by `fallback` or `end`
+@since("0.1.1")
+export fn choose(key: Str) -> Choice { Choice{key: key, chosen: None} }
+
+@since("0.1.1")
+impl Choosing for Choice {
+  /// Adds a case shown when the key equals `value` and no earlier case matched.
+  fn on(self: &Self, value: Str, render: Thunk[H.Node]) -> Self {
+    match self.chosen {
+      case Some(_) => *self
+      case None => if self.key == value { Choice{..*self, chosen: Some(render)} } else { *self }
+    }
+  }
+
+  /// Adds one case shared by several values; it shows when the key equals any of them and no earlier case matched.
+  fn onAny(self: &Self, values: Array[Str], render: Thunk[H.Node]) -> Self {
+    match self.chosen {
+      case Some(_) => *self
+      case None => if values.contains(self.key) { Choice{..*self, chosen: Some(render)} } else { *self }
+    }
+  }
+
+  /// Closes the choice, showing `render` when no case matched.
+  fn fallback(self: &Self, render: Thunk[H.Node]) -> H.Node {
+    match self.chosen {
+      case Some(found) => found()
+      case None => render()
+    }
+  }
+
+  /// Closes the choice, showing nothing when no case matched.
+  fn end(self: &Self) -> H.Node { shown(&self.chosen) }
+}

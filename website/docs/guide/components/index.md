@@ -133,26 +133,27 @@ The `template` field has the type `fn(&Context) -> H.Node`. The template is the 
 
 The hooks have a fixed type as well. `onInit` and `afterRender` take `&Component.Context` and return unit, and `onDestroy` takes no arguments. Because the types are fixed, a hook cannot return a value to the template, and the template cannot read a value computed by a hook except through a signal or a service.
 
-The next example combines the structural helpers from the Web test suite. The template uses `Template.each`, `Template.switchOn`, and `Template.when`, and `Directive.compose` applies two directives to the wrapper.
+The next example combines the structural helpers from the Web test suite. The template uses `Flow.repeat`, `Flow.choose`, and `Flow.guard`, and `Directive.compose` applies two directives to the wrapper.
 
 ```pudu
 import PuduLangSmf as Smf
 import PuduLangSmf.Web.Component as Component
 import PuduLangSmf.Web.Directive as Directive
-import PuduLangSmf.Web.Template as Template
+import PuduLangSmf.Web.Flow as Flow
+import PuduLangSmf.Web.Flow {Branching, Repeating, Choosing}
 import Std.Html.Build as H
 import Std.Map as Map
 
 let items = ["alpha", "beta"]
-let branches: Map[Str, Thunk[H.Node]] = mapOf([
-  ("ok", fn() -> H.Node { H.p().says("Ready") }),
-  ("err", fn() -> H.Node { H.p().says("Failed") })
-])
 
 let listSpec = Component.define("smf-list", fn(ctx: &Component.Context) -> H.Node {
-  let rows = Template.each(&items, |s: &Str| *s, |s: &Str, idx: Int| H.li().says(*s), H.li().says("Empty"))
-  let status = Template.switchOn("ok", &branches, fn() -> H.Node { H.p().says("Unknown") })
-  let body = H.div().holding([Template.when(true, status, H.nothing())].concat(rows))
+  let rows = Flow.repeat(&items, |s: &Str| *s, |s: &Str, slot: &Flow.Slot| H.li().says(*s))
+    .orEmpty(|| H.li().says("Empty"))
+  let status = Flow.choose("ok")
+    .on("ok", || H.p().says("Ready"))
+    .on("err", || H.p().says("Failed"))
+    .fallback(|| H.p().says("Unknown"))
+  let body = H.div().holding([status, rows])
 
   Directive.compose(body, ctx, &[Directive.hostAttr("data-dir", "applied"), Directive.toggleClass("active", true)])
 })
@@ -162,13 +163,13 @@ let mounted = Smf.mountComponent(&env, &listSpec, Map.empty())
 let html = Component.html(&mounted)
 ```
 
-The HTML holds the `Ready` paragraph, two list items, and the `active` class on the wrapper. The `Template.each` call with an empty array returns the empty node as its only element, so an empty list renders `Empty` instead of nothing.
+The HTML holds the `Ready` paragraph, two list items, and the `active` class on the wrapper. A `Flow.repeat` block with `orEmpty` and an empty array renders `Empty` instead of nothing.
 
 ## Behaviour details
 
-- `Template.each` with an empty array returns a single-element list containing the empty node. Concatenating that result into a parent keeps the placeholder in the output.
-- `Template.switchOn` looks up the key in the branch map and calls the matching thunk. An unknown key calls the fallback thunk, so the template always produces a node.
-- `Template.when` builds both branches as values, so the unused branch is still constructed. Keep both branches cheap.
+- `Flow.repeat` with an empty array shows the `orEmpty` replacement in place of the items. The block closes into one node, so it sits in the parent's children list as a single entry.
+- `Flow.choose` compares the key against each case in order and shows the first match. An unmatched key shows the `fallback` thunk, so the template always produces a node.
+- `Flow.guard` renders only the branch it shows. The thunks of unshown branches never run, so expensive work placed in them is skipped.
 - `Directive.compose` takes the directive list by reference, which is why the example passes `&[...]`. An empty list returns the node unchanged.
 - The `styles` field is optional. A spec with `styles: None` emits no `<style>` element at all.
 
@@ -179,7 +180,7 @@ The HTML holds the `Ready` paragraph, two list items, and the `active` class on 
 | Output is missing the host element | The spec was mounted into a page without its `ComponentRef.node` | Embed `mounted.node` or call `Component.html` |
 | The template's class list is empty | `Template.classMap` received only `false` flags | Check each flag or pass `true` for the classes that should appear |
 | A `hostAttr` directive has no effect | The attribute name or value failed `Security.isSafeHostAttr` | Use a name and value that pass the same check used by `Spec.hostAttrs` |
-| `Template.switchOn` always shows the fallback | The key passed does not match any key in the branch map | Compare the key string against the map keys exactly |
+| `Flow.choose` always shows the fallback | The key passed does not match any case value | Compare the key string against the `on` and `onAny` values exactly |
 | A hook's value is not visible in the template | Hooks return unit, so there is no value to pass | Share the value through a signal or an injected service |
 
 ## Common mistakes

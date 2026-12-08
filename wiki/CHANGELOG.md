@@ -5,6 +5,17 @@ tags: [changelog]
 
 # Changelog
 
+## 2026-12-07 — Control Flow Blocks and Reference Lifecycle
+
+- Flow blocks added in `PuduLangSmf.Web.Flow`: guarded branches (`guard`, `guardSome`, `orGuard`, `otherwise`), keyed repeats with slot context (`repeat`, `slotAt`, `orEmpty`), keyed choices (`choose`, `on`, `onAny`, `fallback`), and track-key diagnostics (`keyReport`, `validateKeys`) with codes `SMF_FLOW_DUPLICATE_KEY` and `SMF_FLOW_EMPTY_KEY` in `PuduLangSmf.Constants.Codes`.
+- Eager Template helpers `when`, `showIf`, `each`, and `switchOn` are deprecated in 0.1.1; each deprecation names its `Web.Flow` replacement.
+- Banners redrawn: a shaded front-facing pudu bust fills the right, lit by gradients and shaded with hard-edged facets; props take soft gradients, scene objects are shrunk to the left, and API lifecycle notices carry their own drawings.
+- API reference pages show stability badges, "since" versions, and deprecation and unstable notices with mascot drawings (`Theme.Api`); summary-table descriptions now appear, since the reference generator used to drop documentation written above a lifecycle attribute.
+- Edit links on page banners point at `website/docs/...` on GitHub; the path no longer repeats `docs/`.
+- Release notes and other pages without an on-this-page column use the full content width.
+- Props are drawn with deeper shades, rim highlights and a cast shadow; gears, coins and the globe are redrawn with depth.
+- The mascot is a shaded front-facing bust whose neck runs off the banner's bottom edge.
+
 ## 2026-12-07 — Search Console and Icons
 
 - Registered `https://www.pudu-lang-smf.dev/` in Google Search Console twice: the URL-prefix property verifies with the HTML file `website/template/public/google11241fb94e6b9621.html`, and the domain property `pudu-lang-smf.dev` verifies with the DNS TXT record at the registrar.
