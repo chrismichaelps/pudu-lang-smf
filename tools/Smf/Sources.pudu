@@ -5,26 +5,17 @@
 
 module Smf.Sources
 
-import Std.List as List
-import Smf.Unit {Unit, file}
-
-/// Import rows in canonical order: standard modules first, then the rest, each group sorted.
-fn ordered(imports: Array[Str]) -> Array[Str] {
-  let standard = imports.filter(|row: Str| row.startsWith("import Std."))
-  let rest = imports.filter(|row: Str| !row.startsWith("import Std."))
-
-  List.sorted(&standard).concat(List.sorted(&rest))
-}
+import Smf.Unit {Unit, file, imports}
 
 /// A whole test suite: its imports, helper rows, and the checks its `main` runs.
-fn suite(unit: &Unit, imports: Array[Str], helpers: Array[Str], checks: Array[Str]) -> Str {
+fn suite(unit: &Unit, extra: Array[Str], helpers: Array[Str], checks: Array[Str]) -> Str {
   let head = ["/** @Test.{unit.names.pascal}.Suite — {unit.names.kebab} behaves as generated */", "module {unit.testModule}", ""]
   let opening = ["", "/// Runs the suite.", "fn main() -> Int \{", "  let checks = Test.suite(\"{unit.names.pascal}\", &["]
   let last = checks.length() - 1
   let rows = checks.slice(0, last).map(|c: Str| "      {c},").push("      {checks[last]}")
   let closing = ["    ])", "  let ran = Test.run(&checks)", "", "  for failure in Test.failuresOf(&ran) \{", "    let _reported = Io.writeErrorLine(failure)", "  \}", "", "  Test.report(&ran)", "\}"]
 
-  file(head.concat(ordered(["import Std.Io as Io", "import Std.Test as Test"].concat(imports))).concat(helpers).concat(opening).concat(rows).concat(closing))
+  file(head.concat(imports(["import Std.Io as Io", "import Std.Test as Test"].concat(extra))).concat(helpers).concat(opening).concat(rows).concat(closing))
 }
 
 /// The import row of the unit's own module, under its Pascal name.

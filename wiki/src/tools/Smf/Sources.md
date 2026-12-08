@@ -36,7 +36,7 @@ export fn resourceTest(unit: &Unit) -> Str
 
 Each template is a function from a `Unit` to the file text. Literal braces of the generated code are escaped in the template, so a bare brace is an interpolation. `file` joins rows with newlines and ends the text with a newline.
 
-Test suites are built by a shared helper. It writes the standard imports, sorts the imports so that Std modules come first and each group is sorted, adds the unit's own module under its Pascal name, appends helper rows, and writes a `main` that runs `Test.suite` over the checks. Each piece has a source template and a test template. The component suite mounts the component in a fresh environment. The directive suite composes the directive into a host. The pipe suite applies the transform. The service suite resolves the service from its provider. The store suite runs two increments and an undo. The resource suite loads the resource and checks the value and the failure.
+Test suites are built by a shared helper. It writes the standard imports and passes them through `Unit.imports`, which puts Std modules first and sorts each group, adds the unit's own module under its Pascal name, appends helper rows, and writes a `main` that runs `Test.suite` over the checks. The helper does not sort on its own, so the order rule lives in one place. Each piece has a source template and a test template. The component suite mounts the component in a fresh environment. The directive suite composes the directive into a host. The pipe suite applies the transform. The service suite resolves the service from its provider. The store suite runs two increments and an undo. The resource suite loads the resource and checks the value and the failure.
 
 ## Negative Logic (Prohibited Paths)
 

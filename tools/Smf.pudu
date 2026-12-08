@@ -74,7 +74,9 @@ fn newProject(given: &Array[Str]) -> Int {
           let changes = Plan.plan(&Project.drafts(&names), Workspace.existsIn(names.kebab), Args.isSet(&found, "force"))
           let status = carryOut(names.kebab, &changes, Args.isSet(&found, "dry-run"))
 
-          if status == Constants.EXIT_OK && !Args.isSet(&found, "dry-run") { say("next: cd {names.kebab} && pudu install && pudu run src/Main.pudu") }
+          let wrote = Plan.writing(&changes).length() > 0
+
+          if status == Constants.EXIT_OK && wrote && !Args.isSet(&found, "dry-run") { say("next: cd {names.kebab} && pudu install && pudu run src/Main.pudu") }
 
           status
         }

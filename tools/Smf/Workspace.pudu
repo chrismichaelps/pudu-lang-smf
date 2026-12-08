@@ -84,7 +84,11 @@ export fn usesFramework(ws: &Workspace) -> Bool { ws.name == Constants.PACKAGE |
 /// @param ws             package receiving the pieces
 /// @param selectorPrefix prefix of generated component selectors
 /// @returns the generation target
-export fn target(ws: &Workspace, selectorPrefix: Str) -> Blueprint.Target { Blueprint.Target{prefix: ws.prefix, source: ws.source, selectorPrefix: selectorPrefix} }
+export fn target(ws: &Workspace, selectorPrefix: Str) -> Blueprint.Target {
+  let vault = Io.exists(Io.join(ws.root, Io.join(Constants.VAULT_FOLDER, ws.source)))
+
+  Blueprint.Target{prefix: ws.prefix, source: ws.source, selectorPrefix: selectorPrefix, vault: vault}
+}
 
 /// Whether a path relative to `root` exists.
 ///

@@ -3,7 +3,7 @@ title: Pudu State Management Foundation
 description: Signals, hierarchical dependency injection, components, routing, resources, stores, and typed forms for Pudu applications.
 ---
 
-Pudu State Management Foundation (`@chrismichaelps/pudu-lang-smf`, version 0.1.0) gives a Pudu application one place to keep reactive state, one place to wire services, and one set of rules for rendering pages on the server and hydrating them in the browser. It requires Pudu `>=0.1.4 <0.2.0`. Its modules are pure Pudu and perform no I/O, so all effectful work happens in the application that calls them.
+Pudu State Management Foundation (`@chrismichaelps/pudu-lang-smf`, version 0.1.1) gives a Pudu application one place to keep reactive state, one place to wire services, and one set of rules for rendering pages on the server and hydrating them in the browser. It requires Pudu `>=0.1.4 <0.2.0`. Its modules are pure Pudu and perform no I/O, so all effectful work happens in the application that calls them.
 
 <div class="smf-start">
 <p class="smf-start-title">New to SMF? Start here</p>
@@ -123,4 +123,4 @@ The [Security](guide/security.md) guide lists each context and the rules it enfo
 - [Version compatibility](reference/versions.md) names the Pudu compiler range for each release.
 
 > [!NOTE]
-> The examples on these pages describe the 0.1.0 API. Check [Version compatibility](reference/versions.md) before you copy them into a project that uses a different Pudu compiler.
+> The examples on these pages describe the 0.1.1 API. Check [Version compatibility](reference/versions.md) before you copy them into a project that uses a different Pudu compiler.

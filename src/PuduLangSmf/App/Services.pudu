@@ -1,0 +1,35 @@
+/** @Smf.App.Services — the pending tasks, render hooks, and error handler an application shares with every component it renders */
+@since("0.1.1")
+module PuduLangSmf.App.Services
+
+import PuduLangSmf.App.ErrorHandler as ErrorHandler
+import PuduLangSmf.App.PendingTasks as PendingTasks
+import PuduLangSmf.App.RenderHooks as RenderHooks
+import PuduLangSmf.Core.Epoch as Epoch
+
+/** @Smf.App.Services.Services — one application's shared services
+ *
+ * @field tasks  work the application waits on before it counts as stable
+ * @field hooks  after-render hooks drained by each tick
+ * @field errors central handler every failure is reported to
+ */
+
+@since("0.1.1")
+export type Services = { tasks: PendingTasks.PendingTasks, hooks: RenderHooks.RenderHooks, errors: ErrorHandler.ErrorHandler }
+
+/// Creates the services of one application.
+///
+/// @param rt     reactive runtime owning the pending-task count
+/// @param errors handler failures are reported to
+/// @returns fresh services with no open tasks and no hooks
+@since("0.1.1")
+export fn create(rt: &Epoch.Runtime, errors: ErrorHandler.ErrorHandler) -> Services {
+  Services{tasks: PendingTasks.create(rt), hooks: RenderHooks.create(), errors: errors}
+}
+
+/// Services for a component mounted outside any application: errors are only retained, and the mount drains the hooks itself.
+///
+/// @param rt reactive runtime owning the pending-task count
+/// @returns services owned by a single mount
+@since("0.1.1")
+export fn detached(rt: &Epoch.Runtime) -> Services { create(rt, ErrorHandler.collecting()) }

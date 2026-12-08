@@ -1,6 +1,7 @@
 /** @Tools.Smf.Unit — where one generated piece of code lives: its module, its test module, its names, and its selector */
 module Smf.Unit
 
+import Std.List as List
 import Smf.Names as Names
 
 /** @Tools.Smf.Unit.Unit — the identity a template renders from
@@ -31,3 +32,14 @@ export fn pathOf(folder: Str, dottedName: Str) -> Str { folder + "/" + dottedNam
 /// @param rows file lines in order
 /// @returns the joined file text
 export fn file(rows: Array[Str]) -> Str { rows.join("\n") + "\n" }
+
+/// Import rows in the formatter's canonical order: standard modules first, then the rest, each group sorted.
+///
+/// @param rows import rows, in any order
+/// @returns the rows, ordered
+export fn imports(rows: Array[Str]) -> Array[Str] {
+  let standard = rows.filter(|row: Str| row.startsWith("import Std."))
+  let rest = rows.filter(|row: Str| !row.startsWith("import Std."))
+
+  List.sorted(&standard).concat(List.sorted(&rest))
+}

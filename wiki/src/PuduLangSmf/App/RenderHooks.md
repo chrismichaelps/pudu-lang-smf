@@ -74,3 +74,4 @@ Each hook is a `RenderSpec`: an ordered list of steps, each a phase from `Kind.R
 [[src/PuduLangSmf/App/Application]]
 [[src/PuduLangSmf/App/_MOC]]
 [[src/examples/AppLifecycle]]
+[[src/PuduLangSmf/App/Services]]

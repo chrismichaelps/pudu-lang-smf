@@ -1,0 +1,293 @@
+/** @Test.View.Suite — a root view re-renders only on signal changes, components share the application's services, tracked resources hold the application unstable, and server rendering waits for pending work */
+module PuduLangSmf.ViewTest
+
+import Std.Html.Build as H
+import Std.Io as Io
+import Std.Option as Option
+import Std.Result as Result
+import Std.Sync as Sync
+import Std.Test as Test
+import PuduLangSmf.App.Application as Application
+import PuduLangSmf.App.ErrorHandler as ErrorHandler
+import PuduLangSmf.App.PendingTasks as PendingTasks
+import PuduLangSmf.App.RenderHooks as RenderHooks
+import PuduLangSmf.Core.Security as Security
+import PuduLangSmf.Di.Injector as Injector
+import PuduLangSmf.Di.Token as Token
+import PuduLangSmf.Resource.Resource as Resource
+import PuduLangSmf.Signals.Signal as Signal
+import PuduLangSmf.Testing.Fixtures as Fixtures
+import PuduLangSmf.Web.Component as Component
+import PuduLangSmf.Web.View as View
+import PuduLangValidator.Validator as Validator
+
+/** @Test.View.RenderFacts — tick reports across an unchanged and a changed signal, with template and afterRender run counts */
+type RenderFacts = { rendered: Array[Bool], templateRuns: Int, afterRuns: Int, page: Str }
+
+/** @Test.View.ServiceFacts — hooks and errors a component sends through its context, in an application and standalone */
+type ServiceFacts = { hookRuns: Array[Int], appErrors: Int, standaloneRuns: Int }
+
+/** @Test.View.TrackingFacts — pending counts of a tracked resource across load, supersede, resolve, abort, and local writes */
+type TrackingFacts = { loading: Int, superseded: Int, resolved: Int, aborted: Int, local: Int, untracked: Int }
+
+/** @Test.View.SettleFacts — server rendering of a view whose data loads in the background, and of one that never settles */
+type SettleFacts = { settled: Result[Str, Str], stuck: Result[Str, Str] }
+
+/** @Test.View.LifecycleFacts — a refused boot, and teardown of a booted view */
+type LifecycleFacts = { refused: Array[Str], torn: Int, destroyed: Bool, afterDestroy: View.TickReport }
+
+/// The count read from a counter.
+fn counted(counter: &Sync.Counter) -> Int { Result.unwrapOr(Sync.count(counter), -1) }
+
+/// A token whose root value is a writable signal on the injector's runtime.
+fn countToken() -> Token.InjectionToken[Signal.WritableSignal[Int]] { Token.create("view.count", "Count") }
+
+/// The signal behind `tok` in `inj`, or a detached one when it is unbound.
+fn countIn(inj: &Injector.Injector, tok: &Token.InjectionToken[Signal.WritableSignal[Int]]) -> Signal.WritableSignal[Int] {
+  match Injector.inject(inj, tok) {
+    case Ok(sig) => sig
+    case Err(_) => Signal.create(&inj.rt, -1)
+  }
+}
+
+/// A root showing a count, counting template and afterRender runs.
+fn counterRoot(tok: Token.InjectionToken[Signal.WritableSignal[Int]], templateRuns: Sync.Counter, afterRuns: Sync.Counter) -> Component.Spec {
+  let base = Component.define("smf-counter", |ctx: &Component.Context| {
+      let _ = Sync.increment(&templateRuns, 1)
+      let sig = countIn(&ctx.injector, &tok)
+
+      H.p().says("count {Signal.get(&sig)}")
+    })
+
+  Component.Spec{..base, afterRender: |_ctx: &Component.Context| { let _ = Sync.increment(&afterRuns, 1) }}
+}
+
+/// Ticks a counter view before and after its signal changes.
+fn renderFacts() -> RenderFacts {
+  let tok = countToken()
+  let templateRuns = Sync.counter(0)
+  let afterRuns = Sync.counter(0)
+  let setup = Application.config("counter").provide(Injector.useFactory(&tok, |inj: &Injector.Injector| Signal.create(&inj.rt, 1)))
+
+  match View.bootstrap(&setup, &counterRoot(tok, templateRuns, afterRuns)) {
+    case Err(_) => RenderFacts{rendered: [], templateRuns: -1, afterRuns: -1, page: ""}
+    case Ok(view) => {
+      let first = View.tick(&view)
+      let quiet = View.tick(&view)
+
+      Signal.set(&countIn(&view.app.injector, &tok), 2)
+
+      let changed = View.tick(&view)
+
+      RenderFacts{rendered: [first.rendered, quiet.rendered, changed.rendered], templateRuns: counted(&templateRuns), afterRuns: counted(&afterRuns), page: View.html(&view)}
+    }
+  }
+}
+
+/// A component that registers a one-shot hook and reports an error from `onInit`.
+fn reporting(hookRuns: Sync.Counter) -> Component.Spec {
+  let base = Component.define("smf-reporter", |_ctx: &Component.Context| H.p().says("reporter"))
+
+  Component.Spec{..base, onInit: |ctx: &Component.Context| {
+      let _ = RenderHooks.afterNextRender(&ctx.services.hooks, RenderHooks.single(Fixtures.bump(hookRuns, 1)))
+
+      ErrorHandler.handle(&ctx.services.errors, "reporter", "degraded")
+    } }
+}
+
+/// The same component booted as a root, then mounted standalone.
+fn serviceFacts() -> ServiceFacts {
+  let inApp = Sync.counter(0)
+  let standalone = Sync.counter(0)
+  let booted = View.bootstrap(&Application.config("services"), &reporting(inApp))
+  let _ = Component.mount(&Injector.createEnvironment("loose", []), &reporting(standalone), mapOf([]))
+
+  match booted {
+    case Err(_) => ServiceFacts{hookRuns: [], appErrors: -1, standaloneRuns: counted(&standalone)}
+    case Ok(view) => {
+      let first = View.tick(&view).hooks
+      let second = View.tick(&view).hooks
+
+      ServiceFacts{hookRuns: [first, second], appErrors: ErrorHandler.count(&view.app.services.errors), standaloneRuns: counted(&standalone)}
+    }
+  }
+}
+
+/// Pending counts while a tracked resource loads, is superseded, resolves, aborts, and takes a local value.
+fn trackingFacts() -> TrackingFacts {
+  let tasks = PendingTasks.create(&Injector.createEnvironment("tracking", []).rt)
+  let plain: Resource.ResourceRef[Str] = Resource.create(&Injector.createEnvironment("plain", []).rt, "plain")
+  let res = Resource.trackedBy(&plain, PendingTasks.opener(&tasks))
+  let first = Resource.beginLoad(&res)
+  let loading = PendingTasks.pending(&tasks)
+  let second = Resource.beginLoad(&res)
+  let superseded = PendingTasks.pending(&tasks)
+  let _stale = Resource.resolve(&res, first, "old")
+  let _fresh = Resource.resolve(&res, second, "new")
+  let resolved = PendingTasks.pending(&tasks)
+  let _again = Resource.beginLoad(&res)
+  let _stopped = Resource.abort(&res)
+  let aborted = PendingTasks.pending(&tasks)
+  let _local = Resource.beginLoad(&res)
+
+  Resource.setLocal(&res, "draft")
+
+  let local = PendingTasks.pending(&tasks)
+  let _untracked = Resource.beginLoad(&plain)
+
+  TrackingFacts{loading, superseded, resolved, aborted, local, untracked: PendingTasks.pending(&tasks)}
+}
+
+/// The catalogue a root shows: the resource's value once one is held, `loading` before.
+fn shownIn(slot: &Sync.Cell[Option[Resource.ResourceRef[Str]]]) -> Str {
+  match Result.unwrapOr(Sync.get(slot), None) {
+    case Some(res) => Option.unwrapOr(Resource.value(&res), "loading")
+    case None => "loading"
+  }
+}
+
+/// A root that fetches its catalogue in the background as tracked work, and keeps a hook that runs on every tick.
+fn catalogue() -> Component.Spec {
+  let slot: Sync.Cell[Option[Resource.ResourceRef[Str]]] = Sync.cell(None)
+  let base = Component.define("smf-catalogue", |_ctx: &Component.Context| H.p().says(shownIn(&slot)))
+
+  Component.Spec{..base, onInit: |ctx: &Component.Context| {
+      let plain: Resource.ResourceRef[Str] = Resource.create(&ctx.injector.rt, "catalogue")
+      let res = Resource.trackedBy(&plain, PendingTasks.opener(&ctx.services.tasks))
+      let _ = Sync.set(&slot, Some(res))
+      let _pending = Resource.fetch(&res, |_stop| Ok("24 products"))
+      let _ = RenderHooks.afterEveryRender(&ctx.services.hooks, RenderHooks.single(|| ()))
+    } }
+}
+
+/// Settles two views: one whose data loads in the background, one with a task never closed.
+fn settleFacts() -> SettleFacts {
+  let settled = match View.bootstrap(&Application.config("shop"), &catalogue()) {
+    case Ok(view) => View.renderToString(&view, 2000)
+    case Err(_) => Err("boot refused")
+  }
+  let stuck = match View.bootstrap(&Application.config("stuck"), &Component.define("smf-stuck", |_ctx: &Component.Context| H.p().says("stuck"))) {
+    case Ok(view) => {
+      let _never = PendingTasks.add(&view.app.services.tasks)
+
+      View.renderToString(&view, 20)
+    }
+    case Err(_) => Err("boot refused")
+  }
+
+  SettleFacts{settled, stuck}
+}
+
+/// A refused boot, then a booted view torn down twice.
+fn lifecycleFacts() -> LifecycleFacts {
+  let torn = Sync.counter(0)
+  let refused = match View.bootstrap(&Application.config("broken").initializer(|| Err("no config")), &Component.define("smf-x", |_ctx: &Component.Context| H.p().says("x"))) {
+    case Ok(_) => []
+    case Err(reports) => reports.map(|r: ErrorHandler.ErrorReport| r.source + ": " + r.message)
+  }
+  let root = Component.Spec{..Component.define("smf-torn", |_ctx: &Component.Context| H.p().says("torn")), onDestroy: Fixtures.bump(torn, 1)}
+
+  match View.bootstrap(&Application.config("torn"), &root) {
+    case Err(_) => LifecycleFacts{refused, torn: -1, destroyed: false, afterDestroy: View.TickReport{rendered: true, hooks: -1}}
+    case Ok(view) => {
+      let _ = View.tick(&view)
+
+      View.destroy(&view)
+      View.destroy(&view)
+
+      LifecycleFacts{refused, torn: counted(&torn), destroyed: Application.isDestroyed(&view.app), afterDestroy: View.tick(&view)}
+    }
+  }
+}
+
+/// Rendering driven by signal changes.
+fn renderSchema() -> Validator.Validator[RenderFacts] {
+  Security.schema([
+      Security.check("rendered", |f: RenderFacts| f.rendered, |r: Array[Bool]| r == [true, false, true], "RenderOnChange", "A tick must render the first time and after a read signal changes, and only then."),
+      Security.check("templateRuns", |f: RenderFacts| f.templateRuns, |n: Int| n == 2, "TemplateMemoized", "The template must run once per changed page."),
+      Security.check("afterRuns", |f: RenderFacts| f.afterRuns, |n: Int| n == 2, "AfterRenderPerRender", "afterRender must run after each render and not after a quiet tick."),
+      Security.check("page", |f: RenderFacts| f.page, |p: Str| p.contains("count 2"), "LatestPage", "The page must show the latest signal value.")
+    ])
+}
+
+/// Services shared through the component context.
+fn serviceSchema() -> Validator.Validator[ServiceFacts] {
+  Security.schema([
+      Security.check("hookRuns", |f: ServiceFacts| f.hookRuns, |r: Array[Int]| r == [1, 0], "AppDrainsHooks", "Hooks a component registers must run on the application's next tick, once."),
+      Security.check("appErrors", |f: ServiceFacts| f.appErrors, |n: Int| n == 1, "AppReceivesErrors", "Errors a component reports must reach the application's handler."),
+      Security.check("standaloneRuns", |f: ServiceFacts| f.standaloneRuns, |n: Int| n == 1, "StandaloneDrains", "A standalone mount must drain its own hooks once.")
+    ])
+}
+
+/// Resource loads counted as pending work.
+fn trackingSchema() -> Validator.Validator[TrackingFacts] {
+  Security.schema([
+      Security.check("loading", |f: TrackingFacts| f.loading, |n: Int| n == 1, "LoadOpens", "A load must open one task."),
+      Security.check("superseded", |f: TrackingFacts| f.superseded, |n: Int| n == 1, "SupersedeKeepsOne", "A superseding load must keep exactly one task open."),
+      Security.check("resolved", |f: TrackingFacts| f.resolved, |n: Int| n == 0, "ActiveResolveCloses", "Resolving the active load must close its task; a stale resolve must not."),
+      Security.check("aborted", |f: TrackingFacts| f.aborted, |n: Int| n == 0, "AbortCloses", "Aborting a load must close its task."),
+      Security.check("local", |f: TrackingFacts| f.local, |n: Int| n == 0, "LocalCloses", "A local value must close the task of the load it replaces."),
+      Security.check("untracked", |f: TrackingFacts| f.untracked, |n: Int| n == 0, "UntrackedOpensNothing", "An untracked resource must open no task.")
+    ])
+}
+
+/// Server rendering after pending work.
+fn settleSchema() -> Validator.Validator[SettleFacts] {
+  Security.schema([
+      Security.check("settled", |f: SettleFacts| f.settled, |r: Result[Str, Str]| Result.unwrapOr(r, "").contains("24 products"), "Settles", "A view must render its background data once the load finishes, despite a hook that runs every tick."),
+      Security.check("stuck", |f: SettleFacts| f.stuck, |r: Result[Str, Str]| r == Err("pending work did not finish within 20 ms"), "ReportsStuck", "A view with work that never finishes must say so instead of rendering.")
+    ])
+}
+
+/// Boot refusal and teardown.
+fn lifecycleSchema() -> Validator.Validator[LifecycleFacts] {
+  Security.schema([
+      Security.check("refused", |f: LifecycleFacts| f.refused, |r: Array[Str]| r == ["initializer 0: no config"], "BootRefused", "A failing initializer must refuse the view with its report."),
+      Security.check("torn", |f: LifecycleFacts| f.torn, |n: Int| n == 1, "RootTornOnce", "The root's onDestroy must run once with the application."),
+      Security.check("destroyed", |f: LifecycleFacts| f.destroyed, Fixtures.holds, "AppDestroyed", "Destroying the view must destroy its application."),
+      Security.check("afterDestroy", |f: LifecycleFacts| f.afterDestroy, |r: View.TickReport| r == View.TickReport{rendered: false, hooks: 0}, "IdleAfterDestroy", "A torn-down view must not render or run hooks.")
+    ])
+}
+
+/// Runs the view suite.
+fn main() -> Int {
+  let checks = Test.suite("View", &[
+      Test.that("a root view renders only when a signal it read changed", {
+          let schema = renderSchema()
+          let facts = renderFacts()
+
+          Validator.validate(&schema, facts).isValid
+        }),
+      Test.that("components send hooks and errors through the application's services", {
+          let schema = serviceSchema()
+          let facts = serviceFacts()
+
+          Validator.validate(&schema, facts).isValid
+        }),
+      Test.that("tracked resource loads count as pending work", {
+          let schema = trackingSchema()
+          let facts = trackingFacts()
+
+          Validator.validate(&schema, facts).isValid
+        }),
+      Test.that("server rendering waits for pending work", {
+          let schema = settleSchema()
+          let facts = settleFacts()
+
+          Validator.validate(&schema, facts).isValid
+        }),
+      Test.that("a refused boot reports and a destroyed view goes idle", {
+          let schema = lifecycleSchema()
+          let facts = lifecycleFacts()
+
+          Validator.validate(&schema, facts).isValid
+        })
+    ])
+  let ran = Test.run(&checks)
+
+  for failure in Test.failuresOf(&ran) {
+    let _reported = Io.writeErrorLine(failure)
+  }
+
+  Test.report(&ran)
+}

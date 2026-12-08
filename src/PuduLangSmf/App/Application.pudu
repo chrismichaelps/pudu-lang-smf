@@ -7,6 +7,7 @@ import Std.Sync as Sync
 import PuduLangSmf.App.ErrorHandler as ErrorHandler
 import PuduLangSmf.App.PendingTasks as PendingTasks
 import PuduLangSmf.App.RenderHooks as RenderHooks
+import PuduLangSmf.App.Services as Services
 import PuduLangSmf.Core.Callback {Thunk}
 import PuduLangSmf.Core.DestroyRef as DestroyRef
 import PuduLangSmf.Di.Injector as Injector
@@ -38,9 +39,7 @@ type AppState = { ticks: Int, destroyed: Bool }
  *
  * @field name     environment name the application was booted with
  * @field injector root environment injector; destroying the application destroys it
- * @field tasks    work the application waits on before it counts as stable
- * @field hooks    after-render hooks drained by each tick
- * @field errors   central handler every failure is reported to
+ * @field services pending tasks, render hooks, and error handler shared with every component the application renders
  * @field state    tick count and the torn-down flag
  * @field lock     serializes every read-modify-write of `state`
  */
@@ -49,9 +48,7 @@ type AppState = { ticks: Int, destroyed: Bool }
 export type ApplicationRef = {
   name: Str,
   injector: Injector.Injector,
-  tasks: PendingTasks.PendingTasks,
-  hooks: RenderHooks.RenderHooks,
-  errors: ErrorHandler.ErrorHandler,
+  services: Services.Services,
   state: Sync.Cell[AppState],
   lock: Sync.Mutex
 }
@@ -126,20 +123,19 @@ fn handlerFor(setup: &AppConfig) -> ErrorHandler.ErrorHandler {
 @since("0.1.1")
 export fn bootstrap(setup: &AppConfig) -> Result[ApplicationRef, Array[ErrorHandler.ErrorReport]] {
   let injector = Injector.createEnvironment(setup.name, setup.providers)
-  let tasks = PendingTasks.create(&Injector.runtime(&injector))
-  let errors = handlerFor(setup)
+  let services = Services.create(&Injector.runtime(&injector), handlerFor(setup))
   let state = Sync.cell(AppState{ticks: 0, destroyed: false})
   let lock = Sync.mutex()
   var index = 0
 
   for init in setup.initializers {
-    match PendingTasks.run(&tasks, init) {
+    match PendingTasks.run(&services.tasks, init) {
       case Ok(_) => index = index + 1
       case Err(message) => {
-        ErrorHandler.handle(&errors, initializerSource(index), message)
+        ErrorHandler.handle(&services.errors, initializerSource(index), message)
         Injector.destroy(&injector)
 
-        return Err(ErrorHandler.reports(&errors))
+        return Err(ErrorHandler.reports(&services.errors))
       }
     }
   }
@@ -151,7 +147,7 @@ export fn bootstrap(setup: &AppConfig) -> Result[ApplicationRef, Array[ErrorHand
         })
     })
 
-  Ok(ApplicationRef{name: setup.name, injector: injector, tasks: tasks, hooks: RenderHooks.create(), errors: errors, state: state, lock: lock})
+  Ok(ApplicationRef{name: setup.name, injector: injector, services: services, state: state, lock: lock})
 }
 
 /// Runs one render pass: drains the after-render hooks and counts the tick.
@@ -170,7 +166,7 @@ export fn tick(app: &ApplicationRef) -> Int {
         true
       }), false)
 
-  if live { RenderHooks.flush(&app.hooks) } else { 0 }
+  if live { RenderHooks.flush(&app.services.hooks) } else { 0 }
 }
 
 /// Number of ticks the application has run.
@@ -185,7 +181,15 @@ export fn ticks(app: &ApplicationRef) -> Int { Result.unwrapOr(Sync.get(&app.sta
 /// @param app application to read
 /// @returns `true` when the application is not waiting on any task
 @since("0.1.1")
-export fn isStable(app: &ApplicationRef) -> Bool { PendingTasks.isStable(&app.tasks) }
+export fn isStable(app: &ApplicationRef) -> Bool { PendingTasks.isStable(&app.services.tasks) }
+
+/// Waits until the application has no pending task, or until `millis` pass.
+///
+/// @param app    application to wait on
+/// @param millis longest wait in milliseconds
+/// @returns `true` when the application became stable in time
+@since("0.1.1")
+export fn waitStable(app: &ApplicationRef, millis: Int) -> Bool { PendingTasks.waitStable(&app.services.tasks, millis) }
 
 /// Tears the application down: destroys its injector, which runs every registered teardown hook.
 ///

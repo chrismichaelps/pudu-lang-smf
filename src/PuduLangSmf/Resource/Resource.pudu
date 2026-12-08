@@ -11,7 +11,7 @@ import PuduLangResilience.Pipeline as ResiliencePipeline
 import PuduLangResilience as Resilience
 import PuduLangSmf.Constants.Limits as Limits
 import PuduLangSmf.Core.Background as Background
-import PuduLangSmf.Core.Callback {Mapper, Thunk}
+import PuduLangSmf.Core.Callback {Callback, Mapper, Opener, Thunk}
 import PuduLangSmf.Core.Epoch as Epoch
 import PuduLangSmf.Core.Kind as Kind
 import PuduLangSmf.Signals.Signal as Signal
@@ -38,6 +38,8 @@ export type Snapshot[T] = {
  * @field state    writable signal holding the current snapshot
  * @field gen      active load generation for stale-response rejection
  * @field inflight stop token of the background load in flight, fired when a newer load or an abort replaces it
+ * @field opener   opens a unit of pending work for each load; untracked resources open nothing
+ * @field busy     closer of the pending work opened for the load in progress
  */
 
 @since("0.1.0")
@@ -45,7 +47,9 @@ export type ResourceRef[T] = {
   name: Str,
   state: Signal.WritableSignal[Snapshot[T]],
   gen: Sync.AtomicInt,
-  inflight: Sync.Cell[Option[Cancel.Token]]
+  inflight: Sync.Cell[Option[Cancel.Token]],
+  opener: Opener,
+  busy: Sync.Cell[Option[Callback]]
 }
 
 /** @Smf.Resource.Resource.Loader — background loader that checks its stop token between steps */
@@ -62,6 +66,12 @@ export type Loader[T] = fn(Cancel.Token) -> Result[T, Str]
 @since("0.1.0")
 export type Pending = { generation: Int, stop: Cancel.Token, done: Future.Future[()] }
 
+/// A closer with nothing to close.
+fn closeNothing() -> () { () }
+
+/// Opens no pending work.
+fn openNothing() -> Callback { closeNothing }
+
 /// Equality check comparing resource status, generation, and error.
 fn snapEqual[T](left: &Snapshot[T], right: &Snapshot[T]) -> Bool {
   left.status == right.status && left.generation == right.generation && left.error == right.error
@@ -76,7 +86,27 @@ fn snapEqual[T](left: &Snapshot[T], right: &Snapshot[T]) -> Bool {
 export fn create[T](rt: &Epoch.Runtime, name: Str) -> ResourceRef[T] {
   let init: Snapshot[T] = Snapshot{status: Kind.Idle, generation: 0, value: None, error: None}
 
-  ResourceRef{name: name, state: Signal.createWith(rt, init, snapEqual), gen: Sync.atomicInt(0), inflight: Sync.cell(None)}
+  ResourceRef{name: name, state: Signal.createWith(rt, init, snapEqual), gen: Sync.atomicInt(0), inflight: Sync.cell(None), opener: openNothing, busy: Sync.cell(None)}
+}
+
+/// The same resource, counting each load as pending work opened by `opener` until the load settles or is stopped.
+///
+/// @param res    resource to track; its state is shared, not copied
+/// @param opener opens the pending work, such as `PendingTasks.opener`
+/// @returns the tracked resource
+@since("0.1.1")
+export fn trackedBy[T](res: &ResourceRef[T], opener: Opener) -> ResourceRef[T] { ResourceRef{..*res, opener: opener} }
+
+/// Opens pending work for the load just begun; work opened for a superseded load is closed after the new one opens, so the count never dips between them.
+fn openWork[T](res: &ResourceRef[T]) -> () {
+  let open = res.opener
+
+  if let Some(previous) = Result.unwrapOr(Sync.swap(&res.busy, Some(open())), None) { previous() }
+}
+
+/// Closes the pending work of the load in progress, if any.
+fn closeWork[T](res: &ResourceRef[T]) -> () {
+  if let Some(closer) = Result.unwrapOr(Sync.swap(&res.busy, None), None) { closer() }
 }
 
 /// Claims the next load generation; concurrent claims never share one.
@@ -103,6 +133,7 @@ export fn beginLoad[T](res: &ResourceRef[T]) -> Int {
   }
 
   Signal.set(&res.state, Snapshot{status: nextStatus, generation: nextGen, value: cur.value, error: None})
+  openWork(res)
   nextGen
 }
 
@@ -119,6 +150,7 @@ export fn resolve[T](res: &ResourceRef[T], tokenGen: Int, data: T) -> Bool {
   if tokenGen != active { return false }
 
   Signal.set(&res.state, Snapshot{status: Kind.Resolved, generation: tokenGen, value: Some(data), error: None})
+  closeWork(res)
   true
 }
 
@@ -135,6 +167,7 @@ export fn fail[T](res: &ResourceRef[T], tokenGen: Int, message: Str) -> Bool {
   if tokenGen != active { return false }
 
   Signal.set(&res.state, Snapshot{status: Kind.Failed, generation: tokenGen, value: None, error: Some(message)})
+  closeWork(res)
   true
 }
 
@@ -216,6 +249,7 @@ export fn wait(pending: &Pending) -> Bool {
 @since("0.1.0")
 export fn abort[T](res: &ResourceRef[T]) -> Bool {
   replaceInflight(res, None, Limits.CANCEL_ABORTED)
+  closeWork(res)
 
   let cur = Signal.peek(&res.state)
 
@@ -237,6 +271,7 @@ export fn abort[T](res: &ResourceRef[T]) -> Bool {
 @since("0.1.0")
 export fn setLocal[T](res: &ResourceRef[T], nextVal: T) -> () {
   replaceInflight(res, None, Limits.CANCEL_SUPERSEDED)
+  closeWork(res)
 
   let nextGen = nextGeneration(res)
 

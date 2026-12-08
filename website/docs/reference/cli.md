@@ -81,6 +81,8 @@ Names may be typed in kebab, snake, camel, or Pascal case. The names `user-card`
 
 The module path is `<source>/<Prefix>/<Folder>/<Pascal>.pudu`, and the test path is `test/<Prefix>/<Folder>/<Pascal>Test.pudu`. The source folder and the prefix come from the package manifest. Every generated file passes `pudu check`, `pudu fmt --check`, and `pudu lint`, and every generated test suite passes as written.
 
+When the package keeps a vault that mirrors its source folder (a `wiki/src` folder beside the source), generate also writes the module's page there, so the vault has a page for every generated module. `smf new` prints its next-step hint only when it wrote at least one file, so a rerun that keeps every file prints nothing extra.
+
 ```
 $ smf generate component user-card --dry-run
 CREATE src/Shop/Components/UserCard.pudu (511 bytes)

@@ -37,3 +37,7 @@ export type Projection[S, R] = fn(&S) -> R
 /** @Smf.Core.Callback.KeyOf — stable identity key extracted from a borrowed value */
 @since("0.1.0")
 export type KeyOf[T] = fn(&T) -> Str
+
+/** @Smf.Core.Callback.Opener — opens one unit of outstanding work and returns the callback that closes it */
+@since("0.1.1")
+export type Opener = Thunk[Callback]

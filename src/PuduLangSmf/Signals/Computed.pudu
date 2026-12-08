@@ -68,6 +68,20 @@ export fn createWith[T](rt: &Epoch.Runtime, derive: Thunk[T], equal: Equality[T]
   Computed{id: Epoch.allocId(rt), rt: *rt, cache: Sync.cell(init), derive: derive, equal: equal}
 }
 
+/// Stamp recorded for a dependency written while its computed was deriving; it never matches a real version.
+const UNSEEN: Int = -1
+
+/// The version to record for a producer read during a derive that started at `startEpoch`.
+///
+/// Versions are epochs, so a version newer than `startEpoch` was written while the derive ran, possibly after the
+/// derive read the old value; it is recorded as unseen, and the next validation recomputes.
+fn stampFrom(prod: Epoch.ProducerRef, startEpoch: Int) -> Int {
+  let probe = prod.readVersion
+  let seen = probe()
+
+  if seen > startEpoch { UNSEEN } else { seen }
+}
+
 /// Checks whether any recorded producer dependency has advanced past its last seen version.
 fn needsRecompute[T](rt: &Epoch.Runtime, cache: &Cache[T]) -> Bool {
   if !cache.initialized { return true }
@@ -106,15 +120,14 @@ export fn peek[T](comp: &Computed[T]) -> T {
   }
 
   let _ = Sync.set(&comp.cache, Cache{..cur, computing: true})
+  let startEpoch = Epoch.current(&comp.rt)
   let captured = Epoch.capture(&comp.rt, comp.derive)
   let nextVal = captured[0]
   let producers = captured[1]
   var depStamps: Array[(Epoch.ProducerRef, Int)] = []
 
   for prod in producers {
-    let rv = prod.readVersion
-
-    depStamps = depStamps.push((prod, rv()))
+    depStamps = depStamps.push((prod, stampFrom(prod, startEpoch)))
   }
 
   let eq = comp.equal
@@ -129,7 +142,7 @@ export fn peek[T](comp: &Computed[T]) -> T {
     computing: false,
     value: Some(nextVal),
     version: nextVer,
-    lastCleanEpoch: nowEpoch,
+    lastCleanEpoch: startEpoch,
     deps: depStamps
   }
   let _ = Sync.set(&comp.cache, stored)

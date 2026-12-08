@@ -27,13 +27,14 @@ export type Equality[T] = fn(&T, &T) -> Bool
 export type Predicate[T] = fn(&T) -> Bool
 export type Projection[S, R] = fn(&S) -> R
 export type KeyOf[T] = fn(&T) -> Str
+export type Opener = Thunk[Callback]
 ```
 
 Role aliases owned by a module sit next to that module's records and are not part of this module: `Web.Component.Renderer`, `Web.Route.Renderer`, `Web.Route.Resolver`, `Web.Directive.Enhancer`, `Web.Template.ItemRenderer[T]`, `Signals.Linked.Compute[S, T]`, and the private `Di.Injector.Deliver`.
 
 ## Algorithm
 
-Pure type aliases with no runtime behaviour. `Callback` is a zero-argument side-effect function; `CallbackOf[A]` receives one value or context. Value-returning functions are not callbacks. `Thunk[T]` produces a value on demand, `Transform[T]` maps `T` to `T`, `Mapper[I, O]` converts `I` to `O`, `Equality[T]` and `Predicate[T]` take borrowed values and return `Bool`, `Projection[S, R]` reads a derived value `R` from a borrowed source `S` without copying it, and `KeyOf[T]` extracts a `Str` identity. Each alias is used only where its role applies.
+Pure type aliases with no runtime behaviour. `Callback` is a zero-argument side-effect function; `CallbackOf[A]` receives one value or context. Value-returning functions are not callbacks. `Thunk[T]` produces a value on demand, `Transform[T]` maps `T` to `T`, `Mapper[I, O]` converts `I` to `O`, `Equality[T]` and `Predicate[T]` take borrowed values and return `Bool`, `Projection[S, R]` reads a derived value `R` from a borrowed source `S` without copying it, and `KeyOf[T]` extracts a `Str` identity. `Opener` is a thunk that opens one unit of outstanding work and returns the callback that closes it. Its result is a `Callback`, so the closer runs for its side effect only, and the opener itself is a `Thunk` of that closer. A layer below the App layer receives an opener and counts its work through it, without importing the module that counts it. Each alias is used only where its role applies.
 
 ## Negative Logic (Prohibited Paths)
 
@@ -53,6 +54,8 @@ Pure type aliases with no runtime behaviour. `Callback` is a zero-argument side-
   **A:** A projection borrows its source (`&S`), so a store can read state without copying it. A mapper takes its input by value. The two roles differ in ownership, so they get different names.
 - **Q:** Why must every function type be an alias rather than inline?
   **A:** An inline type hides its role and cannot be found by name. A named alias next to its owner makes the role greppable and keeps signatures short.
+- **Q:** Why add `Opener` to Core instead of naming the App layer's opener?
+  **A:** A lower layer that counts work must accept an opener without depending on the module that owns the count. Core is the one module every layer may import, so the role lives there, and the App layer supplies the value.
 
 ## Related
 
@@ -73,6 +76,7 @@ Pure type aliases with no runtime behaviour. `Callback` is a zero-argument side-
 [[src/PuduLangSmf/Core/Background]]
 [[src/PuduLangSmf/Core/Security]]
 [[src/PuduLangSmf/Core/_MOC]]
+[[src/PuduLangSmf/App/PendingTasks]]
 [[src/PuduLangSmf/Di/Injector]]
 [[src/PuduLangSmf/Web/Flow]]
 [[src/PuduLangSmf/Resource/Resource]]

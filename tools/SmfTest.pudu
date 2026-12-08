@@ -20,8 +20,8 @@ type NameFacts = { kebab: Array[Str], pascal: Str, camel: Str, refused: Array[Bo
 /** @Tools.SmfTest.ResolveFacts — commands and schematics resolved from labels, aliases, and unknown words */
 type ResolveFacts = { commands: Array[Option[Command.Command]], schematics: Array[Option[Blueprint.Schematic]], unknown: Bool, uniqueWords: Bool }
 
-/** @Tools.SmfTest.DraftFacts — paths drafted for a component with and without tests, and its selector */
-type DraftFacts = { paths: Array[Str], untested: Array[Str], selector: Str, named: Bool }
+/** @Tools.SmfTest.DraftFacts — paths drafted for a component with and without tests and into a vault, its selector, and its mirrored page */
+type DraftFacts = { paths: Array[Str], untested: Array[Str], mirrored: Array[Str], selector: Str, named: Bool, grilled: Bool, signed: Bool }
 
 /** @Tools.SmfTest.PlanFacts — planned changes against existing files, with and without force */
 type PlanFacts = { lines: Array[Str], forced: Array[Str], writes: Int, keeps: Bool }
@@ -93,7 +93,7 @@ fn resolveFacts() -> ResolveFacts {
 }
 
 /// The target every draft test generates into.
-fn target() -> Blueprint.Target { Blueprint.Target{prefix: "Shop", source: "src", selectorPrefix: "app"} }
+fn target() -> Blueprint.Target { Blueprint.Target{prefix: "Shop", source: "src", selectorPrefix: "app", vault: false} }
 
 /// Draft facts for a component named `user-card`.
 fn draftFacts() -> DraftFacts {
@@ -102,12 +102,18 @@ fn draftFacts() -> DraftFacts {
   let tested = Blueprint.drafts(Blueprint.Component, &place, &names, true)
   let untested = Blueprint.drafts(Blueprint.Component, &place, &names, false)
   let unit = Blueprint.unitOf(Blueprint.Component, &place, &names)
+  let vaulted = Blueprint.Target{..place, vault: true}
+  let mirrored = Blueprint.drafts(Blueprint.Component, &vaulted, &names, true)
+  let page = mirrored[mirrored.length() - 1].content
 
   DraftFacts {
     paths: tested.map(|d: Plan.Draft| d.path),
     untested: untested.map(|d: Plan.Draft| d.path),
+    mirrored: mirrored.map(|d: Plan.Draft| d.path),
     selector: unit.selector,
-    named: tested[0].content.contains("module Shop.Components.UserCard")
+    named: tested[0].content.contains("module Shop.Components.UserCard"),
+    grilled: page.contains("## Grill Log\n\n- **Q:**"),
+    signed: page.contains("export fn spec() -> Component.Spec\n") && page.contains("export const SELECTOR: Str\n")
   }
 }
 
@@ -178,7 +184,10 @@ fn draftSchema() -> Validator.Validator[DraftFacts] {
       Security.check("paths", |f: DraftFacts| f.paths, |p: Array[Str]| p == ["src/Shop/Components/UserCard.pudu", "test/Shop/Components/UserCardTest.pudu"], "DraftPaths", "A component must draft its module and its test suite."),
       Security.check("untested", |f: DraftFacts| f.untested, |p: Array[Str]| p == ["src/Shop/Components/UserCard.pudu"], "SkipTests", "Skipping tests must draft the module alone."),
       Security.check("selector", |f: DraftFacts| f.selector, |s: Str| s == "app-user-card", "Selector", "The selector must join the prefix and the kebab name."),
-      Security.check("named", |f: DraftFacts| f.named, Fixtures.holds, "ModuleNamed", "The module must be named after its path.")
+      Security.check("named", |f: DraftFacts| f.named, Fixtures.holds, "ModuleNamed", "The module must be named after its path."),
+      Security.check("mirrored", |f: DraftFacts| f.mirrored, |p: Array[Str]| p == ["src/Shop/Components/UserCard.pudu", "test/Shop/Components/UserCardTest.pudu", "wiki/src/Shop/Components/UserCard.md"], "MirrorPath", "A package with a vault must draft the module's mirrored page."),
+      Security.check("grilled", |f: DraftFacts| f.grilled, Fixtures.holds, "MirrorGrilled", "The mirrored page must open a resolved Grill Log."),
+      Security.check("signed", |f: DraftFacts| f.signed, Fixtures.holds, "MirrorSigned", "The mirrored page must list each export without its body or value.")
     ])
 }
 
@@ -218,7 +227,7 @@ fn main() -> Int {
 
           Validator.validate(&schema, facts).isValid
         }),
-      Test.that("a component drafts its module, its test suite, and its selector", {
+      Test.that("a component drafts its module, its test suite, its selector, and its vault page", {
           let schema = draftSchema()
           let facts = draftFacts()
 
