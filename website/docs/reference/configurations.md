@@ -78,7 +78,7 @@ Each entry under `metadata` scans source files for doc comments and writes API p
 | Key | Meaning |
 | --- | --- |
 | `build.content` | Markdown and YAML files to publish. SMF publishes `**/*.md` and `**/*.yml` from `docs`. |
-| `build.resource` | Static files copied as-is from `template/public`: `favicon.png`, `logo.png`, `site.webmanifest`, and `social.png`. |
+| `build.resource` | Static files copied as-is from `template/public`: `favicon.png`, `logo.png`, `site.webmanifest`, and `share.png`. |
 | `build.output` | Output folder. SMF writes to `_site`. |
 | `build.template` | Template folders for the page layout: `default` and `template`. |
 | `build.gitContribute` | The repository, branch, and path that the site uses to link contributions. SMF uses the `dev` branch and `website/docs`. |

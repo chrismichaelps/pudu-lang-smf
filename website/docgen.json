@@ -40,7 +40,7 @@
           "favicon.ico",
           "logo.png",
           "site.webmanifest",
-          "social.png",
+          "share.png",
           "google11241fb94e6b9621.html"
         ],
         "src": "template/public"
@@ -82,7 +82,7 @@
       "_appFaviconPath": "favicon.png",
       "_appLogoPath": "logo.png",
       "_baseUrl": "https://www.pudu-lang-smf.dev/",
-      "_appOgImagePath": "social.png",
+      "_appOgImagePath": "share.png",
       "_appTouchIconPath": "logo.png"
     },
     "sitemap": {

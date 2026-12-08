@@ -15,7 +15,7 @@ pudu run website/Banners.pudu
 pudu run website/Styles.pudu
 pudu run website/Scripts.pudu
 pudu run website/Catalogue.pudu
-rsvg-convert -w 1200 -h 630 website/template/public/social.svg -o website/template/public/social.png
+rsvg-convert -w 1200 -h 630 website/template/public/share.svg -o website/template/public/share.png
 
 cache="$here/.cache/docgen"
 rm -rf "$cache"

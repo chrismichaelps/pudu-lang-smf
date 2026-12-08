@@ -5,6 +5,10 @@ tags: [changelog]
 
 # Changelog
 
+## 2026-12-08 — Share card
+
+- The share card repeats the README band layout and is published as `share.png` so link previews refresh (refs #45).
+
 ## 2026-12-08 — API Catalogue
 
 - The per-layer API tables are replaced by one generated, filterable API catalogue at `website/docs/reference/api.md`. The catalogue lists every exported declaration with its kind token, its status, and a one-line description, and is filtered by search text, layer, kind chips, and status chips (refs #43).

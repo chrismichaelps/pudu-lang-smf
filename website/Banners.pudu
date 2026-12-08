@@ -18,8 +18,8 @@ const OUT_DIR: Str = "website/template/public/banners"
 /// Stylesheet placing each drawing on its page.
 const OUT_CSS: Str = "website/template/public/banners.css"
 
-/// Share card written beside the banners; the build turns it into `social.png`.
-const OUT_SOCIAL: Str = "website/template/public/social.svg"
+/// Share card written beside the banners; the build turns it into `share.png`.
+const OUT_SOCIAL: Str = "website/template/public/share.svg"
 
 /// Header image at the top of the README.
 const OUT_README: Str = "website/template/public/banners/readme.svg"
@@ -29,6 +29,9 @@ const BAND: Str = "#dbe4ff"
 
 /// Opacity of the faded P mark on the band.
 const BAND_MARK_OPACITY: Str = "0.12"
+
+/// Width to height of the README band, whose layout every card repeats.
+const BAND_RATIO: Int = 4
 
 /// The cards drawn from the band: output path, width, and height.
 const CARDS: Array[(Str, Int, Int)] = [(OUT_SOCIAL, 1200, 630), (OUT_README, 1280, 320)]
@@ -139,14 +142,16 @@ fn markRule() -> S.Statement {
   S.rule(Sel.cls("smf-home-mark"), [S.decl("-webkit-mask-image", MARK_MASK), S.decl("mask-image", MARK_MASK)])
 }
 
-/// The home banner without text: the band, and the ghost P mark at 150% of the height, lifted above the top edge and set in from the right as on the home page.
+/// The home banner without text, laid out as the README band: the ghost P mark at 150% of a band one quarter of the width, lifted above the band and set in from the right; a taller card centres that band on the same field.
 fn bandCard(width: Int, height: Int) -> H.Node {
+  let band = width / BAND_RATIO
+  let top = (height - band) / 2
   let parts = match Logo.FINISHES.get(Logo.Ghost) {
     case Some(found) => found
     case None => []
   }
-  let size = height * 3 / 2
-  let mark = H.tag("svg").at("x", show(width - width * 4 / 100 - size)).at("y", show(0 - height * 12 / 100)).at("width", show(size)).at("height", show(size)).at("viewBox", Logo.VIEW_BOX).holding(elements(&parts))
+  let size = band * 3 / 2
+  let mark = H.tag("svg").at("x", show(width - width * 4 / 100 - size)).at("y", show(top - band * 12 / 100)).at("width", show(size)).at("height", show(size)).at("viewBox", Logo.VIEW_BOX).holding(elements(&parts))
   let box = "0 0 " + show(width) + " " + show(height)
 
   H.tag("svg").at("xmlns", "http://www.w3.org/2000/svg").at("width", show(width)).at("height", show(height)).at("viewBox", box).holding([
