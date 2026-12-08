@@ -1,0 +1,199 @@
+/** @Smf.Constants.ErrorCatalog — every error SMF reports, numbered by area, with its title, cause, fix, and the legacy codes it covers */
+@since("0.1.2")
+module PuduLangSmf.Constants.ErrorCatalog
+
+/** @Smf.Constants.ErrorCatalog.ErrorArea — the part of the framework an error belongs to; each area owns one hundred numbers */
+@since("0.1.2")
+export type ErrorArea = SignalsArea | InjectionArea | RoutingArea | TemplatesArea | SecurityArea | ViewsArea | ComponentsArea
+
+/** @Smf.Constants.ErrorCatalog.ErrorPhase — whether an error stops a running operation or is reported by a validator */
+@since("0.1.2")
+export type ErrorPhase = AtRuntime | AtValidation
+
+/** @Smf.Constants.ErrorCatalog.ErrorCode — one documented error */
+@since("0.1.2")
+export type ErrorCode
+  = ComputedCycle
+  | SignalDisposed
+  | ComputedDisposed
+  | LinkedDisposed
+  | InputUnbound
+  | InjectionCycle
+  | ProviderNotFound
+  | InjectorDestroyed
+  | LayerMissingRequirement
+  | LayerCycle
+  | LayerEmptyToken
+  | RoutePathInvalid
+  | RouteParamInvalid
+  | RouteRedirectInvalid
+  | RouteDuplicate
+  | RouteTooDeep
+  | RouteParamShadowed
+  | GuardRejected
+  | RedirectLoop
+  | UnsafeNavigation
+  | RouteNotFound
+  | ResolveFailed
+  | NavigationFailed
+  | TrackKeyDuplicate
+  | TrackKeyEmpty
+  | UnsafeUrl
+  | UnsafeRoutePath
+  | UnsafeHttpTarget
+  | UnsafeSelector
+  | UnsafeStyle
+  | UnsafeAttributeName
+  | UnsafeDomId
+  | HttpUrlRejected
+  | HeadersLeaveOrigin
+  | ViewTimedOut
+  | ViewUnstable
+  | ComponentSelectorInvalid
+  | ComponentHostAttrUnsafe
+  | ShellNameEmpty
+  | ShellBrandHrefUnsafe
+  | ShellNavInvalid
+  | DeferIdInvalid
+
+/** @Smf.Constants.ErrorCatalog.AreaSpec — factory descriptor for an ErrorArea
+ *
+ * @field label   heading of the area on the reference index
+ * @field base    first number of the area's block of one hundred
+ * @field summary one line describing what the area's errors are about
+ */
+
+@since("0.1.2")
+export type AreaSpec = { label: Str, base: Int, summary: Str }
+
+/** @Smf.Constants.ErrorCatalog.ErrorSpec — factory descriptor for an ErrorCode
+ *
+ * @field number  the code's number, inside its area's block; printed as `SMF` and four digits
+ * @field title   short name of the error, used in messages and as the reference page heading
+ * @field area    part of the framework the error belongs to
+ * @field phase   whether it stops a running operation or is reported by a validator
+ * @field legacy  mnemonic codes the error was reported under, as validation failures still carry them
+ * @field cause   what makes the error happen
+ * @field fix     what resolves it
+ */
+
+@since("0.1.2")
+export type ErrorSpec = { number: Int, title: Str, area: ErrorArea, phase: ErrorPhase, legacy: Array[Str], cause: Str, fix: Str }
+
+/// Factory table describing every `ErrorArea`.
+@since("0.1.2")
+export const AREA_SPECS: Map[ErrorArea, AreaSpec] = mapOf([
+    (SignalsArea, AreaSpec{label: "Signals", base: 100, summary: "Signals, computed signals, linked signals, and bound inputs."}),
+    (InjectionArea, AreaSpec{label: "Dependency injection", base: 200, summary: "Injectors, providers, and service layers."}),
+    (RoutingArea, AreaSpec{label: "Routing", base: 300, summary: "Route tables and navigations."}),
+    (TemplatesArea, AreaSpec{label: "Templates", base: 400, summary: "Control-flow blocks and their track keys."}),
+    (SecurityArea, AreaSpec{label: "Security", base: 500, summary: "Values checked before they reach markup, navigation, or the network."}),
+    (ViewsArea, AreaSpec{label: "Views", base: 600, summary: "Live views settling before they render."}),
+    (ComponentsArea, AreaSpec{label: "Components", base: 700, summary: "Component selectors, host attributes, shells, and deferred blocks."})
+  ])
+
+/// Every `ErrorArea`, in reference order.
+@since("0.1.2")
+export const AREA_ORDER: Array[ErrorArea] = [SignalsArea, InjectionArea, RoutingArea, TemplatesArea, SecurityArea, ViewsArea, ComponentsArea]
+
+/// Factory table describing every `ErrorCode`.
+@since("0.1.2")
+export const ERROR_SPECS: Map[ErrorCode, ErrorSpec] = mapOf([
+    (ComputedCycle, ErrorSpec{number: 100, title: "Cyclic computed signal", area: SignalsArea, phase: AtRuntime, legacy: [], cause: "A computed signal read itself, directly or through other computed signals, while it was deriving its value.", fix: "Derive from writable signals or from computed signals that do not depend on this one. Move state that feeds back into a writable signal updated by an effect."}),
+    (SignalDisposed, ErrorSpec{number: 101, title: "Signal read after disposal", area: SignalsArea, phase: AtRuntime, legacy: [], cause: "A writable signal was read after the injector that owned its cell was destroyed.", fix: "Keep reads inside the owning injector's lifetime, and tie observers to it with `Smf.effect` so they stop when it is destroyed."}),
+    (ComputedDisposed, ErrorSpec{number: 102, title: "Computed signal read after disposal", area: SignalsArea, phase: AtRuntime, legacy: [], cause: "A computed signal was read after the injector that owned its cache was destroyed.", fix: "Keep reads inside the owning injector's lifetime, and drop references to computed signals when their owner is destroyed."}),
+    (LinkedDisposed, ErrorSpec{number: 103, title: "Linked signal read after disposal", area: SignalsArea, phase: AtRuntime, legacy: [], cause: "A linked signal was read or written after the injector that owned its state was destroyed.", fix: "Keep reads and writes inside the owning injector's lifetime."}),
+    (InputUnbound, ErrorSpec{number: 104, title: "Required input read before binding", area: SignalsArea, phase: AtRuntime, legacy: [], cause: "A component read a required input before its parent bound a value to it.", fix: "Bind the input where the component is mounted, or declare it optional with a default value."}),
+    (InjectionCycle, ErrorSpec{number: 200, title: "Circular dependency in injection", area: InjectionArea, phase: AtRuntime, legacy: [], cause: "Resolving a token reached the same token again further down its path, through aliases or factories that inject each other.", fix: "Point each alias at a token with a value or factory provider, and break the factory loop by moving the shared part into its own token."}),
+    (ProviderNotFound, ErrorSpec{number: 201, title: "No provider found", area: InjectionArea, phase: AtRuntime, legacy: [], cause: "No injector on the path from the requesting one to the root provides the token, and the token has no default factory.", fix: "Provide the token in the environment or an ancestor layer, or read it with `Injector.injectOptional` when absence is expected."}),
+    (InjectorDestroyed, ErrorSpec{number: 202, title: "Injector already destroyed", area: InjectionArea, phase: AtRuntime, legacy: [], cause: "A token was resolved from an injector after it, or one of its ancestors, was destroyed.", fix: "Stop resolving from torn-down injectors, or check `DestroyRef.isDestroyed` before reuse."}),
+    (LayerMissingRequirement, ErrorSpec{number: 210, title: "Layer requirement not provided", area: InjectionArea, phase: AtValidation, legacy: ["SMF_LAYER_REQUIREMENTS"], cause: "A service layer lists a requirement that no layer in the graph provides.", fix: "Combine the providing layer with `Layer.provide` or `Layer.provideMerge`, or add it to the graph."}),
+    (LayerCycle, ErrorSpec{number: 211, title: "Circular layer graph", area: InjectionArea, phase: AtValidation, legacy: ["SMF_LAYER_ACYCLIC"], cause: "Two or more service layers depend on each other, so no build order exists.", fix: "Move the shared value into a lower layer that both depend on."}),
+    (LayerEmptyToken, ErrorSpec{number: 212, title: "Layer with an empty token", area: InjectionArea, phase: AtValidation, legacy: ["SMF_LAYER_TOKEN"], cause: "A node of the layer graph has an empty token identifier.", fix: "Create every token with a non-empty identifier."}),
+    (RoutePathInvalid, ErrorSpec{number: 300, title: "Invalid route path", area: RoutingArea, phase: AtValidation, legacy: ["SMF_ROUTE_PATH"], cause: "A route path is neither `**` nor a safe in-app path.", fix: "Use a path that starts with one slash and contains no `..` segment or encoded slash."}),
+    (RouteParamInvalid, ErrorSpec{number: 301, title: "Invalid route parameter", area: RoutingArea, phase: AtValidation, legacy: ["SMF_ROUTE_PARAM"], cause: "A segment names an unknown parameter kind or a malformed parameter, or a `**` segment is not last.", fix: "Write `:name`, `:name<int>`, `:name<slug>`, or `:name<text>`, and put `**` last."}),
+    (RouteRedirectInvalid, ErrorSpec{number: 302, title: "Invalid redirect target", area: RoutingArea, phase: AtValidation, legacy: ["SMF_ROUTE_REDIRECT"], cause: "A redirect target is not a safe route path, or it points at its own route.", fix: "Redirect to a different in-app path."}),
+    (RouteDuplicate, ErrorSpec{number: 303, title: "Duplicate route pattern", area: RoutingArea, phase: AtValidation, legacy: ["SMF_ROUTE_DUPLICATE"], cause: "Two routes under one parent share a path pattern, so the second can never match.", fix: "Rename one pattern or merge the two routes."}),
+    (RouteTooDeep, ErrorSpec{number: 304, title: "Route tree too deep", area: RoutingArea, phase: AtValidation, legacy: ["SMF_ROUTE_DEPTH"], cause: "Eagerly declared routes nest deeper than `Limits.MAX_ROUTE_DEPTH`.", fix: "Flatten the tree, or make the deepest level lazy."}),
+    (RouteParamShadowed, ErrorSpec{number: 305, title: "Route parameter bound twice", area: RoutingArea, phase: AtValidation, legacy: ["SMF_ROUTE_SHADOWED_PARAM"], cause: "One parameter name is bound by two segments along the same path, so the inner value hides the outer one.", fix: "Give each segment along a path its own parameter name."}),
+    (GuardRejected, ErrorSpec{number: 310, title: "Navigation refused by a guard", area: RoutingArea, phase: AtRuntime, legacy: [], cause: "An activation guard on the target, or a leave guard on the active route, answered `Deny`.", fix: "Satisfy the guard, or have it answer `RedirectTo` with a route it allows. A leave guard can read `RouteContext.destination` to allow moves it accepts."}),
+    (RedirectLoop, ErrorSpec{number: 311, title: "Redirect loop", area: RoutingArea, phase: AtRuntime, legacy: [], cause: "One navigation followed more than `Limits.MAX_REDIRECTS` redirects, including guard redirects.", fix: "Remove the circular redirect so every chain ends at a route. A leave guard should redirect once or answer `Deny`."}),
+    (UnsafeNavigation, ErrorSpec{number: 312, title: "Unsafe navigation target", area: RoutingArea, phase: AtRuntime, legacy: [], cause: "A navigation or redirect target failed the safe route path check.", fix: "Navigate only to in-app paths that start with a single slash."}),
+    (RouteNotFound, ErrorSpec{number: 313, title: "No route matches", area: RoutingArea, phase: AtRuntime, legacy: [], cause: "No route in the table matches the navigated path.", fix: "Add a route for the path, or a `**` fallback route that shows a not-found page."}),
+    (ResolveFailed, ErrorSpec{number: 314, title: "Route data failed to resolve", area: RoutingArea, phase: AtRuntime, legacy: [], cause: "A resolver or typed loader on the target route returned an error or failed. Levels entered by the navigation are torn down and the active route stays.", fix: "Fix the loader behind the named resolver, or render an error state for the route."}),
+    (NavigationFailed, ErrorSpec{number: 315, title: "Navigation failed", area: RoutingArea, phase: AtRuntime, legacy: [], cause: "A background navigation ended without an outcome because its thread failed.", fix: "Read the error handler's reports for the failure inside the guard, resolver, or render that stopped it."}),
+    (TrackKeyDuplicate, ErrorSpec{number: 400, title: "Duplicate track key", area: TemplatesArea, phase: AtValidation, legacy: ["SMF_FLOW_DUPLICATE_KEY"], cause: "Two items of one repeat block produced the same track key, so updates cannot tell them apart.", fix: "Track by a value unique to each item, such as its identifier."}),
+    (TrackKeyEmpty, ErrorSpec{number: 401, title: "Empty track key", area: TemplatesArea, phase: AtValidation, legacy: ["SMF_FLOW_EMPTY_KEY"], cause: "A repeat block produced an empty track key.", fix: "Track by a non-empty value unique to each item."}),
+    (UnsafeUrl, ErrorSpec{number: 500, title: "Unsafe URL", area: SecurityArea, phase: AtValidation, legacy: ["SMF_URL_DENIED", "SMF_URL_INVALID", "SMF_URL_HIDDEN", "SMF_URL_SHAPE"], cause: "A URL is too long, contains control or invisible characters, uses a scheme other than in-app paths, `mailto:`, `tel:`, `http`, or `https`, or carries user information.", fix: "Use an allowed scheme and remove control characters, backslashes, and credentials from the URL."}),
+    (UnsafeRoutePath, ErrorSpec{number: 501, title: "Unsafe route path", area: SecurityArea, phase: AtValidation, legacy: ["SMF_ROUTE_DENIED", "SMF_ROUTE_INVALID", "SMF_ROUTE_HIDDEN", "SMF_ROUTE_SHAPE"], cause: "A route path does not start with exactly one slash, or it contains a `..` segment, an encoded slash, or invisible characters.", fix: "Use an in-app path such as `/cart`."}),
+    (UnsafeHttpTarget, ErrorSpec{number: 502, title: "Unsafe HTTP target", area: SecurityArea, phase: AtValidation, legacy: ["SMF_HTTP_DENIED", "SMF_HTTP_INVALID", "SMF_HTTP_HIDDEN", "SMF_HTTP_SHAPE"], cause: "An HTTP target points at a private, loopback, link-local, or metadata host, uses another scheme, or is malformed.", fix: "Point the request at a public host, or at an in-app path."}),
+    (UnsafeSelector, ErrorSpec{number: 503, title: "Unsafe element selector", area: SecurityArea, phase: AtValidation, legacy: ["SMF_SELECTOR_DENIED", "SMF_SELECTOR_INVALID", "SMF_SELECTOR_HIDDEN", "SMF_SELECTOR_SHAPE"], cause: "A selector is not a lowercase custom element name, or it names a reserved or denied element.", fix: "Use a custom element name with a hyphen, such as `app-cart`."}),
+    (UnsafeStyle, ErrorSpec{number: 504, title: "Unsafe inline style", area: SecurityArea, phase: AtValidation, legacy: ["SMF_STYLE_DENIED", "SMF_STYLE_INVALID", "SMF_STYLE_HIDDEN", "SMF_STYLE_SHAPE"], cause: "An inline style contains line breaks, `expression(`, `@import`, `behavior:`, `-moz-binding`, or a script scheme.", fix: "Move the style into a stylesheet or a `Std.Web.Style` rule."}),
+    (UnsafeAttributeName, ErrorSpec{number: 505, title: "Unsafe attribute name", area: SecurityArea, phase: AtValidation, legacy: ["SMF_ATTR_DENIED", "SMF_ATTR_INVALID", "SMF_ATTR_HIDDEN", "SMF_ATTR_SHAPE"], cause: "An attribute name runs code or changes how the document is read, such as `on*`, `srcdoc`, `formaction`, or an `xmlns` name.", fix: "Use a `data-` or standard attribute name that does not run code."}),
+    (UnsafeDomId, ErrorSpec{number: 506, title: "Unsafe DOM identifier", area: SecurityArea, phase: AtValidation, legacy: ["SMF_DOM_ID_DENIED", "SMF_DOM_ID_INVALID", "SMF_DOM_ID_HIDDEN", "SMF_DOM_ID_SHAPE"], cause: "An identifier uses characters other than letters, digits, `_`, `:`, and `-`, or names a global such as `window`, `document`, or `__proto__`.", fix: "Choose an identifier with a prefix, such as `app-cart`."}),
+    (HttpUrlRejected, ErrorSpec{number: 510, title: "HTTP request URL rejected", area: SecurityArea, phase: AtRuntime, legacy: [], cause: "An HTTP resource was asked to load a URL that fails the HTTP target check.", fix: "Load from a public host or an in-app path; see the unsafe HTTP target error for the rule."}),
+    (HeadersLeaveOrigin, ErrorSpec{number: 511, title: "Default headers would leave the origin", area: SecurityArea, phase: AtRuntime, legacy: [], cause: "An HTTP resource targets a different origin than its client's base address while the client carries default headers, which could leak credentials.", fix: "Use a client without default headers for other origins, or target the client's own origin."}),
+    (ViewTimedOut, ErrorSpec{number: 600, title: "View did not settle in time", area: ViewsArea, phase: AtRuntime, legacy: [], cause: "Pending work in a live view did not finish within the time given to render it.", fix: "Give slow loads more time, or render a loading state that does not wait for them."}),
+    (ViewUnstable, ErrorSpec{number: 601, title: "View kept changing", area: ViewsArea, phase: AtRuntime, legacy: [], cause: "A live view still had changes after the maximum number of settle passes, usually because an effect writes what it reads.", fix: "Stop the effect from writing a signal it depends on, or derive the value with a computed signal instead."}),
+    (ComponentSelectorInvalid, ErrorSpec{number: 700, title: "Invalid component selector", area: ComponentsArea, phase: AtValidation, legacy: ["SMF_COMP_SELECTOR"], cause: "A component's selector is disallowed or malformed.", fix: "Use a lowercase custom element name that does not match a denied tag."}),
+    (ComponentHostAttrUnsafe, ErrorSpec{number: 701, title: "Unsafe component host attribute", area: ComponentsArea, phase: AtValidation, legacy: ["SMF_COMP_HOST_ATTR"], cause: "A host attribute has an unsafe name or carries an unsafe URL.", fix: "Remove the attribute or give it a safe name and value."}),
+    (ShellNameEmpty, ErrorSpec{number: 702, title: "Empty application name", area: ComponentsArea, phase: AtValidation, legacy: ["SMF_SHELL_NAME"], cause: "The shell's application name is empty after trimming.", fix: "Set a non-empty application name."}),
+    (ShellBrandHrefUnsafe, ErrorSpec{number: 703, title: "Unsafe brand link", area: ComponentsArea, phase: AtValidation, legacy: ["SMF_SHELL_BRAND_HREF"], cause: "The shell's brand link is not a safe URL.", fix: "Use an in-app path or an `http` or `https` URL."}),
+    (ShellNavInvalid, ErrorSpec{number: 704, title: "Invalid navigation item", area: ComponentsArea, phase: AtValidation, legacy: ["SMF_SHELL_NAV"], cause: "A shell navigation item has an empty label or an unsafe URL.", fix: "Give every item a label and a safe URL."}),
+    (DeferIdInvalid, ErrorSpec{number: 705, title: "Invalid deferred block identifier", area: ComponentsArea, phase: AtValidation, legacy: ["SMF_DEFER_ID"], cause: "A deferred block identifier fails the DOM identifier rule.", fix: "Use an identifier that passes the DOM identifier check, such as `app-reviews`."})
+  ])
+
+/// Every `ErrorCode`, in number order.
+@since("0.1.2")
+export const ERROR_ORDER: Array[ErrorCode] = [
+  ComputedCycle,
+  SignalDisposed,
+  ComputedDisposed,
+  LinkedDisposed,
+  InputUnbound,
+  InjectionCycle,
+  ProviderNotFound,
+  InjectorDestroyed,
+  LayerMissingRequirement,
+  LayerCycle,
+  LayerEmptyToken,
+  RoutePathInvalid,
+  RouteParamInvalid,
+  RouteRedirectInvalid,
+  RouteDuplicate,
+  RouteTooDeep,
+  RouteParamShadowed,
+  GuardRejected,
+  RedirectLoop,
+  UnsafeNavigation,
+  RouteNotFound,
+  ResolveFailed,
+  NavigationFailed,
+  TrackKeyDuplicate,
+  TrackKeyEmpty,
+  UnsafeUrl,
+  UnsafeRoutePath,
+  UnsafeHttpTarget,
+  UnsafeSelector,
+  UnsafeStyle,
+  UnsafeAttributeName,
+  UnsafeDomId,
+  HttpUrlRejected,
+  HeadersLeaveOrigin,
+  ViewTimedOut,
+  ViewUnstable,
+  ComponentSelectorInvalid,
+  ComponentHostAttrUnsafe,
+  ShellNameEmpty,
+  ShellBrandHrefUnsafe,
+  ShellNavInvalid,
+  DeferIdInvalid
+]
+
+/// How each phase is described on reference pages and in `smf explain`.
+@since("0.1.2")
+export const PHASE_LABELS: Map[ErrorPhase, Str] = mapOf([(AtRuntime, "at runtime"), (AtValidation, "by a validator")])
+
+/// Address of the reference site; each code's page lives under `errors/`.
+@since("0.1.2")
+export const REFERENCE_BASE: Str = "https://www.pudu-lang-smf.dev/errors/"

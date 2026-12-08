@@ -15,8 +15,10 @@ tags: [moc]
 - [[src/PuduLangSmf/Core/UrlShape]] — pure URL shape checks: invisible characters, outbound host classes, origins, and custom element names
 - [[src/PuduLangSmf/Core/Version]] — framework version and compiler range comparison
 - [[src/PuduLangSmf/Core/Security]] — Pure URL, route, HTTP target, and host-attribute sanitizers. — closed Kind sum types and const factory tables across SMF
+- [[src/PuduLangSmf/Core/Fault]] — numbered errors: printed codes, messages, coded panics, and lookup by code or legacy name
 
 ## Referenced by
 
 [[src/_MOC]]
 [[src/PuduLangSmf/Core/Version]]
+[[src/PuduLangSmf/Core/Fault]]

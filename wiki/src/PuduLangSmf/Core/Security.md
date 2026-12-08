@@ -89,3 +89,4 @@ Because rule 1 runs first, the trimmed value that the allowlist reads is the raw
 [[src/PuduLangSmf/Web/Router]]
 [[src/PuduLangSmf]]
 [[src/tools/SmfTest]]
+[[src/tools/ErrorPagesTest]]
