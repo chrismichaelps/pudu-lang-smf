@@ -26,6 +26,7 @@ export type Params = Map[Str, Str]
  * @field injector route-scoped injector owning route providers
  * @field stop     fires when the navigation is superseded or cancelled, or the active route is left
  * @field outlet   rendered content of the active child route; empty for leaf routes, guards, and resolvers
+ * @field destination URL the navigation is heading to while guards and resolvers run; empty once the route is active
  */
 
 @since("0.1.0")
@@ -36,7 +37,8 @@ export type RouteContext = {
   data: Params,
   injector: Injector.Injector,
   stop: Cancel.Token,
-  outlet: H.Node
+  outlet: H.Node,
+  destination: Str
 }
 
 /** @Smf.Web.Route.Verdict — a guard's answer: let the navigation through, refuse it, or send it to another URL */
